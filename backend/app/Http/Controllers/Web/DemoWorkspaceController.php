@@ -72,12 +72,18 @@ class DemoWorkspaceController extends Controller
                         $msg->to($email)->subject('رمز التحقق وكلمة مرور حساب الديمو — نظام مدار');
                     }
                 );
-            } catch (Throwable $e) {
-                Log::error('Demo OTP mail failed: ' . $e->getMessage(), ['email' => $email]);
-                return redirect('/#demo-box')
-                    ->withInput()
-                    ->with('error_msg', 'تعذر إرسال رمز التحقق وكلمة المرور إلى بريدك حالياً. يرجى التحقق من إعدادات البريد (MAIL_FROM_ADDRESS و SMTP) والمحاولة مرة أخرى.');
-            }
+  } catch (Throwable $e) {
+    \Illuminate\Support\Facades\Log::channel('stderr')->error('BREVO_MAIL_ERROR: ' . $e->getMessage(), [
+        'mailer' => config('mail.default'),
+        'host' => config('mail.mailers.smtp.host'),
+        'port' => config('mail.mailers.smtp.port'),
+        'from' => config('mail.from.address'),
+    ]);
+
+    return redirect('/#demo-box')
+        ->withInput()
+        ->with('error_msg', 'فشل الإرسال: ' . $e->getMessage());
+}
         }
 
         return redirect('/#demo-box')
