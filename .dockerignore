@@ -1,0 +1,13 @@
+frontend/
+frontend_portal/
+backend/vendor/
+backend/node_modules/
+backend/.env
+backend/.env.*
+!backend/.env.example
+backend/storage/logs/*.log
+backend/storage/app/demos/*.sqlite
+backend/storage/app/*.sqlite
+backend/database/*.sqlite
+backend/tests/
+.git/
