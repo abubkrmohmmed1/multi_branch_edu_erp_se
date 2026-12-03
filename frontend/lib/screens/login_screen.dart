@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
+import '../services/biometric_auth_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/change_password_dialog.dart';
 import '../widgets/institution_logo.dart';
 import 'dashboard_screen.dart';
-import 'setup_wizard_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -20,11 +20,27 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _error;
   String _institutionName = 'مدار الأفرع';
   String? _logoUrl;
+  bool _biometricsAvailable = false;
+  bool _hasSavedBiometrics = false;
+  bool _rememberBiometrics = false;
 
   @override
   void initState() {
     super.initState();
     _loadBranding();
+    _initBiometrics();
+  }
+
+  Future<void> _initBiometrics() async {
+    final avail = await BiometricAuthService.instance.isAvailable();
+    final saved = avail ? await BiometricAuthService.instance.hasSavedCredentials() : false;
+    if (mounted) {
+      setState(() {
+        _biometricsAvailable = avail;
+        _hasSavedBiometrics = saved;
+        _rememberBiometrics = saved;
+      });
+    }
   }
 
   Future<void> _loadBranding() async {
@@ -53,8 +69,10 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
-    if (_emailCtrl.text.trim().isEmpty || _passwordCtrl.text.isEmpty) {
+  Future<void> _submit([String? overrideEmail, String? overridePassword]) async {
+    final email = (overrideEmail ?? _emailCtrl.text).trim();
+    final password = overridePassword ?? _passwordCtrl.text;
+    if (email.isEmpty || password.isEmpty) {
       setState(() => _error = 'يرجى إدخال البريد الإلكتروني وكلمة المرور.');
       return;
     }
@@ -64,7 +82,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
     try {
-      final data = await ApiClient.instance.login(_emailCtrl.text.trim(), _passwordCtrl.text);
+      final data = await ApiClient.instance.login(email, password);
       final role = data['user']?['role']?.toString() ?? '';
       if (role == 'guardian' || role == 'student') {
         ApiClient.instance.logout();
@@ -73,6 +91,13 @@ class _LoginScreenState extends State<LoginScreen> {
           _error = 'هذا التطبيق مخصص للإدارة والمعلمين والموظفين. يرجى استخدام تطبيق بوابة أولياء الأمور والطلاب.';
         });
         return;
+      }
+      if (_biometricsAvailable) {
+        if (_rememberBiometrics) {
+          await BiometricAuthService.instance.saveCredentials(email, password);
+        } else if (overrideEmail == null) {
+          await BiometricAuthService.instance.clearCredentials();
+        }
       }
 
       if (data['user']?['must_change_password'] == true) {
@@ -87,19 +112,10 @@ class _LoginScreenState extends State<LoginScreen> {
         }
       }
 
-      final setupCompleted = data['institution']?['setup_completed'] == true;
-      final canSetup = ApiClient.instance.hasPermission('setup.manage');
-
       if (!mounted) return;
-      if (!setupCompleted && canSetup) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const SetupWizardScreen(initialOnboarding: true)),
-        );
-      } else {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const DashboardScreen()),
-        );
-      }
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const DashboardScreen()),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
@@ -148,13 +164,21 @@ class _LoginScreenState extends State<LoginScreen> {
                         decoration: const InputDecoration(labelText: 'كلمة المرور'),
                         onSubmitted: (_) => _submit(),
                       ),
+                      if (_biometricsAvailable)
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          value: _rememberBiometrics,
+                          onChanged: _loading ? null : (v) => setState(() => _rememberBiometrics = v ?? false),
+                          title: const Text('تفعيل الدخول بالمقاييس الحيوية (البصمة / الوجه)', style: TextStyle(fontSize: 13)),
+                        ),
                       if (_error != null) ...[
                         const SizedBox(height: 12),
                         Text(_error!, style: const TextStyle(color: AppTheme.error, fontSize: 13)),
                       ],
                       const SizedBox(height: 20),
                       FilledButton(
-                        onPressed: _loading ? null : _submit,
+                        onPressed: _loading ? null : () => _submit(),
                         style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
                         child: _loading
                             ? const SizedBox(
@@ -164,6 +188,21 @@ class _LoginScreenState extends State<LoginScreen> {
                               )
                             : const Text('دخول للنظام'),
                       ),
+                      if (_biometricsAvailable && _hasSavedBiometrics) ...[
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: _loading
+                              ? null
+                              : () async {
+                                  final creds = await BiometricAuthService.instance.authenticateAndGetCredentials();
+                                  if (creds != null && mounted) {
+                                    await _submit(creds.email, creds.password);
+                                  }
+                                },
+                          icon: const Icon(Icons.fingerprint),
+                          label: const Text('الدخول بالبصمة / الوجه'),
+                        ),
+                      ],
                     ],
                   ),
                 ),

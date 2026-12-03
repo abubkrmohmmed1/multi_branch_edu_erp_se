@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Services\PermissionCatalog;
 use App\Traits\EnforcesBranchIsolation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,6 +26,10 @@ class BranchController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        if ($quotaError = PermissionCatalog::checkBranchQuotaError()) {
+            return response()->json(['message' => $quotaError], 403);
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'code' => ['required', 'string', 'max:20', 'unique:branches,code'],

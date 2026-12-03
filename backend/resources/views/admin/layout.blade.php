@@ -248,8 +248,17 @@
                 <span class="pill pill-green">{{ $adminUser->name }}</span>
                 <span class="pill pill-gold">{{ $adminUser->role }}</span>
                 <span class="pill">النطاق: {{ $selectedBranchName }}</span>
+                @if(request()->attributes->get('is_demo_workspace'))
+                    <span class="pill pill-gold">وضع الديمو المستقل (حد: فرعين / 30 طالب)</span>
+                @endif
             </div>
             <div class="topbar-left">
+                @if(request()->attributes->get('is_demo_workspace'))
+                    <form method="POST" action="/demo/exit" style="margin:0;">
+                        @csrf
+                        <button type="submit" class="btn btn-gold btn-sm">إنهاء الديمو</button>
+                    </form>
+                @endif
                 @if($isGlobal)
                     <form method="POST" action="/admin/branch-switch" style="display:flex;align-items:center;gap:6px;">
                         @csrf

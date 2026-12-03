@@ -87,6 +87,7 @@ class AuthController extends Controller
                 'setup_completed' => (bool) ($settings?->setup_completed ?? false),
                 'addon_features' => PermissionCatalog::enabledAddonFeatures(),
                 'addon_management_mode' => 'provider_only',
+                'license' => PermissionCatalog::licenseSummary(),
             ],
         ]);
     }
@@ -103,6 +104,7 @@ class AuthController extends Controller
                 'setup_completed' => (bool) ($settings?->setup_completed ?? false),
                 'addon_features' => PermissionCatalog::enabledAddonFeatures(),
                 'addon_management_mode' => 'provider_only',
+                'license' => PermissionCatalog::licenseSummary(),
             ],
         ]);
     }

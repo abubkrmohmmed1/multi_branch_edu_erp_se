@@ -1,0 +1,85 @@
+[
+  {
+    "key": "sd_science_g8_cell_circulation",
+    "title_ar": "العلوم — الصف الثامن (الخلية الحية والدورة الدموية)",
+    "grade_ar": "الصف الثامن",
+    "subject_ar": "العلوم",
+    "visuals": [
+      {
+        "lesson_title": "تركيب الخلية الحيوانية والنباتية",
+        "kind": "diagram",
+        "title": "مخطط مكونات الخلية الحيوانية والنباتية",
+        "caption_ar": "مقارنة مرئية بين أجزاء الخلية الأساسية ووظيفة كل عضيّة وفق المنهج السوداني.",
+        "payload": {
+          "diagram_type": "concept_map",
+          "title": "الخلية الحية",
+          "nodes": [
+            { "id": "cell", "label": "الخلية الحية", "subtitle": "وحدة البناء والوظيفة" },
+            { "id": "nucleus", "label": "النواة", "subtitle": "تتحكم بالعمليات الحيوية" },
+            { "id": "cytoplasm", "label": "السيتوبلازم", "subtitle": "يحتوي العضيات الخلوية" },
+            { "id": "membrane", "label": "الغشاء البلازمي", "subtitle": "ينظم مرور المواد" },
+            { "id": "wall", "label": "الجدار الخلوي", "subtitle": "في الخلية النباتية فقط" },
+            { "id": "chloroplast", "label": "البلاستيدات الخضراء", "subtitle": "التمثيل الضوئي" }
+          ],
+          "edges": [
+            { "from": "cell", "to": "nucleus", "label": "مركز التحكم" },
+            { "from": "cell", "to": "cytoplasm", "label": "الوسط الحيوي" },
+            { "from": "cell", "to": "membrane", "label": "نفاذية اختيارية" },
+            { "from": "cell", "to": "wall", "label": "دعامة نباتية" },
+            { "from": "cell", "to": "chloroplast", "label": "غذاء النبات" }
+          ]
+        }
+      },
+      {
+        "lesson_title": "الجهاز الدوري والدورة الدموية",
+        "kind": "diagram",
+        "title": "مسار الدورة الدموية الصغرى والكبرى",
+        "caption_ar": "تتبع حركة الدم المؤكسج وغير المؤكسج بين القلب والرئتين وباقي الجسم.",
+        "payload": {
+          "diagram_type": "flowchart",
+          "title": "الدورة الدموية في الإنسان",
+          "nodes": [
+            { "id": "rv", "label": "البطين الأيمن", "subtitle": "دم غير مؤكسج" },
+            { "id": "lungs", "label": "الرئتان", "subtitle": "تبادل الغازات (O2 / CO2)" },
+            { "id": "la", "label": "الأذين الأيسر", "subtitle": "دم مؤكسج" },
+            { "id": "lv", "label": "البطين الأيسر", "subtitle": "ضخ عبر الشريان الأورطي" },
+            { "id": "body", "label": "خلايا الجسم", "subtitle": "توزيع الأكسجين والغذاء" }
+          ],
+          "edges": [
+            { "from": "rv", "to": "lungs", "label": "الشريان الرئوي" },
+            { "from": "lungs", "to": "la", "label": "الأوردة الرئوية" },
+            { "from": "la", "to": "lv", "label": "الصمام المترالي" },
+            { "from": "lv", "to": "body", "label": "الدورة الكبرى" }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "key": "sd_physics_sec_ohm_circuits",
+    "title_ar": "الفيزياء — المرحلة الثانوية (التيار الكهربائي وقانون أوم)",
+    "grade_ar": "المرحلة الثانوية",
+    "subject_ar": "الفيزياء",
+    "visuals": [
+      {
+        "lesson_title": "قانون أوم والدوائر الكهربائية",
+        "kind": "diagram",
+        "title": "علاقة الجهد والتيار والمقاومة (V = I × R)",
+        "caption_ar": "ملخص بصري لقوانين التوصيل على التوالي والتوازي وفق المنهج السوداني.",
+        "payload": {
+          "diagram_type": "concept_map",
+          "title": "الدوائر الكهربائية وقانون أوم",
+          "nodes": [
+            { "id": "ohm", "label": "قانون أوم (V = I × R)", "subtitle": "تناسب طردي عند ثبوت الحرارة" },
+            { "id": "series", "label": "التوصيل على التوالي", "subtitle": "التيار ثابت والجهد يتجزأ" },
+            { "id": "parallel", "label": "التوصيل على التوازي", "subtitle": "الجهد ثابت والتيار يتجزأ" }
+          ],
+          "edges": [
+            { "from": "ohm", "to": "series", "label": "R_eq = R1 + R2" },
+            { "from": "ohm", "to": "parallel", "label": "1/R_eq = 1/R1 + 1/R2" }
+          ]
+        }
+      }
+    ]
+  }
+]

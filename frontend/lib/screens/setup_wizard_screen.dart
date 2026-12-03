@@ -363,6 +363,65 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> with SingleTicker
                               : Text(widget.initialOnboarding ? 'حفظ الهوية والانتقال للنظام' : 'حفظ الهوية والترويسة'),
                         ),
                         const SizedBox(height: 24),
+                        if (ApiClient.instance.institution?['license'] is Map) ...[
+                          Builder(
+                            builder: (context) {
+                              final lic = Map<String, dynamic>.from(
+                                ApiClient.instance.institution!['license'] as Map,
+                              );
+                              final planLabel = lic['plan_label_ar']?.toString() ?? 'تخصيص يدوي';
+                              final curBranches = lic['current_branches']?.toString() ?? '0';
+                              final maxBranches = lic['max_branches']?.toString() ?? 'بلا حدود';
+                              final curStudents = lic['current_students']?.toString() ?? '0';
+                              final maxStudents = lic['max_students']?.toString() ?? 'بلا حدود';
+                              final expiresAt = lic['license_expires_at']?.toString();
+                              final isExpired = lic['is_expired'] == true;
+                              return Card(
+                                color: AppTheme.creamSurface,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(14),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          const Icon(Icons.workspace_premium_outlined, color: AppTheme.goldAccent),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            'الباقة والحدود المرخّصة للمؤسسة',
+                                            style: Theme.of(context).textTheme.titleMedium?.copyWith(color: AppTheme.forestPrimary),
+                                          ),
+                                          const Spacer(),
+                                          Chip(
+                                            backgroundColor: AppTheme.academicBg,
+                                            label: Text(planLabel, style: const TextStyle(color: AppTheme.forestPrimary, fontWeight: FontWeight.w700)),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 12,
+                                        runSpacing: 8,
+                                        children: [
+                                          Chip(label: Text('الأفرع: $curBranches / $maxBranches')),
+                                          Chip(label: Text('الطلاب: $curStudents / $maxStudents')),
+                                          Chip(
+                                            label: Text(
+                                              expiresAt == null || expiresAt.isEmpty
+                                                  ? 'الترخيص: دائم'
+                                                  : (isExpired ? 'منتهي ($expiresAt)' : 'صالح حتى: $expiresAt'),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 18),
+                        ],
                         Text('الميزات الأساسية في نظامك', style: Theme.of(context).textTheme.titleMedium),
                         const SizedBox(height: 8),
                         Wrap(

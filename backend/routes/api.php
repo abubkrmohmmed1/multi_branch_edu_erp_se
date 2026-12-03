@@ -155,8 +155,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/students/{studentId}/certificate', [ExamController::class, 'certificate'])
             ->middleware('permission:exams.manage,reports.view');
 
-        // Add-on Modules (Controlled strictly by Service Provider via institution_settings.addon_features)
-        Route::middleware(['feature:fiscal_closing', 'permission:fiscal.close'])->group(function () {
+        // Core Finance: Fiscal Closing & Opening Balance Rollover
+        Route::middleware('permission:fiscal.close')->group(function () {
             Route::get('/fiscal-closings', [FiscalClosingController::class, 'index']);
             Route::post('/fiscal-closings/close-year', [FiscalClosingController::class, 'closeYear']);
         });

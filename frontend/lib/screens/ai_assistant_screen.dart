@@ -31,14 +31,19 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   bool _submitting = false;
   String? _error;
 
-  final Map<String, String> _actionLabels = const {
-    'divide_lessons': 'تقسيم المقرر إلى وحدات ودروس',
-    'lesson_summary': 'تلخيص درس في نقاط منظمة',
-    'flashcards': 'توليد بطاقات مذاكرة (سؤال / جواب)',
-    'exam_questions': 'اقتراح أسئلة امتحان من المقرر / PDF',
-    'visual_diagram': 'مخطط تفاعلي ذكي',
-    'visual_illustration': 'رسم توضيحي ذكي',
-  };
+  Map<String, String> get _actionLabels {
+    final map = <String, String>{
+      'divide_lessons': 'تقسيم المقرر إلى وحدات ودروس',
+      'lesson_summary': 'تلخيص درس في نقاط منظمة',
+      'flashcards': 'توليد بطاقات مذاكرة (سؤال / جواب)',
+      'exam_questions': 'اقتراح أسئلة امتحان من المقرر / PDF',
+    };
+    if (ApiClient.instance.hasAddonFeature('ai_visual_studio')) {
+      map['visual_diagram'] = 'مخطط تفاعلي ذكي';
+      map['visual_illustration'] = 'رسم توضيحي ذكي';
+    }
+    return map;
+  }
 
   @override
   void initState() {

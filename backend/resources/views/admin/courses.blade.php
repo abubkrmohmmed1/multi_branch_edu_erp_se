@@ -10,6 +10,32 @@
     </div>
 </div>
 
+@if(!empty($addons['ai_visual_studio']) && !empty($visualPacks) && $courses->isNotEmpty())
+<div class="card" style="margin-bottom:18px;border-right:4px solid var(--gold);background:var(--gold-soft);">
+    <h2 class="card-title">استيراد حزمة مرئيات المناهج السودانية الجاهزة (بدون تكلفة AI)</h2>
+    <form method="POST" action="/admin/courses/import-pack" style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;">
+        @csrf
+        <div style="flex:1;min-width:220px;">
+            <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">اختر المقرر المستهدف</label>
+            <select name="course_id" required style="width:100%;padding:8px;border-radius:8px;border:1px solid var(--border);">
+                @foreach($courses as $c)
+                    <option value="{{ $c->id }}">{{ $c->subject_name }} — {{ $c->grade_level }} ({{ $c->branch_name }})</option>
+                @endforeach
+            </select>
+        </div>
+        <div style="flex:1;min-width:260px;">
+            <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">حزمة المنهج السوداني الجاهزة</label>
+            <select name="pack_key" required style="width:100%;padding:8px;border-radius:8px;border:1px solid var(--border);">
+                @foreach($visualPacks as $vp)
+                    <option value="{{ $vp['key'] }}">{{ $vp['title_ar'] }} ({{ count($vp['visuals'] ?? []) }} مرئيات)</option>
+                @endforeach
+            </select>
+        </div>
+        <button type="submit" class="btn btn-gold">استيراد الحزمة للمقرر</button>
+    </form>
+</div>
+@endif
+
 <div class="grid grid-2" style="margin-bottom:18px;">
     <div class="card">
         <h2 class="card-title">المقررات الدراسية ({{ $courses->count() }})</h2>

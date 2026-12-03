@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Services\PermissionCatalog;
 use App\Services\SiblingMatchingService;
 use App\Traits\EnforcesBranchIsolation;
 use Illuminate\Http\JsonResponse;
@@ -71,6 +72,10 @@ class StudentAdmissionController extends Controller
 
         if ($deny = $this->assertBranchAccess($request, (int) $validated['branch_id'])) {
             return $deny;
+        }
+
+        if ($quotaError = PermissionCatalog::checkStudentQuotaError()) {
+            return response()->json(['message' => $quotaError], 403);
         }
 
         $createAccounts = array_key_exists('create_portal_accounts', $validated)

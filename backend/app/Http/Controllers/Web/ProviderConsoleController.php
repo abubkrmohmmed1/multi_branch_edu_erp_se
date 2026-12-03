@@ -54,11 +54,42 @@ class ProviderConsoleController extends Controller
 
         PermissionCatalog::ensureDefaultsSeeded();
         $allowed = array_keys(PermissionCatalog::DEFAULT_ADDON_FEATURES);
+        $presetAction = trim((string) $request->input('preset_action', ''));
+
+        if ($presetAction !== '' && isset(PermissionCatalog::PLAN_PRESETS[$presetAction])) {
+            $preset = PermissionCatalog::PLAN_PRESETS[$presetAction];
+            $updated = array_merge(PermissionCatalog::DEFAULT_ADDON_FEATURES, $preset['features']);
+            DB::table('institution_settings')->update([
+                'addon_features' => json_encode($updated),
+                'plan_name' => $presetAction,
+                'max_branches' => $preset['max_branches'],
+                'max_students' => $preset['max_students'],
+                'updated_at' => now(),
+            ]);
+            PermissionCatalog::clearCache();
+            return redirect('/provider/console')->with('status', 'تم تطبيق ' . $preset['label_ar'] . ' بنجاح.');
+        }
+
         $submitted = (array) $request->input('addons', []);
         $updated = [];
         foreach ($allowed as $key) {
             $updated[$key] = in_array($key, $submitted, true);
         }
+
+        $planName = (string) $request->input('plan_name', 'custom');
+        $validPlans = array_merge(['custom'], array_keys(PermissionCatalog::PLAN_PRESETS));
+        if (!in_array($planName, $validPlans, true)) {
+            $planName = 'custom';
+        }
+
+        $rawMaxBranches = trim((string) $request->input('max_branches', ''));
+        $maxBranches = ($rawMaxBranches !== '' && (int) $rawMaxBranches > 0) ? (int) $rawMaxBranches : null;
+
+        $rawMaxStudents = trim((string) $request->input('max_students', ''));
+        $maxStudents = ($rawMaxStudents !== '' && (int) $rawMaxStudents > 0) ? (int) $rawMaxStudents : null;
+
+        $rawExpiresAt = trim((string) $request->input('license_expires_at', ''));
+        $licenseExpiresAt = $rawExpiresAt !== '' ? $rawExpiresAt : null;
 
         $reqLimit = max(1, min(50000, (int) $request->input('ai_monthly_request_limit', 100)));
         $tokLimit = max(1000, min(50000000, (int) $request->input('ai_monthly_token_limit', 250000)));
@@ -70,6 +101,10 @@ class ProviderConsoleController extends Controller
 
         DB::table('institution_settings')->update([
             'addon_features' => json_encode($updated),
+            'plan_name' => $planName,
+            'max_branches' => $maxBranches,
+            'max_students' => $maxStudents,
+            'license_expires_at' => $licenseExpiresAt,
             'ai_monthly_request_limit' => $reqLimit,
             'ai_monthly_token_limit' => $tokLimit,
             'ai_max_input_chars' => $maxChars,
@@ -173,10 +208,10 @@ HTML;
             'transport' => 'خطوط الترحيل والباصات',
             'inventory' => 'المخازن والعهد الشخصية',
             'hr_payroll' => 'شؤون الموظفين والحضور بالباركود ومسيرات الرواتب',
-            'fiscal_closing' => 'إغلاق السنة المالية',
             'guardian_portal' => 'بوابة ولي الأمر',
             'student_portal' => 'بوابة الطالب',
             'ai_assistant' => 'المساعد التعليمي بالذكاء الاصطناعي (AI + PDF)',
+            'ai_visual_studio' => 'الاستوديو البصري الذكي (تحويل المخططات وصور المقررات)',
         ];
 
         $checks = '';
@@ -188,6 +223,15 @@ HTML;
         }
 
         $instName = htmlspecialchars((string) ($settings?->institution_name ?? 'المؤسسة'), ENT_QUOTES, 'UTF-8');
+        $license = PermissionCatalog::licenseSummary();
+        $planName = htmlspecialchars($license['plan_name'], ENT_QUOTES, 'UTF-8');
+        $planLabel = htmlspecialchars($license['plan_label_ar'], ENT_QUOTES, 'UTF-8');
+        $maxBranchesVal = $license['max_branches'] !== null ? (string) $license['max_branches'] : '';
+        $maxStudentsVal = $license['max_students'] !== null ? (string) $license['max_students'] : '';
+        $expiresVal = htmlspecialchars((string) ($license['license_expires_at'] ?? ''), ENT_QUOTES, 'UTF-8');
+        $expiresDisplay = $expiresVal !== '' ? $expiresVal : 'غير محدد (دائم)';
+        $branchesUsed = $license['current_branches'] . ' / ' . ($license['max_branches'] ?? '∞');
+        $studentsUsed = $license['current_students'] . ' / ' . ($license['max_students'] ?? '∞');
         $reqLimit = (int) ($settings?->ai_monthly_request_limit ?? 100);
         $tokLimit = (int) ($settings?->ai_monthly_token_limit ?? 250000);
         $maxChars = (int) ($settings?->ai_max_input_chars ?? 12000);
@@ -195,7 +239,19 @@ HTML;
         $studentTokLimit = (int) ($settings?->ai_student_monthly_token_limit ?? 250000);
         $visualLimit = (int) ($settings?->ai_monthly_visual_limit ?? 100);
         $enforceQuotaChecked = ((bool) ($settings?->ai_enforce_monthly_quota ?? true)) ? 'checked' : '';
-        $alert = $statusMsg ? '<div style="background:#ecfdf5;border:1px solid #10b981;color:#065f46;padding:10px 14px;border-radius:8px;margin-bottom:14px;">' . htmlspecialchars($statusMsg, ENT_QUOTES, 'UTF-8') . '</div>' : '';
+        $alert = $statusMsg ? '<div style="background:#ecfdf5;border:1px solid #1E4D3B;color:#1E4D3B;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-weight:700;">' . htmlspecialchars($statusMsg, ENT_QUOTES, 'UTF-8') . '</div>' : '';
+
+        $planOptionsHtml = '';
+        $allPlans = ['custom' => 'تخصيص يدوي'];
+        foreach (PermissionCatalog::PLAN_PRESETS as $pKey => $pData) {
+            $allPlans[$pKey] = $pData['label_ar'];
+        }
+        foreach ($allPlans as $pKey => $pLabel) {
+            $sel = $planName === $pKey ? 'selected' : '';
+            $pKeyEsc = htmlspecialchars($pKey, ENT_QUOTES, 'UTF-8');
+            $pLabelEsc = htmlspecialchars($pLabel, ENT_QUOTES, 'UTF-8');
+            $planOptionsHtml .= "<option value=\"{$pKeyEsc}\" {$sel}>{$pLabelEsc}</option>";
+        }
 
         return <<<HTML
 <!DOCTYPE html>
@@ -203,24 +259,34 @@ HTML;
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1.0" />
-<title>تجهيز باقة المؤسسة — لوحة المطور</title>
+<title>تجهيز باقة المؤسسة — لوحة صاحب النظام</title>
 <style>
-  body { font-family: Tahoma, Arial, sans-serif; background:#f8fafc; color:#0f172a; margin:0; padding:24px; }
-  .wrap { max-width:760px; margin:0 auto; background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:24px; }
-  .top { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #e2e8f0; padding-bottom:12px; margin-bottom:18px; }
-  .row { display:flex; align-items:center; gap:10px; padding:10px; border:1px solid #e2e8f0; border-radius:8px; margin-bottom:8px; cursor:pointer; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin:16px 0; }
-  input[type=number] { width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; box-sizing:border-box; margin-top:4px; }
-  .btn { padding:10px 18px; background:#0284c7; color:#fff; border:none; border-radius:8px; cursor:pointer; font-weight:700; }
-  .btn-out { padding:8px 14px; background:#fff; border:1px solid #cbd5e1; border-radius:8px; cursor:pointer; }
+  body { font-family: Tahoma, Arial, sans-serif; background:#FAF8F2; color:#1E293B; margin:0; padding:24px; }
+  .wrap { max-width:820px; margin:0 auto; background:#FFFFFF; border:1px solid #E5DEC9; border-radius:16px; padding:24px; box-shadow:0 4px 18px rgba(30,77,59,0.06); }
+  .top { display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #EFEAD8; padding-bottom:14px; margin-bottom:18px; }
+  .badge { display:inline-block; background:#F3ECDA; color:#8A6820; border:1px solid #C49A45; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:700; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; margin-bottom:18px; }
+  .stat { background:#FAF8F2; border:1px solid #E5DEC9; border-radius:10px; padding:10px 14px; }
+  .stat small { color:#64748B; display:block; }
+  .stat strong { color:#1E4D3B; font-size:16px; }
+  .presets { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px; }
+  .preset-btn { padding:8px 14px; background:#FAF8F2; color:#1E4D3B; border:1px solid #1E4D3B; border-radius:8px; cursor:pointer; font-weight:700; }
+  .preset-btn:hover { background:#1E4D3B; color:#fff; }
+  .row { display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid #E5DEC9; border-radius:8px; margin-bottom:8px; cursor:pointer; background:#FFFEFB; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px; margin:14px 0 18px; }
+  input[type=number], input[type=date], select { width:100%; padding:8px 10px; border:1px solid #CBD5E1; border-radius:8px; box-sizing:border-box; margin-top:4px; background:#fff; }
+  .btn { padding:11px 22px; background:#1E4D3B; color:#fff; border:none; border-radius:8px; cursor:pointer; font-weight:700; }
+  .btn-out { padding:8px 14px; background:#fff; color:#1E4D3B; border:1px solid #C49A45; border-radius:8px; cursor:pointer; font-weight:700; }
+  h3 { color:#1E4D3B; margin-top:20px; margin-bottom:10px; }
 </style>
 </head>
 <body>
   <div class="wrap">
     <div class="top">
       <div>
-        <h2 style="margin:0;color:#0284c7;">لوحة تجهيز الميزات — {$instName}</h2>
-        <small style="color:#64748b;">الميزات غير المحددة لا تظهر نهائياً داخل تطبيق مدير المدرسة</small>
+        <h2 style="margin:0 0 6px;color:#1E4D3B;">لوحة تجهيز الباقات والميزات — {$instName}</h2>
+        <span class="badge">الباقة الحالية: {$planLabel}</span>
+        <small style="color:#64748B;margin-right:8px;">الميزات غير المحددة لا تظهر نهائياً داخل تطبيق المدرسة</small>
       </div>
       <form method="POST" action="/provider/console/logout">
         <input type="hidden" name="_token" value="{$csrf}" />
@@ -228,11 +294,33 @@ HTML;
       </form>
     </div>
     {$alert}
+    <div class="stats">
+      <div class="stat"><small>الأفرع المستخدمة / المرخّصة</small><strong>{$branchesUsed}</strong></div>
+      <div class="stat"><small>الطلاب المسجلون / المرخّصون</small><strong>{$studentsUsed}</strong></div>
+      <div class="stat"><small>انتهاء الترخيص</small><strong>{$expiresDisplay}</strong></div>
+    </div>
     <form method="POST" action="/provider/console/save">
       <input type="hidden" name="_token" value="{$csrf}" />
-      <h3>1. الميزات الإضافية المرخصة</h3>
+      <h3>تطبيق باقة تجارية جاهزة (نقرة واحدة)</h3>
+      <div class="presets">
+        <button class="preset-btn" type="submit" name="preset_action" value="starter">الباقة الأساسية (مالية + قبول + جداول + امتحانات)</button>
+        <button class="preset-btn" type="submit" name="preset_action" value="academic">الباقة الأكاديمية (+ مقررات + سلوك + HR + بوابات)</button>
+        <button class="preset-btn" type="submit" name="preset_action" value="enterprise">الباقة الشاملة + AI (كل الميزات)</button>
+        <button class="preset-btn" type="submit" name="preset_action" value="demo">وضع الديمو التجريبي (فرعين / 30 طالب)</button>
+      </div>
+    </form>
+    <form method="POST" action="/provider/console/save">
+      <input type="hidden" name="_token" value="{$csrf}" />
+      <h3>1. حدود الباقة والترخيص التجاري</h3>
+      <div class="grid">
+        <div><label>اسم الباقة</label><select name="plan_name">{$planOptionsHtml}</select></div>
+        <div><label>الحد الأقصى للأفرع (فارغ = بلا حدود)</label><input type="number" name="max_branches" value="{$maxBranchesVal}" min="0" placeholder="بلا حدود" /></div>
+        <div><label>الحد الأقصى للطلاب (فارغ = بلا حدود)</label><input type="number" name="max_students" value="{$maxStudentsVal}" min="0" placeholder="بلا حدود" /></div>
+        <div><label>تاريخ انتهاء الترخيص</label><input type="date" name="license_expires_at" value="{$expiresVal}" /></div>
+      </div>
+      <h3>2. الميزات الإضافية المرخصة</h3>
       {$checks}
-      <h3>2. حدود الحماية من الاستنزاف (EDoS Limits للـ AI)</h3>
+      <h3>3. حدود الحماية من الاستنزاف (EDoS Limits للـ AI)</h3>
       <div class="grid">
         <div><label>حد طلبات الموظفين الشهري</label><input type="number" name="ai_monthly_request_limit" value="{$reqLimit}" min="1" /></div>
         <div><label>حد توكنز الموظفين الشهري</label><input type="number" name="ai_monthly_token_limit" value="{$tokLimit}" min="1000" /></div>

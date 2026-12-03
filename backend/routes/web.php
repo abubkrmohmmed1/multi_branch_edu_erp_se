@@ -1,12 +1,18 @@
 <?php
 
 use App\Http\Controllers\Web\AdminDashboardController;
+use App\Http\Controllers\Web\DemoWorkspaceController;
 use App\Http\Controllers\Web\ProviderConsoleController;
+use App\Http\Controllers\Web\SetupWizardWebController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('welcome');
-});
+Route::get('/', [DemoWorkspaceController::class, 'landing']);
+Route::post('/demo/request-otp', [DemoWorkspaceController::class, 'requestOtp'])->middleware('throttle:auth-login');
+Route::post('/demo/verify-otp', [DemoWorkspaceController::class, 'verifyOtp'])->middleware('throttle:auth-login');
+Route::post('/demo/exit', [DemoWorkspaceController::class, 'exitDemo']);
+
+Route::get('/setup', [SetupWizardWebController::class, 'show']);
+Route::post('/setup', [SetupWizardWebController::class, 'store']);
 
 Route::prefix('provider/console')->group(function () {
     Route::get('/', [ProviderConsoleController::class, 'index']);
@@ -34,6 +40,7 @@ Route::prefix('admin')->middleware('audit.mutation')->group(function () {
 
     Route::get('/hr', [AdminDashboardController::class, 'hr']);
     Route::get('/courses', [AdminDashboardController::class, 'courses']);
+    Route::post('/courses/import-pack', [AdminDashboardController::class, 'importVisualPack']);
 
     Route::get('/reports', [AdminDashboardController::class, 'reports']);
     Route::post('/reports/ai-advisor', [AdminDashboardController::class, 'runAiAdvisor']);

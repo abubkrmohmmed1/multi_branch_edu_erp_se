@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\Ai\GeminiProxyService;
 use App\Services\AuditLogger;
 use App\Services\PermissionCatalog;
+use App\Services\SudaneseVisualPackService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -93,6 +94,11 @@ class AdminDashboardController extends Controller
                 'branch_id' => $user->branch_id ? (int) $user->branch_id : null,
             ]
         );
+
+        $settings = DB::table('institution_settings')->first();
+        if ($user->role === 'super_admin' && empty($settings?->setup_completed) && !DB::table('branches')->exists()) {
+            return redirect('/setup');
+        }
 
         return redirect('/admin')->with('status_msg', 'تم تسجيل الدخول بنجاح.');
     }
@@ -682,13 +688,43 @@ class AdminDashboardController extends Controller
                 ->get();
         }
 
+        $visualPacks = app(SudaneseVisualPackService::class)->listPacks();
+
         return view('admin.courses', $this->viewData($request, $user, 'courses', [
             'courses' => $courses,
             'lessons' => $lessons,
             'materials' => $materials,
             'aiGenerations' => $aiGenerations,
             'visualAssets' => $visualAssets,
+            'visualPacks' => $visualPacks,
         ]));
+    }
+
+    public function importVisualPack(Request $request, SudaneseVisualPackService $packs): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (!$user) {
+            return redirect('/admin/login');
+        }
+        if ($deny = $this->denyUnlessSection($user, 'courses')) {
+            return $deny;
+        }
+        $addons = PermissionCatalog::addonFeatures();
+        if (empty($addons['ai_visual_studio'])) {
+            return redirect('/admin/courses')->with('error_msg', 'ميزة الاستوديو البصري الذكي غير مفعلة في باقة المؤسسة.');
+        }
+
+        $validated = $request->validate([
+            'course_id' => ['required', 'integer', 'exists:courses,id'],
+            'pack_key' => ['required', 'string'],
+        ]);
+
+        try {
+            $res = $packs->importPackToCourse((int) $validated['course_id'], $validated['pack_key'], (int) $user->id);
+            return redirect('/admin/courses')->with('status_msg', "تم استيراد {$res['imported']} من المرئيات التفاعلية للمنهج السوداني بنجاح (بدون استهلاك رصيد AI).");
+        } catch (Throwable $e) {
+            return redirect('/admin/courses')->with('error_msg', $e->getMessage());
+        }
     }
 
     public function reports(Request $request): View|RedirectResponse
@@ -770,22 +806,21 @@ class AdminDashboardController extends Controller
         }
 
         try {
-            $promptJson = json_encode($anonymizedKpis, JSON_UNESCAPED_UNICODE);
-            $response = $gemini->generateStructured(
-                actionType: 'lesson_summary',
-                subjectName: 'التحليل الإداري والمالي والأكاديمي للمؤسسة',
-                gradeLevel: $user->role,
-                sourceText: "حلل مؤشرات الأداء التالية (مجهولة الهوية تماماً) وقدم 3 توصيات عملية قصيرة بالعربية للإدارة:\n{$promptJson}"
-            );
+            $response = $gemini->generateReportInsights($user->role, $anonymizedKpis);
+            $payload = is_array($response['payload'] ?? null) ? $response['payload'] : $response;
 
             $result = [
-                'summary_ar' => $response['summary'] ?? $response['title'] ?? 'تم تحليل المؤشرات بنجاح.',
-                'highlights' => $response['key_points'] ?? $response['recommendations'] ?? [],
-                'source' => 'gemini_ai',
+                'headline_ar' => $payload['headline_ar'] ?? $payload['summary_ar'] ?? $payload['summary'] ?? $payload['title'] ?? 'تم تحليل المؤشرات بنجاح.',
+                'health_status' => $payload['health_status'] ?? 'attention',
+                'alerts' => is_array($payload['alerts'] ?? null) ? $payload['alerts'] : [],
+                'quick_wins_ar' => is_array($payload['quick_wins_ar'] ?? null)
+                    ? $payload['quick_wins_ar']
+                    : (is_array($payload['key_points'] ?? null) ? $payload['key_points'] : ($payload['recommendations'] ?? [])),
+                'source' => $response['model'] ?? 'gemini_ai',
                 'generated_at' => now()->toDateTimeString(),
             ];
 
-            $this->storeAiAdvisorCache($branchId, $user->role, $anonymizedKpis, $result, (string) config('services.gemini.model', 'gemini'));
+            $this->storeAiAdvisorCache($branchId, $user->role, $anonymizedKpis, $result, (string) ($response['model'] ?? config('services.gemini.model', 'gemini')));
 
             return redirect('/admin/reports')
                 ->with('ai_advisor_result', $result)

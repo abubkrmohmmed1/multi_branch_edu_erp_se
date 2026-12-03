@@ -106,7 +106,11 @@ class SetupController extends Controller
     {
         PermissionCatalog::ensureDefaultsSeeded();
         $validated = $request->validate([
-            'addon_features' => ['required', 'array'],
+            'addon_features' => ['nullable', 'array'],
+            'plan_name' => ['nullable', 'string', 'in:custom,starter,academic,enterprise,demo'],
+            'max_branches' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'max_students' => ['nullable', 'integer', 'min:0', 'max:1000000'],
+            'license_expires_at' => ['nullable', 'date'],
             'ai_monthly_request_limit' => ['nullable', 'integer', 'min:1', 'max:50000'],
             'ai_monthly_token_limit' => ['nullable', 'integer', 'min:1000', 'max:50000000'],
             'ai_max_input_chars' => ['nullable', 'integer', 'min:200', 'max:50000'],
@@ -114,9 +118,18 @@ class SetupController extends Controller
 
         $allowedAddons = array_keys(PermissionCatalog::DEFAULT_ADDON_FEATURES);
         $current = PermissionCatalog::addonFeatures();
-        foreach ($allowedAddons as $key) {
-            if (array_key_exists($key, $validated['addon_features'])) {
-                $current[$key] = (bool) $validated['addon_features'][$key];
+
+        $planName = $validated['plan_name'] ?? null;
+        if ($planName && isset(PermissionCatalog::PLAN_PRESETS[$planName])) {
+            $preset = PermissionCatalog::PLAN_PRESETS[$planName];
+            $current = array_merge($current, $preset['features']);
+        }
+
+        if (!empty($validated['addon_features'])) {
+            foreach ($allowedAddons as $key) {
+                if (array_key_exists($key, $validated['addon_features'])) {
+                    $current[$key] = (bool) $validated['addon_features'][$key];
+                }
             }
         }
 
@@ -124,6 +137,31 @@ class SetupController extends Controller
             'addon_features' => json_encode($current),
             'updated_at' => now(),
         ];
+
+        if ($planName !== null) {
+            $update['plan_name'] = $planName;
+            if (isset(PermissionCatalog::PLAN_PRESETS[$planName])) {
+                $preset = PermissionCatalog::PLAN_PRESETS[$planName];
+                if (!array_key_exists('max_branches', $validated)) {
+                    $update['max_branches'] = $preset['max_branches'];
+                }
+                if (!array_key_exists('max_students', $validated)) {
+                    $update['max_students'] = $preset['max_students'];
+                }
+            }
+        }
+        if (array_key_exists('max_branches', $validated)) {
+            $val = (int) $validated['max_branches'];
+            $update['max_branches'] = $val > 0 ? $val : null;
+        }
+        if (array_key_exists('max_students', $validated)) {
+            $val = (int) $validated['max_students'];
+            $update['max_students'] = $val > 0 ? $val : null;
+        }
+        if (array_key_exists('license_expires_at', $validated)) {
+            $update['license_expires_at'] = $validated['license_expires_at'];
+        }
+
         foreach (['ai_monthly_request_limit', 'ai_monthly_token_limit', 'ai_max_input_chars'] as $quotaKey) {
             if (array_key_exists($quotaKey, $validated) && $validated[$quotaKey] !== null) {
                 $update[$quotaKey] = (int) $validated[$quotaKey];
@@ -137,6 +175,7 @@ class SetupController extends Controller
         return response()->json([
             'message' => 'تم تحديث ترخيص الميزات الإضافية للمؤسسة بواسطة مقدم الخدمة.',
             'addon_features' => $current,
+            'license' => PermissionCatalog::licenseSummary(),
         ]);
     }
 

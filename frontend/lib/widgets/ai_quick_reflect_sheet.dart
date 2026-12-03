@@ -15,6 +15,16 @@ Future<bool> showAiQuickReflectDialog(
   String? initialSourceText,
   String? titleOverride,
 }) async {
+  if ((actionType == 'visual_diagram' || actionType == 'visual_illustration') &&
+      !ApiClient.instance.hasAddonFeature('ai_visual_studio')) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ميزة الاستوديو البصري غير مفعّلة في باقة المؤسسة الحالية.')),
+      );
+    }
+    return false;
+  }
+
   List<Map<String, dynamic>> courses = [];
   try {
     courses = await ApiClient.instance.fetchCourses(branchId: branchId);

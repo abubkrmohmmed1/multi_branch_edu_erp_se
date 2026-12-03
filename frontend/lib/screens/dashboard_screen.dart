@@ -25,7 +25,6 @@ import 'login_screen.dart';
 import 'payroll_screen.dart';
 import 'question_bank_screen.dart';
 import 'reports_screen.dart';
-import 'setup_wizard_screen.dart';
 import 'staff_attendance_screen.dart';
 import 'timetable_screen.dart';
 import 'transport_screen.dart';
@@ -220,7 +219,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         api.hasPermission('invoices.manage') ||
         api.hasPermission('payments.reconcile') ||
         api.hasPermission('fees.manage') ||
-        (api.hasAddonFeature('fiscal_closing') && api.hasPermission('fiscal.close'));
+        api.hasPermission('fiscal.close');
 
     final hasAcademicModule = api.hasPermission('students.view') ||
         api.hasPermission('students.admit') ||
@@ -331,18 +330,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
             },
             icon: const Icon(Icons.language_outlined),
           ),
-          if (api.hasPermission('setup.manage'))
-            IconButton(
-              tooltip: 'تخصيص المؤسسة والأدوار',
-              onPressed: () async {
-                await Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const SetupWizardScreen()),
-                );
-                await ApiClient.instance.refreshMe();
-                _loadInitial();
-              },
-              icon: const Icon(Icons.tune_outlined),
-            ),
           if (api.hasPermission('students.admit'))
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -442,6 +429,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 Text(
                                   '${isGlobalScope ? 'النطاق النشط (إدارة عليا)' : 'الفرع المخصص'} • $_effectiveBranchName',
                                 ),
+                                if (ApiClient.instance.institution?['license'] is Map)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 6),
+                                    child: Wrap(
+                                      spacing: 8,
+                                      children: [
+                                        Chip(
+                                          visualDensity: VisualDensity.compact,
+                                          avatar: const Icon(Icons.workspace_premium_outlined, size: 16, color: AppTheme.goldAccent),
+                                          label: Text(
+                                            'الباقة: ${(ApiClient.instance.institution!['license'] as Map)['plan_label_ar'] ?? 'مخصصة'}',
+                                            style: const TextStyle(fontSize: 12),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                               ],
                             ),
                             if (isGlobalScope && _branches.isNotEmpty)
@@ -563,7 +567,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               MaterialPageRoute(builder: (_) => BankReconciliationScreen(branchId: _effectiveBranchId)),
                             ),
                           ),
-                        if (api.hasAddonFeature('fiscal_closing') && api.hasPermission('fiscal.close'))
+                        if (api.hasPermission('fiscal.close'))
                           ActionChip(
                             avatar: const Icon(Icons.lock_clock_outlined, size: 18, color: AppTheme.financeFg),
                             label: const Text('إغلاق السنة وترحيل الأرصدة'),

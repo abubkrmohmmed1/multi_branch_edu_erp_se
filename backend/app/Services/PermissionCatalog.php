@@ -12,6 +12,7 @@ class PermissionCatalog
         'admissions' => 'القبول والتسجيل والنقل',
         'fees' => 'هياكل الرسوم والخصومات',
         'invoices' => 'الفواتير والأقساط والمطابقة البنكية',
+        'fiscal_closing' => 'إغلاق السنة المالية وترحيل الأرصدة',
         'attendance' => 'الحضور والغياب اليومي',
         'timetables' => 'الجداول الدراسية ومنع التعارض',
         'exams' => 'الامتحانات والدرجات والشهادات',
@@ -24,11 +25,81 @@ class PermissionCatalog
         'transport' => true,
         'inventory' => true,
         'hr_payroll' => true,
-        'fiscal_closing' => true,
         'guardian_portal' => true,
         'student_portal' => true,
         'ai_assistant' => false,
         'ai_visual_studio' => true,
+    ];
+
+    public const PLAN_PRESETS = [
+        'starter' => [
+            'label_ar' => 'الباقة الأساسية',
+            'max_branches' => null,
+            'max_students' => null,
+            'features' => [
+                'courses' => false,
+                'behavior' => false,
+                'question_bank' => false,
+                'transport' => false,
+                'inventory' => false,
+                'hr_payroll' => false,
+                'guardian_portal' => true,
+                'student_portal' => false,
+                'ai_assistant' => false,
+                'ai_visual_studio' => false,
+            ],
+        ],
+        'academic' => [
+            'label_ar' => 'الباقة الأكاديمية',
+            'max_branches' => null,
+            'max_students' => null,
+            'features' => [
+                'courses' => true,
+                'behavior' => true,
+                'question_bank' => true,
+                'transport' => true,
+                'inventory' => false,
+                'hr_payroll' => true,
+                'guardian_portal' => true,
+                'student_portal' => true,
+                'ai_assistant' => false,
+                'ai_visual_studio' => false,
+            ],
+        ],
+        'enterprise' => [
+            'label_ar' => 'الباقة الشاملة + AI',
+            'max_branches' => null,
+            'max_students' => null,
+            'features' => [
+                'courses' => true,
+                'behavior' => true,
+                'question_bank' => true,
+                'transport' => true,
+                'inventory' => true,
+                'hr_payroll' => true,
+                'guardian_portal' => true,
+                'student_portal' => true,
+                'ai_assistant' => true,
+                'ai_visual_studio' => true,
+            ],
+        ],
+        'demo' => [
+            'label_ar' => 'نسخة الديمو التجريبية',
+            'max_branches' => 2,
+            'max_students' => 30,
+            'features' => [
+                'courses' => true,
+                'behavior' => true,
+                'question_bank' => true,
+                'transport' => true,
+                'inventory' => true,
+                'hr_payroll' => true,
+                'guardian_portal' => true,
+                'student_portal' => true,
+                'ai_assistant' => true,
+                'ai_visual_studio' => true,
+            ],
+        ],
     ];
 
     public const QUESTION_TEMPLATES = [
@@ -271,9 +342,60 @@ class PermissionCatalog
         });
     }
 
+    public static function licenseSummary(): array
+    {
+        self::ensureDefaultsSeeded();
+        $row = Cache::remember('erp_license_summary', 300, function () {
+            return DB::table('institution_settings')->first();
+        });
+
+        $planName = (string) ($row->plan_name ?? 'custom');
+        $planLabelAr = self::PLAN_PRESETS[$planName]['label_ar'] ?? 'تخصيص يدوي';
+        $maxBranches = isset($row->max_branches) && (int) $row->max_branches > 0 ? (int) $row->max_branches : null;
+        $maxStudents = isset($row->max_students) && (int) $row->max_students > 0 ? (int) $row->max_students : null;
+        $expiresAt = !empty($row->license_expires_at) ? (string) $row->license_expires_at : null;
+        $isExpired = $expiresAt !== null && $expiresAt < now()->toDateString();
+
+        return [
+            'plan_name' => $planName,
+            'plan_label_ar' => $planLabelAr,
+            'max_branches' => $maxBranches,
+            'max_students' => $maxStudents,
+            'license_expires_at' => $expiresAt,
+            'is_expired' => $isExpired,
+            'current_branches' => DB::table('branches')->count(),
+            'current_students' => DB::table('students')->count(),
+        ];
+    }
+
+    public static function checkBranchQuotaError(): ?string
+    {
+        $license = self::licenseSummary();
+        if ($license['is_expired']) {
+            return 'انتهت صلاحية ترخيص المؤسسة بتاريخ ' . $license['license_expires_at'] . '. يرجى التواصل مع مزود الخدمة لتجديد الترخيص.';
+        }
+        if ($license['max_branches'] !== null && $license['current_branches'] >= $license['max_branches']) {
+            return "تم الوصول إلى الحد الأقصى لعدد الأفرع المرخّصة ({$license['max_branches']}). يرجى الترقية عبر مزود الخدمة.";
+        }
+        return null;
+    }
+
+    public static function checkStudentQuotaError(): ?string
+    {
+        $license = self::licenseSummary();
+        if ($license['is_expired']) {
+            return 'انتهت صلاحية ترخيص المؤسسة بتاريخ ' . $license['license_expires_at'] . '. يرجى التواصل مع مزود الخدمة لتجديد الترخيص.';
+        }
+        if ($license['max_students'] !== null && $license['current_students'] >= $license['max_students']) {
+            return "تم الوصول إلى الحد الأقصى لعدد الطلاب المرخّصين ({$license['max_students']}). يرجى الترقية عبر مزود الخدمة.";
+        }
+        return null;
+    }
+
     public static function clearCache(): void
     {
         Cache::forget('erp_roles_map');
         Cache::forget('erp_addon_features');
+        Cache::forget('erp_license_summary');
     }
 }

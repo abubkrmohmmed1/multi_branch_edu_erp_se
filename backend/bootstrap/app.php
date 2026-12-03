@@ -12,6 +12,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->prepend(\App\Http\Middleware\DemoTenantMiddleware::class);
         // Ensure BranchIsolationMiddleware authenticates erp_user BEFORE ThrottleRequests runs.
         $middleware->prependToPriorityList(
             \Illuminate\Routing\Middleware\ThrottleRequests::class,

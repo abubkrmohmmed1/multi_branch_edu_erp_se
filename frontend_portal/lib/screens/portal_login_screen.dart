@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/biometric_auth_service.dart';
 import '../services/portal_api_client.dart';
 import '../theme/app_theme.dart';
 import '../widgets/institution_logo.dart';
@@ -19,11 +20,27 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
   String? _error;
   String _institutionName = 'بوابة الأسرة والطالب';
   String? _logoUrl;
+  bool _biometricsAvailable = false;
+  bool _hasSavedBiometrics = false;
+  bool _rememberBiometrics = false;
 
   @override
   void initState() {
     super.initState();
     _loadBranding();
+    _initBiometrics();
+  }
+
+  Future<void> _initBiometrics() async {
+    final avail = await BiometricAuthService.instance.isAvailable();
+    final saved = avail ? await BiometricAuthService.instance.hasSavedCredentials() : false;
+    if (mounted) {
+      setState(() {
+        _biometricsAvailable = avail;
+        _hasSavedBiometrics = saved;
+        _rememberBiometrics = saved;
+      });
+    }
   }
 
   Future<void> _loadBranding() async {
@@ -52,9 +69,9 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
-    final email = _emailCtrl.text.trim();
-    final password = _passwordCtrl.text;
+  Future<void> _submit([String? overrideEmail, String? overridePassword]) async {
+    final email = (overrideEmail ?? _emailCtrl.text).trim();
+    final password = overridePassword ?? _passwordCtrl.text;
     if (email.isEmpty || password.isEmpty) {
       setState(() => _error = 'يرجى إدخال البريد الإلكتروني وكلمة المرور');
       return;
@@ -66,6 +83,13 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
     });
     try {
       final data = await PortalApiClient.instance.login(email, password);
+      if (_biometricsAvailable) {
+        if (_rememberBiometrics) {
+          await BiometricAuthService.instance.saveCredentials(email, password);
+        } else if (overrideEmail == null) {
+          await BiometricAuthService.instance.clearCredentials();
+        }
+      }
       final role = data['user']?['role']?.toString() ?? 'guardian';
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
@@ -128,13 +152,21 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
                         decoration: const InputDecoration(labelText: 'كلمة المرور'),
                         onSubmitted: (_) => _submit(),
                       ),
+                      if (_biometricsAvailable)
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          value: _rememberBiometrics,
+                          onChanged: _loading ? null : (v) => setState(() => _rememberBiometrics = v ?? false),
+                          title: const Text('تفعيل الدخول بالمقاييس الحيوية (البصمة / الوجه)', style: TextStyle(fontSize: 13)),
+                        ),
                       if (_error != null) ...[
                         const SizedBox(height: 12),
                         Text(_error!, style: const TextStyle(color: AppTheme.error, fontSize: 13)),
                       ],
                       const SizedBox(height: 20),
                       FilledButton(
-                        onPressed: _loading ? null : _submit,
+                        onPressed: _loading ? null : () => _submit(),
                         style: FilledButton.styleFrom(
                           backgroundColor: AppTheme.skyPrimary,
                           padding: const EdgeInsets.symmetric(vertical: 14),
@@ -148,6 +180,21 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
                               )
                             : const Text('دخول للبوابة'),
                       ),
+                      if (_biometricsAvailable && _hasSavedBiometrics) ...[
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: _loading
+                              ? null
+                              : () async {
+                                  final creds = await BiometricAuthService.instance.authenticateAndGetCredentials();
+                                  if (creds != null && mounted) {
+                                    await _submit(creds.email, creds.password);
+                                  }
+                                },
+                          icon: const Icon(Icons.fingerprint),
+                          label: const Text('الدخول بالبصمة / الوجه'),
+                        ),
+                      ],
                     ],
                   ),
                 ),
