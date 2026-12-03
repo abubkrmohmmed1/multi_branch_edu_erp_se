@@ -1,0 +1,335 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Services\SiblingMatchingService;
+use App\Traits\EnforcesBranchIsolation;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+
+class StudentAdmissionController extends Controller
+{
+    use EnforcesBranchIsolation;
+
+    public function __construct(private readonly SiblingMatchingService $matchingService)
+    {
+    }
+
+    public function index(Request $request): JsonResponse
+    {
+        $erpUser = $request->attributes->get('erp_user');
+        $query = DB::table('students')
+            ->leftJoin('guardians', 'students.guardian_id', '=', 'guardians.id')
+            ->leftJoin('branches', 'students.branch_id', '=', 'branches.id')
+            ->leftJoin('users as student_user', 'student_user.student_id', '=', 'students.id')
+            ->leftJoin('users as guardian_user', 'guardian_user.guardian_id', '=', 'students.guardian_id')
+            ->select(
+                'students.*',
+                'guardians.national_id as guardian_national_id',
+                'guardians.full_name as guardian_name',
+                'branches.name as branch_name',
+                'student_user.email as student_portal_email',
+                'guardian_user.email as guardian_portal_email'
+            );
+
+        if ($erpUser && $erpUser['role'] !== 'super_admin' && $erpUser['branch_id'] !== null) {
+            $query->where('students.branch_id', (int) $erpUser['branch_id']);
+        } elseif ($request->filled('branch_id')) {
+            $query->where('students.branch_id', (int) $request->input('branch_id'));
+        }
+
+        $perPage = min(max((int) $request->input('per_page', 50), 1), 100);
+        $paginated = $query->orderByDesc('students.id')->paginate($perPage);
+
+        return response()->json([
+            'data' => $paginated->items(),
+            'meta' => [
+                'current_page' => $paginated->currentPage(),
+                'total' => $paginated->total(),
+            ],
+        ]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'branch_id' => ['required', 'integer', 'exists:branches,id'],
+            'student_national_id' => ['nullable', 'string', 'min:6', 'max:32', 'unique:students,student_national_id'],
+            'full_name' => ['required', 'string', 'min:4', 'max:180'],
+            'grade_level' => ['required', 'string', 'max:80'],
+            'guardian_national_id' => ['required', 'string', 'min:6', 'max:32'],
+            'guardian_name' => ['required', 'string', 'min:3', 'max:180'],
+            'guardian_phone' => ['nullable', 'string', 'max:30'],
+            'guardian_email' => ['nullable', 'email', 'max:150'],
+            'student_email' => ['nullable', 'email', 'max:150', 'unique:users,email'],
+            'create_portal_accounts' => ['nullable', 'boolean'],
+        ]);
+
+        if ($deny = $this->assertBranchAccess($request, (int) $validated['branch_id'])) {
+            return $deny;
+        }
+
+        $createAccounts = array_key_exists('create_portal_accounts', $validated)
+            ? (bool) $validated['create_portal_accounts']
+            : true;
+
+        $academicCode = 'STU-' . now()->format('y') . '-' . random_int(1000, 9999);
+
+        $result = DB::transaction(function () use ($validated, $academicCode, $createAccounts) {
+            $match = $this->matchingService->matchOrCreateGuardian(
+                $validated['full_name'],
+                $validated['guardian_national_id'],
+                $validated['guardian_name'],
+                $validated['guardian_phone'] ?? null
+            );
+
+            $studentId = DB::table('students')->insertGetId([
+                'branch_id' => $validated['branch_id'],
+                'guardian_id' => $match['guardian_id'],
+                'academic_code' => $academicCode,
+                'student_national_id' => $validated['student_national_id'] ?? null,
+                'full_name' => $validated['full_name'],
+                'father_name_extracted' => $match['father_extracted'],
+                'grade_level' => $validated['grade_level'],
+                'sibling_match_status' => $match['status'],
+                'sibling_discount_percent' => $match['discount_percent'],
+                'status' => 'active',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            $portalAccounts = null;
+            if ($createAccounts) {
+                $portalAccounts = $this->ensurePortalAccounts(
+                    branchId: (int) $validated['branch_id'],
+                    guardianId: (int) $match['guardian_id'],
+                    guardianName: $validated['guardian_name'],
+                    guardianNationalId: $validated['guardian_national_id'],
+                    guardianEmailInput: $validated['guardian_email'] ?? null,
+                    studentId: $studentId,
+                    studentName: $validated['full_name'],
+                    academicCode: $academicCode,
+                    studentEmailInput: $validated['student_email'] ?? null
+                );
+            }
+
+            DB::table('audit_logs')->insert([
+                'branch_id' => $validated['branch_id'],
+                'action' => 'student_admitted_with_national_id_match',
+                'entity_type' => 'student',
+                'entity_id' => $studentId,
+                'payload' => json_encode($match, JSON_UNESCAPED_UNICODE),
+                'created_at' => now(),
+            ]);
+
+            return [
+                'student_id' => $studentId,
+                'match' => $match,
+                'portal_accounts' => $portalAccounts,
+            ];
+        });
+
+        return response()->json([
+            'student_id' => $result['student_id'],
+            'academic_code' => $academicCode,
+            'sibling_match' => $result['match'],
+            'portal_accounts' => $result['portal_accounts'],
+        ], 201);
+    }
+
+    public function resetPortalAccounts(Request $request, int $id): JsonResponse
+    {
+        $student = DB::table('students')->where('id', $id)->first();
+        if (!$student) {
+            return response()->json(['message' => 'الطالب غير موجود.'], 404);
+        }
+        if ($deny = $this->assertBranchAccess($request, (int) $student->branch_id)) {
+            return $deny;
+        }
+
+        $guardian = DB::table('guardians')->where('id', $student->guardian_id)->first();
+        $accounts = $this->ensurePortalAccounts(
+            branchId: (int) $student->branch_id,
+            guardianId: (int) $student->guardian_id,
+            guardianName: $guardian?->full_name ?? 'ولي الأمر',
+            guardianNationalId: $guardian?->national_id ?? (string) $student->guardian_id,
+            guardianEmailInput: null,
+            studentId: (int) $student->id,
+            studentName: $student->full_name,
+            academicCode: $student->academic_code,
+            studentEmailInput: null,
+            resetExistingPasswords: $request->boolean('reset_passwords', true)
+        );
+
+        return response()->json([
+            'student_id' => $student->id,
+            'portal_accounts' => $accounts,
+            'message' => 'تم تجهيز حسابات الدخول لبوابة ولي الأمر والطالب بنجاح.',
+        ]);
+    }
+
+    /**
+     * Transfer a student between branches while preserving academic & financial balance.
+     */
+    public function transfer(Request $request, int $id): JsonResponse
+    {
+        $student = DB::table('students')->where('id', $id)->first();
+        if (!$student) {
+            return response()->json(['message' => 'الطالب غير موجود.'], 404);
+        }
+        if ($deny = $this->assertBranchAccess($request, (int) $student->branch_id)) {
+            return $deny;
+        }
+
+        $validated = $request->validate([
+            'target_branch_id' => ['required', 'integer', 'exists:branches,id'],
+            'grade_level' => ['nullable', 'string', 'max:80'],
+        ]);
+
+        $targetBranchId = (int) $validated['target_branch_id'];
+        if ($targetBranchId === (int) $student->branch_id) {
+            return response()->json(['message' => 'الطالب مسجل بالفعل في هذا الفرع.'], 422);
+        }
+
+        $fromBranchId = (int) $student->branch_id;
+        DB::transaction(function () use ($student, $targetBranchId, $validated) {
+            DB::table('students')->where('id', $student->id)->update([
+                'branch_id' => $targetBranchId,
+                'grade_level' => $validated['grade_level'] ?? $student->grade_level,
+                'status' => 'active',
+                'updated_at' => now(),
+            ]);
+
+            DB::table('users')->where('student_id', $student->id)->update([
+                'branch_id' => $targetBranchId,
+                'updated_at' => now(),
+            ]);
+        });
+
+        DB::table('audit_logs')->insert([
+            'branch_id' => $targetBranchId,
+            'action' => 'student_transferred_between_branches',
+            'entity_type' => 'student',
+            'entity_id' => $student->id,
+            'payload' => json_encode([
+                'from_branch_id' => $fromBranchId,
+                'to_branch_id' => $targetBranchId,
+            ], JSON_UNESCAPED_UNICODE),
+            'created_at' => now(),
+        ]);
+
+        return response()->json([
+            'student_id' => $student->id,
+            'from_branch_id' => $fromBranchId,
+            'to_branch_id' => $targetBranchId,
+            'message' => 'تم نقل ملف الطالب الأكاديمي والمالي إلى الفرع الجديد بنجاح.',
+        ]);
+    }
+
+    private function ensurePortalAccounts(
+        int $branchId,
+        int $guardianId,
+        string $guardianName,
+        string $guardianNationalId,
+        ?string $guardianEmailInput,
+        int $studentId,
+        string $studentName,
+        string $academicCode,
+        ?string $studentEmailInput,
+        bool $resetExistingPasswords = false
+    ): array {
+        // Reuse existing guardian portal user so all siblings share one guardian login
+        $existingGuardianUser = DB::table('users')->where('guardian_id', $guardianId)->first();
+        if ($existingGuardianUser) {
+            $guardianAccount = [
+                'email' => $existingGuardianUser->email,
+                'existing' => true,
+            ];
+            if ($resetExistingPasswords) {
+                $gPass = Str::upper(Str::random(4)) . random_int(1000, 9999);
+                DB::table('users')->where('id', $existingGuardianUser->id)->update([
+                    'password' => Hash::make($gPass),
+                    'must_change_password' => true,
+                    'updated_at' => now(),
+                ]);
+                DB::table('api_tokens')->where('user_id', $existingGuardianUser->id)->delete();
+                $guardianAccount['temporary_password'] = $gPass;
+            }
+        } else {
+            $baseGuardianSlug = preg_replace('/[^a-zA-Z0-9]/', '', $guardianNationalId) ?: (string) $guardianId;
+            $gEmail = $guardianEmailInput ?: $this->uniqueEmail("g.{$baseGuardianSlug}@madar.local");
+            $gPass = Str::upper(Str::random(4)) . random_int(1000, 9999);
+            DB::table('users')->insert([
+                'name' => $guardianName,
+                'email' => $gEmail,
+                'password' => Hash::make($gPass),
+                'role' => 'guardian',
+                'branch_id' => $branchId,
+                'guardian_id' => $guardianId,
+                'must_change_password' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $guardianAccount = [
+                'email' => $gEmail,
+                'temporary_password' => $gPass,
+                'existing' => false,
+            ];
+        }
+
+        $existingStudentUser = DB::table('users')->where('student_id', $studentId)->first();
+        if ($existingStudentUser) {
+            $studentAccount = [
+                'email' => $existingStudentUser->email,
+                'existing' => true,
+            ];
+            if ($resetExistingPasswords) {
+                $sPass = Str::upper(Str::random(4)) . random_int(1000, 9999);
+                DB::table('users')->where('id', $existingStudentUser->id)->update([
+                    'password' => Hash::make($sPass),
+                    'must_change_password' => true,
+                    'updated_at' => now(),
+                ]);
+                DB::table('api_tokens')->where('user_id', $existingStudentUser->id)->delete();
+                $studentAccount['temporary_password'] = $sPass;
+            }
+        } else {
+            $sEmail = $studentEmailInput ?: $this->uniqueEmail(strtolower($academicCode) . '@madar.local');
+            $sPass = Str::upper(Str::random(4)) . random_int(1000, 9999);
+            DB::table('users')->insert([
+                'name' => $studentName,
+                'email' => $sEmail,
+                'password' => Hash::make($sPass),
+                'role' => 'student',
+                'branch_id' => $branchId,
+                'student_id' => $studentId,
+                'must_change_password' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $studentAccount = [
+                'email' => $sEmail,
+                'temporary_password' => $sPass,
+                'existing' => false,
+            ];
+        }
+
+        return [
+            'guardian' => $guardianAccount,
+            'student' => $studentAccount,
+        ];
+    }
+
+    private function uniqueEmail(string $candidate): string
+    {
+        if (!DB::table('users')->where('email', $candidate)->exists()) {
+            return $candidate;
+        }
+        [$local, $domain] = explode('@', $candidate, 2);
+        return "{$local}." . random_int(100, 999) . "@{$domain}";
+    }
+}

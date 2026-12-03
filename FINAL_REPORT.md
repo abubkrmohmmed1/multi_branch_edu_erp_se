@@ -552,3 +552,24 @@ gitGraph
 - **النزاهة الأكاديمية والمالية:** عدم برمجة أي أبواب خلفية (Backdoors) أو صلاحيات مخفية تسمح بتعديل الدرجات أو الأرصدة المالية خارج مسار الاعتماد الرسمي.
 - **الشفافية في الأتمتة والتنبيهات:** عند إرسال تنبيهات آلية لولي الأمر حول الغياب أو تأخر الأقساط، يجب أن تكون الرسائل دقيقة ومهنية وتحفظ كرامة الطالب وولي الأمر دون تشهير.
 - **إتاحة الوصول (Accessibility):** تصميم واجهات النظام وفق معايير **WCAG** لتكون قابلة للاستخدام من قِبل جميع الموظفين وأولياء الأمور بمن فيهم ذوو الاحتياجات الخاصة.
+
+
+---
+
+# 6. الملحق التنفيذي: المعمارية المنفّذة فعلياً (Implemented Architecture)
+
+تم تنفيذ النظام بالكامل وتشغيله على ثلاث طبقات مترابطة:
+1. **الخادم المركزي (`backend/` — Laravel 12):** REST API محمي بعزل الفروع (`BranchIsolationMiddleware`) والصلاحيات (`PermissionCatalog`) والتدقيق التلقائي (`AuditMutationMiddleware` + `AuditLogger`)، مع لوحة إدارة ويب (`/admin`) ولوحة تجهيز المزوّد (`/provider/console`).
+2. **تطبيق الإدارة والموظفين (`frontend/` — Flutter):** واجهات مخصّصة لكل دور بهوية **Butter Cream & Forest Green & Academic Gold**، إدارة الأفرع والقبول والفوترة والمطابقة البنكية بالصور، الحضور بالباركود، المقررات، ومستشار الأداء الذكي.
+3. **بوابة ولي الأمر والطالب (`frontend_portal/` — Flutter):** متابعة الفواتير ورفع إشعارات بنكك مع صورة الإيصال، تنزيل ملفات PDF والوسائط التفاعلية وتصدير المخططات كصور PNG، رفع تسليمات الواجبات، ومساعد المذاكرة الذكي المحدود بالدرس.
+4. **المحاسبة المزدوجة المستلهمة من Odoo 17:** دليل حسابات ويوميات (`account_accounts`, `account_journals`) وترحيل قيود متوازنة (`account_moves`, `account_move_lines`) مع إشعارات الدائن (`credit-note`) وميزان المراجعة (`trial_balance`).
+5. **محرك الذكاء الاصطناعي متعدد المزوّدين:** موزع Failover (`Gemini` → `Gemma 3 27B` → `Groq` → `OpenRouter`) + قص صفحات PDF (`PdfSliceService`) + توليد الصور عبر Cloudflare (`flux-1-schnell`) + مستشار تقارير مجهول الهوية (`Zero-PII`).
+
+```mermaid
+flowchart LR
+    Apps["Flutter Staff + Portal + Web /admin"] --> Guard["Auth + RBAC + BranchIsolation + AuditMutation"]
+    Guard --> Ledger["Odoo 17 Double-Entry Ledger"]
+    Guard --> Academic["Courses, Media, Assignments & Barcode HR"]
+    Guard --> AI["MultiProviderRouter + PdfSliceService + Cloudflare Flux"]
+    Ledger & Academic & AI --> DB[("Database + Local Media Storage")]
+```

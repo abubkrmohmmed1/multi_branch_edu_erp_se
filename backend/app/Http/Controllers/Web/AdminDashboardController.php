@@ -1,0 +1,1240 @@
+<?php
+
+namespace App\Http\Controllers\Web;
+
+use App\Http\Controllers\Controller;
+use App\Services\Ai\GeminiProxyService;
+use App\Services\AuditLogger;
+use App\Services\PermissionCatalog;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
+
+/**
+ * Web Admin Dashboard (/admin) for managing the multi-branch School ERP via browser.
+ */
+class AdminDashboardController extends Controller
+{
+    private const SESSION_USER_KEY = 'admin_user_id';
+    private const SESSION_BRANCH_KEY = 'admin_branch_id';
+    private const PORTAL_ROLES = ['guardian', 'student'];
+
+    public function showLogin(Request $request): View|RedirectResponse
+    {
+        if ($this->resolveAdminUser($request)) {
+            return redirect('/admin');
+        }
+
+        PermissionCatalog::ensureDefaultsSeeded();
+        $institution = DB::table('institution_settings')->first();
+
+        return view('admin.login', [
+            'institution' => $institution,
+        ]);
+    }
+
+    public function login(Request $request): RedirectResponse
+    {
+        $credentials = $request->validate([
+            'email' => ['required', 'email'],
+            'password' => ['required', 'string'],
+        ]);
+
+        $user = DB::table('users')->where('email', $credentials['email'])->first();
+
+        if (!$user || !Hash::check($credentials['password'], $user->password)) {
+            AuditLogger::logAction(
+                $request,
+                'admin_web_login_failed',
+                'user',
+                $user?->id ? (int) $user->id : 0,
+                ['email' => $credentials['email']],
+                $user?->branch_id ? (int) $user->branch_id : null,
+                [
+                    'id' => $user?->id ? (int) $user->id : null,
+                    'name' => $user?->name ?? $credentials['email'],
+                    'role' => $user?->role ?? 'anonymous',
+                    'branch_id' => $user?->branch_id ? (int) $user->branch_id : null,
+                ]
+            );
+            return redirect('/admin/login')
+                ->withInput($request->only('email'))
+                ->with('error_msg', 'البريد الإلكتروني أو كلمة المرور غير صحيحة.');
+        }
+
+        if (in_array($user->role, self::PORTAL_ROLES, true)) {
+            return redirect('/admin/login')
+                ->withInput($request->only('email'))
+                ->with('error_msg', 'بوابة الإدارة مخصصة للموظفين والإداريين فقط؛ يرجى استخدام بوابة ولي الأمر أو الطالب.');
+        }
+
+        $request->session()->regenerate();
+        $request->session()->put(self::SESSION_USER_KEY, $user->id);
+        $request->session()->forget(self::SESSION_BRANCH_KEY);
+
+        AuditLogger::logAction(
+            $request,
+            'admin_web_login_success',
+            'user',
+            (int) $user->id,
+            ['email' => $user->email],
+            $user->branch_id ? (int) $user->branch_id : null,
+            [
+                'id' => (int) $user->id,
+                'name' => $user->name,
+                'role' => $user->role,
+                'branch_id' => $user->branch_id ? (int) $user->branch_id : null,
+            ]
+        );
+
+        return redirect('/admin')->with('status_msg', 'تم تسجيل الدخول بنجاح.');
+    }
+
+    public function logout(Request $request): RedirectResponse
+    {
+        AuditLogger::logAction($request, 'admin_web_logout', 'user', (int) ($request->session()->get(self::SESSION_USER_KEY) ?? 0));
+        $request->session()->forget([self::SESSION_USER_KEY, self::SESSION_BRANCH_KEY]);
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect('/admin/login')->with('status_msg', 'تم تسجيل الخروج بنجاح.');
+    }
+
+    public function switchBranch(Request $request): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (!$user) {
+            return redirect('/admin/login');
+        }
+
+        if (!$this->isGlobalScope($user)) {
+            return redirect()->back()->with('error_msg', 'غير مصرح لك بتبديل الفرع (عزل الأفرع مفعّل).');
+        }
+
+        $branchInput = $request->input('branch_id');
+        if ($branchInput === null || $branchInput === '' || $branchInput === 'all') {
+            $request->session()->forget(self::SESSION_BRANCH_KEY);
+        } else {
+            $branchId = (int) $branchInput;
+            $exists = DB::table('branches')->where('id', $branchId)->exists();
+            if ($exists) {
+                $request->session()->put(self::SESSION_BRANCH_KEY, $branchId);
+            }
+        }
+
+        return redirect()->back();
+    }
+
+    public function overview(Request $request): View|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (!$user) {
+            return redirect('/admin/login');
+        }
+
+        $branchId = $this->resolveEffectiveBranchId($request, $user);
+
+        $branchesCount = $branchId !== null
+            ? 1
+            : DB::table('branches')->where('is_active', true)->count();
+
+        $activeStudentsCount = DB::table('students')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->where('status', 'active')
+            ->count();
+
+        $currencyTotals = DB::table('invoices')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->selectRaw('currency_code, COALESCE(SUM(net_amount), 0) as billed, COALESCE(SUM(paid_amount), 0) as collected')
+            ->groupBy('currency_code')
+            ->get()
+            ->map(function ($row) {
+                $billed = round((float) $row->billed, 2);
+                $collected = round((float) $row->collected, 2);
+                return (object) [
+                    'currency_code' => $row->currency_code,
+                    'billed' => $billed,
+                    'collected' => $collected,
+                    'outstanding' => max(0, round($billed - $collected, 2)),
+                ];
+            });
+
+        $pendingNoticesCount = DB::table('payment_notices')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->where('status', 'pending')
+            ->count();
+
+        $employeesCount = DB::table('employees')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->where('status', 'active')
+            ->count();
+
+        $usageMonth = now()->format('Y-m');
+        $aiUsage = $this->getAiUsageSummary($usageMonth);
+
+        $recentAuditLogs = DB::table('audit_logs')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->orderByDesc('id')
+            ->limit(6)
+            ->get();
+
+        return view('admin.overview', $this->viewData($request, $user, 'overview', [
+            'branchesCount' => $branchesCount,
+            'activeStudentsCount' => $activeStudentsCount,
+            'currencyTotals' => $currencyTotals,
+            'pendingNoticesCount' => $pendingNoticesCount,
+            'employeesCount' => $employeesCount,
+            'aiUsage' => $aiUsage,
+            'recentAuditLogs' => $recentAuditLogs,
+        ]));
+    }
+
+    public function branches(Request $request): View|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (!$user) {
+            return redirect('/admin/login');
+        }
+        if ($deny = $this->denyUnlessSection($user, 'branches')) {
+            return $deny;
+        }
+
+        $branchId = $this->resolveEffectiveBranchId($request, $user);
+
+        $branchesList = DB::table('branches')
+            ->when($branchId !== null, fn ($q) => $q->where('id', $branchId))
+            ->orderBy('id')
+            ->get()
+            ->map(function ($branch) {
+                $branch->students_count = DB::table('students')
+                    ->where('branch_id', $branch->id)
+                    ->where('status', 'active')
+                    ->count();
+                return $branch;
+            });
+
+        $search = trim((string) $request->input('q', ''));
+        $statusFilter = (string) $request->input('status', '');
+        $gradeFilter = trim((string) $request->input('grade_level', ''));
+
+        $students = DB::table('students')
+            ->join('branches', 'students.branch_id', '=', 'branches.id')
+            ->leftJoin('guardians', 'students.guardian_id', '=', 'guardians.id')
+            ->when($branchId !== null, fn ($q) => $q->where('students.branch_id', $branchId))
+            ->when($search !== '', function ($q) use ($search) {
+                $q->where(function ($sub) use ($search) {
+                    $sub->where('students.full_name', 'like', "%{$search}%")
+                        ->orWhere('students.academic_code', 'like', "%{$search}%")
+                        ->orWhere('guardians.full_name', 'like', "%{$search}%");
+                });
+            })
+            ->when($statusFilter !== '', fn ($q) => $q->where('students.status', $statusFilter))
+            ->when($gradeFilter !== '', fn ($q) => $q->where('students.grade_level', $gradeFilter))
+            ->select(
+                'students.*',
+                'branches.name as branch_name',
+                'guardians.full_name as guardian_name',
+                'guardians.phone as guardian_phone'
+            )
+            ->orderByDesc('students.id')
+            ->limit(60)
+            ->get();
+
+        $studentIds = $students->pluck('id')->all();
+        $guardianIds = $students->pluck('guardian_id')->filter()->unique()->all();
+
+        $studentPortalIds = empty($studentIds)
+            ? []
+            : DB::table('users')->whereIn('student_id', $studentIds)->pluck('student_id')->all();
+        $guardianPortalIds = empty($guardianIds)
+            ? []
+            : DB::table('users')->whereIn('guardian_id', $guardianIds)->pluck('guardian_id')->all();
+
+        $students = $students->map(function ($student) use ($studentPortalIds, $guardianPortalIds) {
+            $student->has_student_portal = in_array($student->id, $studentPortalIds, true);
+            $student->has_guardian_portal = $student->guardian_id && in_array($student->guardian_id, $guardianPortalIds, true);
+            return $student;
+        });
+
+        $gradeLevels = DB::table('students')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->select('grade_level')
+            ->distinct()
+            ->pluck('grade_level');
+
+        return view('admin.branches', $this->viewData($request, $user, 'branches', [
+            'branchesList' => $branchesList,
+            'students' => $students,
+            'gradeLevels' => $gradeLevels,
+            'filters' => [
+                'q' => $search,
+                'status' => $statusFilter,
+                'grade_level' => $gradeFilter,
+            ],
+        ]));
+    }
+
+    public function storeBranch(Request $request): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (!$user) {
+            return redirect('/admin/login');
+        }
+
+        $perms = PermissionCatalog::permissionsForRole($user->role);
+        if ($user->role !== 'super_admin' && !in_array('branches.manage', $perms, true)) {
+            abort(403, 'غير مصرح لك بإنشاء أفرع جديدة.');
+        }
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'code' => ['required', 'string', 'max:20', 'unique:branches,code'],
+            'city' => ['required', 'string', 'max:100'],
+            'country' => ['required', 'string', 'max:100'],
+            'currency_code' => ['required', 'string', 'size:3'],
+        ]);
+
+        $branchId = DB::table('branches')->insertGetId([
+            'name' => trim($validated['name']),
+            'code' => strtoupper(trim($validated['code'])),
+            'city' => trim($validated['city']),
+            'country' => trim($validated['country']),
+            'currency_code' => strtoupper(trim($validated['currency_code'])),
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('audit_logs')->insert([
+            'branch_id' => $branchId,
+            'user_id' => $user->id,
+            'action' => 'branch_created',
+            'entity_type' => 'branch',
+            'entity_id' => $branchId,
+            'payload' => json_encode(['code' => strtoupper(trim($validated['code']))], JSON_UNESCAPED_UNICODE),
+            'created_at' => now(),
+        ]);
+
+        return redirect('/admin/branches')->with('status_msg', 'تمت إضافة الفرع الجديد بنجاح.');
+    }
+
+    public function finance(Request $request): View|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (!$user) {
+            return redirect('/admin/login');
+        }
+        if ($deny = $this->denyUnlessSection($user, 'finance')) {
+            return $deny;
+        }
+
+        $branchId = $this->resolveEffectiveBranchId($request, $user);
+        $invoiceStatus = (string) $request->input('invoice_status', '');
+        $noticeStatus = (string) $request->input('notice_status', '');
+
+        $invoices = DB::table('invoices')
+            ->join('students', 'invoices.student_id', '=', 'students.id')
+            ->join('branches', 'invoices.branch_id', '=', 'branches.id')
+            ->when($branchId !== null, fn ($q) => $q->where('invoices.branch_id', $branchId))
+            ->when($invoiceStatus !== '', fn ($q) => $q->where('invoices.status', $invoiceStatus))
+            ->select(
+                'invoices.*',
+                'students.full_name as student_name',
+                'students.academic_code',
+                'branches.name as branch_name'
+            )
+            ->orderByDesc('invoices.id')
+            ->limit(50)
+            ->get();
+
+        $notices = DB::table('payment_notices')
+            ->join('invoices', 'payment_notices.invoice_id', '=', 'invoices.id')
+            ->join('students', 'invoices.student_id', '=', 'students.id')
+            ->join('guardians', 'payment_notices.guardian_id', '=', 'guardians.id')
+            ->join('branches', 'payment_notices.branch_id', '=', 'branches.id')
+            ->when($branchId !== null, fn ($q) => $q->where('payment_notices.branch_id', $branchId))
+            ->when($noticeStatus !== '', fn ($q) => $q->where('payment_notices.status', $noticeStatus))
+            ->select(
+                'payment_notices.*',
+                'invoices.invoice_number',
+                'invoices.currency_code',
+                'invoices.net_amount as invoice_net_amount',
+                'invoices.paid_amount as invoice_paid_amount',
+                'students.full_name as student_name',
+                'guardians.full_name as guardian_name',
+                'branches.name as branch_name'
+            )
+            ->orderByRaw("CASE WHEN payment_notices.status = 'pending' THEN 0 ELSE 1 END")
+            ->orderByDesc('payment_notices.id')
+            ->limit(50)
+            ->get()
+            ->map(function ($notice) {
+                $notice->has_receipt_image = !empty($notice->receipt_image_path ?? null);
+                return $notice;
+            });
+
+        return view('admin.finance', $this->viewData($request, $user, 'finance', [
+            'invoices' => $invoices,
+            'notices' => $notices,
+            'filters' => [
+                'invoice_status' => $invoiceStatus,
+                'notice_status' => $noticeStatus,
+            ],
+        ]));
+    }
+
+    public function paymentNoticeReceipt(Request $request, int $id): Response|StreamedResponse|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (!$user) {
+            return redirect('/admin/login');
+        }
+
+        $notice = DB::table('payment_notices')->where('id', $id)->first();
+        if (!$notice) {
+            abort(404, 'إشعار الدفع غير موجود.');
+        }
+
+        $this->assertBranchAccess($user, (int) $notice->branch_id);
+
+        $path = $notice->receipt_image_path ?? null;
+        if (!$path || !Storage::disk('local')->exists($path)) {
+            abort(404, 'صورة الإيصال غير متوفرة لهذا الإشعار.');
+        }
+
+        return Storage::disk('local')->response($path);
+    }
+
+    public function approvePaymentNotice(Request $request, int $id): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (!$user) {
+            return redirect('/admin/login');
+        }
+
+        $perms = PermissionCatalog::permissionsForRole($user->role);
+        if (!in_array($user->role, ['super_admin', 'finance_manager'], true) && !in_array('payments.reconcile', $perms, true)) {
+            abort(403, 'غير مصرح لك باعتماد إشعارات الدفع.');
+        }
+
+        $notice = DB::table('payment_notices')->where('id', $id)->first();
+        if (!$notice) {
+            return redirect('/admin/finance')->with('error_msg', 'إشعار الدفع غير موجود.');
+        }
+
+        $this->assertBranchAccess($user, (int) $notice->branch_id);
+
+        $result = DB::transaction(function () use ($notice, $user) {
+            $lockedNotice = DB::table('payment_notices')->where('id', $notice->id)->lockForUpdate()->first();
+            if (!$lockedNotice || $lockedNotice->status !== 'pending') {
+                return ['error' => 'تمت مراجعة هذا الإشعار مسبقاً.'];
+            }
+
+            $dupPayment = DB::table('payments')
+                ->where('branch_id', $lockedNotice->branch_id)
+                ->where('reference_no', $lockedNotice->reference_no)
+                ->exists();
+            if ($dupPayment) {
+                return ['error' => 'تم استخدام رقم المرجع هذا في دفعة معتمدة مسبقاً.'];
+            }
+
+            $invoice = DB::table('invoices')->where('id', $lockedNotice->invoice_id)->lockForUpdate()->first();
+            if (!$invoice) {
+                return ['error' => 'الفاتورة المرتبطة غير موجودة.'];
+            }
+
+            $remaining = round((float) $invoice->net_amount - (float) $invoice->paid_amount, 2);
+            if ((float) $lockedNotice->amount > $remaining) {
+                return ['error' => "مبلغ الإشعار يتجاوز المتبقي على الفاتورة ({$remaining})."];
+            }
+
+            $receiptNumber = 'RCP-' . now()->format('ym') . '-' . random_int(1000, 9999);
+            $newPaid = round((float) $invoice->paid_amount + (float) $lockedNotice->amount, 2);
+            $newStatus = $newPaid >= (float) $invoice->net_amount ? 'paid' : 'partial';
+
+            $paymentId = DB::table('payments')->insertGetId([
+                'branch_id' => $invoice->branch_id,
+                'invoice_id' => $invoice->id,
+                'receipt_number' => $receiptNumber,
+                'amount' => $lockedNotice->amount,
+                'payment_channel' => 'bankak',
+                'reference_no' => $lockedNotice->reference_no,
+                'paid_at' => now(),
+                'notes' => "اعتماد إشعار التحويل ({$lockedNotice->bank_name})",
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            DB::table('invoices')->where('id', $invoice->id)->update([
+                'paid_amount' => $newPaid,
+                'status' => $newStatus,
+                'updated_at' => now(),
+            ]);
+
+            DB::table('bank_statements')
+                ->where('branch_id', $invoice->branch_id)
+                ->where('reference_no', $lockedNotice->reference_no)
+                ->where('match_status', 'unmatched')
+                ->update([
+                    'matched_payment_id' => $paymentId,
+                    'match_status' => 'matched',
+                    'updated_at' => now(),
+                ]);
+
+            DB::table('payment_notices')->where('id', $lockedNotice->id)->update([
+                'status' => 'approved',
+                'reviewed_by' => $user->id,
+                'reviewed_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            DB::table('audit_logs')->insert([
+                'branch_id' => $invoice->branch_id,
+                'user_id' => $user->id,
+                'action' => 'payment_notice_approved',
+                'entity_type' => 'payment_notice',
+                'entity_id' => $lockedNotice->id,
+                'payload' => json_encode([
+                    'receipt_number' => $receiptNumber,
+                    'reference_no' => $lockedNotice->reference_no,
+                    'via' => 'web_admin',
+                ], JSON_UNESCAPED_UNICODE),
+                'created_at' => now(),
+            ]);
+
+            return ['receipt_number' => $receiptNumber];
+        });
+
+        if (isset($result['error'])) {
+            return redirect('/admin/finance')->with('error_msg', $result['error']);
+        }
+
+        return redirect('/admin/finance')->with('status_msg', "تم اعتماد الإشعار وإصدار سند القبض ({$result['receipt_number']}) بنجاح.");
+    }
+
+    public function rejectPaymentNotice(Request $request, int $id): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (!$user) {
+            return redirect('/admin/login');
+        }
+
+        $perms = PermissionCatalog::permissionsForRole($user->role);
+        if (!in_array($user->role, ['super_admin', 'finance_manager'], true) && !in_array('payments.reconcile', $perms, true)) {
+            abort(403, 'غير مصرح لك برفض إشعارات الدفع.');
+        }
+
+        $notice = DB::table('payment_notices')->where('id', $id)->first();
+        if (!$notice) {
+            return redirect('/admin/finance')->with('error_msg', 'إشعار الدفع غير موجود.');
+        }
+
+        $this->assertBranchAccess($user, (int) $notice->branch_id);
+
+        if ($notice->status !== 'pending') {
+            return redirect('/admin/finance')->with('error_msg', 'تمت مراجعة هذا الإشعار مسبقاً.');
+        }
+
+        $notes = trim((string) $request->input('review_notes', ''));
+        DB::table('payment_notices')->where('id', $notice->id)->update([
+            'status' => 'rejected',
+            'reviewed_by' => $user->id,
+            'reviewed_at' => now(),
+            'review_notes' => $notes !== '' ? mb_substr($notes, 0, 255) : 'تعذر التحقق من رقم المرجع',
+            'updated_at' => now(),
+        ]);
+
+        DB::table('audit_logs')->insert([
+            'branch_id' => $notice->branch_id,
+            'user_id' => $user->id,
+            'action' => 'payment_notice_rejected',
+            'entity_type' => 'payment_notice',
+            'entity_id' => $notice->id,
+            'payload' => json_encode(['via' => 'web_admin'], JSON_UNESCAPED_UNICODE),
+            'created_at' => now(),
+        ]);
+
+        return redirect('/admin/finance')->with('status_msg', 'تم رفض إشعار الدفع وتسجيل الملاحظة.');
+    }
+
+    public function hr(Request $request): View|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (!$user) {
+            return redirect('/admin/login');
+        }
+        if ($deny = $this->denyUnlessSection($user, 'hr')) {
+            return $deny;
+        }
+
+        $branchId = $this->resolveEffectiveBranchId($request, $user);
+        $today = now()->toDateString();
+
+        $employees = DB::table('employees')
+            ->join('branches', 'employees.branch_id', '=', 'branches.id')
+            ->when($branchId !== null, fn ($q) => $q->where('employees.branch_id', $branchId))
+            ->select('employees.*', 'branches.name as branch_name')
+            ->orderByDesc('employees.id')
+            ->limit(60)
+            ->get();
+
+        $todayAttendances = DB::table('employee_attendances')
+            ->join('employees', 'employee_attendances.employee_id', '=', 'employees.id')
+            ->join('branches', 'employee_attendances.branch_id', '=', 'branches.id')
+            ->when($branchId !== null, fn ($q) => $q->where('employee_attendances.branch_id', $branchId))
+            ->whereDate('employee_attendances.attendance_date', $today)
+            ->select(
+                'employee_attendances.*',
+                'employees.full_name as employee_name',
+                'employees.employee_code',
+                'employees.job_title',
+                'branches.name as branch_name'
+            )
+            ->orderByDesc('employee_attendances.id')
+            ->get();
+
+        $attendanceSummary = [
+            'today_date' => $today,
+            'total_logs' => $todayAttendances->count(),
+            'present' => $todayAttendances->where('status', 'present')->count(),
+            'late' => $todayAttendances->where('status', 'late')->count(),
+            'barcode_scans' => $todayAttendances->where('method', 'barcode')->count(),
+        ];
+
+        return view('admin.hr', $this->viewData($request, $user, 'hr', [
+            'employees' => $employees,
+            'todayAttendances' => $todayAttendances,
+            'attendanceSummary' => $attendanceSummary,
+        ]));
+    }
+
+    public function courses(Request $request): View|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (!$user) {
+            return redirect('/admin/login');
+        }
+        if ($deny = $this->denyUnlessSection($user, 'courses')) {
+            return $deny;
+        }
+
+        $branchId = $this->resolveEffectiveBranchId($request, $user);
+
+        $courses = DB::table('courses')
+            ->join('branches', 'courses.branch_id', '=', 'branches.id')
+            ->when($branchId !== null, fn ($q) => $q->where('courses.branch_id', $branchId))
+            ->select('courses.*', 'branches.name as branch_name')
+            ->orderByDesc('courses.id')
+            ->get()
+            ->map(function ($course) {
+                $course->lessons_count = DB::table('lessons')->where('course_id', $course->id)->count();
+                $course->pdfs_count = DB::table('course_materials')->where('course_id', $course->id)->count();
+                return $course;
+            });
+
+        $lessons = DB::table('lessons')
+            ->join('courses', 'lessons.course_id', '=', 'courses.id')
+            ->when($branchId !== null, fn ($q) => $q->where('courses.branch_id', $branchId))
+            ->select('lessons.*', 'courses.subject_name', 'courses.grade_level')
+            ->orderByDesc('lessons.id')
+            ->limit(30)
+            ->get();
+
+        $materials = DB::table('course_materials')
+            ->join('courses', 'course_materials.course_id', '=', 'courses.id')
+            ->join('branches', 'course_materials.branch_id', '=', 'branches.id')
+            ->when($branchId !== null, fn ($q) => $q->where('course_materials.branch_id', $branchId))
+            ->select('course_materials.*', 'courses.subject_name', 'branches.name as branch_name')
+            ->orderByDesc('course_materials.id')
+            ->limit(25)
+            ->get();
+
+        $aiGenerations = DB::table('ai_generations')
+            ->leftJoin('courses', 'ai_generations.course_id', '=', 'courses.id')
+            ->when($branchId !== null, fn ($q) => $q->where('ai_generations.branch_id', $branchId))
+            ->select('ai_generations.*', 'courses.subject_name', 'courses.grade_level')
+            ->orderByDesc('ai_generations.id')
+            ->limit(25)
+            ->get();
+
+        $visualAssets = collect();
+        if (Schema::hasTable('lesson_visual_assets')) {
+            $visualAssets = DB::table('lesson_visual_assets')
+                ->leftJoin('courses', 'lesson_visual_assets.course_id', '=', 'courses.id')
+                ->leftJoin('lessons', 'lesson_visual_assets.lesson_id', '=', 'lessons.id')
+                ->when($branchId !== null, fn ($q) => $q->where('lesson_visual_assets.branch_id', $branchId))
+                ->where('lesson_visual_assets.status', 'approved')
+                ->select(
+                    'lesson_visual_assets.*',
+                    'courses.subject_name',
+                    'courses.grade_level',
+                    'lessons.title as lesson_title'
+                )
+                ->orderByDesc('lesson_visual_assets.id')
+                ->limit(25)
+                ->get();
+        }
+
+        return view('admin.courses', $this->viewData($request, $user, 'courses', [
+            'courses' => $courses,
+            'lessons' => $lessons,
+            'materials' => $materials,
+            'aiGenerations' => $aiGenerations,
+            'visualAssets' => $visualAssets,
+        ]));
+    }
+
+    public function reports(Request $request): View|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (!$user) {
+            return redirect('/admin/login');
+        }
+        if ($deny = $this->denyUnlessSection($user, 'reports')) {
+            return $deny;
+        }
+
+        $branchId = $this->resolveEffectiveBranchId($request, $user);
+        $summary = $this->buildAggregatedReportSummary($branchId);
+
+        $cachedInsight = null;
+        if (Schema::hasTable('ai_report_insight_caches')) {
+            $cachedRow = DB::table('ai_report_insight_caches')
+                ->where('branch_id', $branchId ?? 0)
+                ->where('role_code', $user->role)
+                ->orderByDesc('id')
+                ->first();
+            if ($cachedRow && !empty($cachedRow->payload_json)) {
+                $cachedInsight = json_decode($cachedRow->payload_json, true);
+            }
+        }
+
+        $advisorResult = $request->session()->get('ai_advisor_result') ?? $cachedInsight;
+
+        return view('admin.reports', $this->viewData($request, $user, 'reports', [
+            'summary' => $summary,
+            'advisorResult' => $advisorResult,
+        ]));
+    }
+
+    public function runAiAdvisor(Request $request, GeminiProxyService $gemini): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (!$user) {
+            return redirect('/admin/login');
+        }
+
+        $addons = PermissionCatalog::addonFeatures();
+        if (empty($addons['ai_assistant'])) {
+            return redirect('/admin/reports')->with('error_msg', 'ميزة المساعد الذكي (ai_assistant) غير مفعلة لهذه المؤسسة.');
+        }
+
+        $branchId = $this->resolveEffectiveBranchId($request, $user);
+        $summary = $this->buildAggregatedReportSummary($branchId);
+
+        // Zero-PII anonymized payload for AI Advisor
+        $anonymizedKpis = [
+            'scope' => $branchId ? "branch_{$branchId}" : 'all_branches',
+            'role' => $user->role,
+            'financial' => $summary['financial_by_currency'],
+            'pending_notices' => $summary['pending_notices'],
+            'academic' => $summary['academic'],
+            'hr' => $summary['hr'],
+        ];
+
+        $apiKey = (string) config('services.gemini.api_key');
+        if ($apiKey === '') {
+            $fallback = [
+                'summary_ar' => 'ملخص إرشادي محلي (مفتاح Gemini API غير مهيأ على الخادم حالياً):',
+                'highlights' => [
+                    "نسبة التحصيل الإجمالية: {$summary['academic']['active_students']} طالب نشط، وعدد إشعارات بنكك المعلقة: {$summary['pending_notices']}.",
+                    "متوسط درجات الامتحانات المسجلة: {$summary['academic']['average_score_percent']}%.",
+                    "نسبة حضور الموظفين اليوم: {$summary['hr']['today_present']} من أصل {$summary['hr']['active_employees']} موظف نشط.",
+                ],
+                'source' => 'local_fallback',
+                'generated_at' => now()->toDateTimeString(),
+            ];
+
+            $this->storeAiAdvisorCache($branchId, $user->role, $anonymizedKpis, $fallback, 'local_fallback');
+
+            return redirect('/admin/reports')
+                ->with('ai_advisor_result', $fallback)
+                ->with('status_msg', 'تم توليد ملخص إرشادي محلي (بدون استدعاء خارجي لعدم تهيئة مفتاح AI).');
+        }
+
+        try {
+            $promptJson = json_encode($anonymizedKpis, JSON_UNESCAPED_UNICODE);
+            $response = $gemini->generateStructured(
+                actionType: 'lesson_summary',
+                subjectName: 'التحليل الإداري والمالي والأكاديمي للمؤسسة',
+                gradeLevel: $user->role,
+                sourceText: "حلل مؤشرات الأداء التالية (مجهولة الهوية تماماً) وقدم 3 توصيات عملية قصيرة بالعربية للإدارة:\n{$promptJson}"
+            );
+
+            $result = [
+                'summary_ar' => $response['summary'] ?? $response['title'] ?? 'تم تحليل المؤشرات بنجاح.',
+                'highlights' => $response['key_points'] ?? $response['recommendations'] ?? [],
+                'source' => 'gemini_ai',
+                'generated_at' => now()->toDateTimeString(),
+            ];
+
+            $this->storeAiAdvisorCache($branchId, $user->role, $anonymizedKpis, $result, (string) config('services.gemini.model', 'gemini'));
+
+            return redirect('/admin/reports')
+                ->with('ai_advisor_result', $result)
+                ->with('status_msg', 'تم توليد توصيات مستشار الأداء الذكي بنجاح.');
+        } catch (Throwable $e) {
+            return redirect('/admin/reports')->with('error_msg', 'تعذر الاتصال بمستشار الذكاء الاصطناعي: ' . $e->getMessage());
+        }
+    }
+
+    private function storeAiAdvisorCache(?int $branchId, string $roleCode, array $anonymizedKpis, array $payload, string $modelName): void
+    {
+        if (!Schema::hasTable('ai_report_insight_caches')) {
+            return;
+        }
+
+        $kpiHash = hash('sha256', (string) json_encode($anonymizedKpis, JSON_UNESCAPED_UNICODE));
+        $now = now();
+
+        DB::table('ai_report_insight_caches')->updateOrInsert(
+            [
+                'branch_id' => $branchId ?? 0,
+                'role_code' => $roleCode,
+                'period_key' => $now->format('Y-m-d'),
+                'kpi_hash' => $kpiHash,
+            ],
+            [
+                'payload_json' => json_encode($payload, JSON_UNESCAPED_UNICODE),
+                'model_name' => $modelName !== '' ? $modelName : null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]
+        );
+    }
+
+    public function institution(Request $request): View|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (!$user) {
+            return redirect('/admin/login');
+        }
+        if ($deny = $this->denyUnlessSection($user, 'institution')) {
+            return $deny;
+        }
+
+        PermissionCatalog::ensureDefaultsSeeded();
+        $roles = DB::table('erp_roles')->orderBy('id')->get()->map(function ($role) {
+            $role->permissions_list = json_decode($role->permissions, true) ?? [];
+            return $role;
+        });
+
+        return view('admin.institution', $this->viewData($request, $user, 'institution', [
+            'roles' => $roles,
+            'allPermissions' => PermissionCatalog::ALL_PERMISSIONS,
+            'coreFeatures' => PermissionCatalog::CORE_FEATURES,
+        ]));
+    }
+
+    public function updateRole(Request $request, string $code): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (!$user) {
+            return redirect('/admin/login');
+        }
+
+        if ($user->role !== 'super_admin') {
+            abort(403, 'تعديل صلاحيات الأدوار متاح للمدير العام (super_admin) فقط.');
+        }
+
+        $role = DB::table('erp_roles')->where('code', $code)->first();
+        if (!$role) {
+            return redirect('/admin/institution')->with('error_msg', 'الدور المطلوب غير موجود.');
+        }
+
+        $submitted = (array) $request->input('permissions', []);
+        $validPermissions = array_values(array_intersect(PermissionCatalog::ALL_PERMISSIONS, $submitted));
+
+        DB::table('erp_roles')->where('code', $code)->update([
+            'permissions' => json_encode($validPermissions),
+            'updated_at' => now(),
+        ]);
+
+        PermissionCatalog::clearCache();
+
+        DB::table('audit_logs')->insert([
+            'branch_id' => null,
+            'user_id' => $user->id,
+            'action' => 'role_permissions_updated',
+            'entity_type' => 'erp_role',
+            'entity_id' => $role->id,
+            'payload' => json_encode(['role' => $code, 'permissions' => $validPermissions], JSON_UNESCAPED_UNICODE),
+            'created_at' => now(),
+        ]);
+
+        return redirect('/admin/institution')->with('status_msg', "تم تحديث صلاحيات دور ({$role->display_name_ar}) بنجاح.");
+    }
+
+    private function resolveAdminUser(Request $request): ?object
+    {
+        $userId = $request->session()->get(self::SESSION_USER_KEY);
+        if (!$userId) {
+            return null;
+        }
+
+        $user = DB::table('users')->where('id', $userId)->first();
+        if (!$user || in_array($user->role, self::PORTAL_ROLES, true)) {
+            $request->session()->forget([self::SESSION_USER_KEY, self::SESSION_BRANCH_KEY]);
+            return null;
+        }
+
+        return $user;
+    }
+
+    private function isGlobalScope(object $user): bool
+    {
+        return in_array($user->role, ['super_admin', 'finance_manager'], true) && $user->branch_id === null;
+    }
+
+    private function resolveEffectiveBranchId(Request $request, object $user): ?int
+    {
+        if (!$this->isGlobalScope($user) && $user->branch_id !== null) {
+            return (int) $user->branch_id;
+        }
+
+        if ($request->has('branch_id')) {
+            $param = $request->input('branch_id');
+            if ($param === '' || $param === 'all' || $param === null) {
+                $request->session()->forget(self::SESSION_BRANCH_KEY);
+                return null;
+            }
+            $id = (int) $param;
+            $request->session()->put(self::SESSION_BRANCH_KEY, $id);
+            return $id;
+        }
+
+        $sessionBranch = $request->session()->get(self::SESSION_BRANCH_KEY);
+        return $sessionBranch ? (int) $sessionBranch : null;
+    }
+
+    private function assertBranchAccess(object $user, int $targetBranchId): void
+    {
+        if (!$this->isGlobalScope($user) && $user->branch_id !== null && (int) $user->branch_id !== $targetBranchId) {
+            abort(403, 'غير مصرح لك بالوصول إلى بيانات فرع آخر (عزل الأفرع مفعّل).');
+        }
+    }
+
+    private function viewData(Request $request, object $user, string $activeNav, array $extra = []): array
+    {
+        PermissionCatalog::ensureDefaultsSeeded();
+        $isGlobal = $this->isGlobalScope($user);
+        $selectedBranchId = $this->resolveEffectiveBranchId($request, $user);
+
+        $branches = DB::table('branches')
+            ->when(!$isGlobal && $user->branch_id !== null, fn ($q) => $q->where('id', $user->branch_id))
+            ->orderBy('id')
+            ->get();
+
+        $selectedBranchName = $selectedBranchId !== null
+            ? (string) ($branches->firstWhere('id', $selectedBranchId)?->name ?? "فرع #{$selectedBranchId}")
+            : 'جميع الأفرع';
+
+        $perms = PermissionCatalog::permissionsForRole($user->role);
+        $addons = PermissionCatalog::addonFeatures();
+
+        return array_merge([
+            'adminUser' => $user,
+            'permissions' => $perms,
+            'navVisibility' => $this->navVisibility($perms, $addons),
+            'roleMeta' => $this->roleMeta($user->role),
+            'isGlobal' => $isGlobal,
+            'switcherBranches' => $branches,
+            'selectedBranchId' => $selectedBranchId,
+            'selectedBranchName' => $selectedBranchName,
+            'institution' => DB::table('institution_settings')->first(),
+            'addons' => $addons,
+            'activeNav' => $activeNav,
+        ], $extra);
+    }
+
+    private function navVisibility(array $permissions, array $addons): array
+    {
+        $has = fn (string ...$keys) => count(array_intersect($keys, $permissions)) > 0;
+
+        return [
+            'overview' => true,
+            'branches' => $has('branches.view', 'branches.manage', 'students.view', 'students.admit', 'students.transfer'),
+            'finance' => $has('invoices.view', 'invoices.manage', 'payments.reconcile', 'fees.manage', 'fiscal.close'),
+            'hr' => !empty($addons['hr_payroll']) && $has('hr.manage', 'hr.attendance', 'payroll.manage'),
+            'courses' => (!empty($addons['courses']) && $has('courses.manage')) || (!empty($addons['ai_assistant']) && $has('ai.use')),
+            'reports' => $has('reports.view', 'reports.ai_advisor'),
+            'audit_logs' => $has('reports.view', 'setup.manage'),
+            'institution' => $has('setup.manage'),
+        ];
+    }
+
+    private function denyUnlessSection(object $user, string $section): ?RedirectResponse
+    {
+        PermissionCatalog::ensureDefaultsSeeded();
+        $perms = PermissionCatalog::permissionsForRole($user->role);
+        $addons = PermissionCatalog::addonFeatures();
+        $vis = $this->navVisibility($perms, $addons);
+
+        if (empty($vis[$section])) {
+            return redirect('/admin')->with('error_msg', 'ليست لديك صلاحية الوصول إلى هذا القسم.');
+        }
+
+        return null;
+    }
+
+    private function roleMeta(string $role): array
+    {
+        return match ($role) {
+            'super_admin' => [
+                'title' => 'لوحة الإدارة التنفيذية الشاملة',
+                'subtitle' => 'متابعة جميع الأفرع، المالية، الموارد البشرية، المناهج، الصلاحيات، وسجل التدقيق.',
+            ],
+            'branch_director' => [
+                'title' => 'مساحة عمل مدير الفرع',
+                'subtitle' => 'إشراف كامل على فرعك: الطلاب، الأقساط، الكادر، التقارير، وسير العملية التعليمية.',
+            ],
+            'vice_principal' => [
+                'title' => 'مساحة عمل الوكيل الإداري والأكاديمي',
+                'subtitle' => 'متابعة شؤون الطلاب والانضباط والتقارير اليومية في الفرع.',
+            ],
+            'finance_manager' => [
+                'title' => 'مساحة عمل المدير المالي',
+                'subtitle' => 'مراقبة التحصيل، إشعارات بنكك، الفواتير، الرواتب، والتقارير المالية عبر الأفرع.',
+            ],
+            'accountant' => [
+                'title' => 'مساحة عمل المحاسب',
+                'subtitle' => 'إصدار الفواتير، مراجعة صور إيصالات بنكك، والمطابقة البنكية.',
+            ],
+            'hr_officer' => [
+                'title' => 'مساحة عمل الموارد البشرية',
+                'subtitle' => 'إدارة الموظفين، حضور الباركود اليومي، وكشوف الرواتب.',
+            ],
+            'admissions' => [
+                'title' => 'مساحة عمل القبول والتسجيل',
+                'subtitle' => 'تسجيل الطلاب الجدد، ربط الإخوة، وتفعيل حسابات بوابة الأسرة والطالب.',
+            ],
+            'academic_supervisor' => [
+                'title' => 'مساحة عمل الإشراف الأكاديمي',
+                'subtitle' => 'الإشراف على المقررات، الدروس، المساعد التعليمي الذكي، وتقارير التحصيل.',
+            ],
+            'teacher' => [
+                'title' => 'مساحة عمل المعلم',
+                'subtitle' => 'إدارة المقررات، ملفات PDF، المحتوى التفاعلي، والبطاقات والملخصات الذكية.',
+            ],
+            'exam_office' => [
+                'title' => 'مساحة عمل مكتب الامتحانات',
+                'subtitle' => 'متابعة الامتحانات، الدرجات، والشهادات الأكاديمية.',
+            ],
+            'storekeeper' => [
+                'title' => 'مساحة عمل أمين المخزن',
+                'subtitle' => 'إدارة المستلزمات الدراسية والعهد المدرسية.',
+            ],
+            default => [
+                'title' => 'لوحة العمل',
+                'subtitle' => 'البيانات والأدوات المخصصة لصلاحيات حسابك.',
+            ],
+        };
+    }
+
+    private function getAiUsageSummary(string $usageMonth): array
+    {
+        $settings = DB::table('institution_settings')->first();
+        $hasPool = Schema::hasColumn('ai_monthly_usages', 'pool');
+
+        $query = DB::table('ai_monthly_usages')->where('usage_month', $usageMonth);
+        if ($hasPool) {
+            $requestsUsed = (int) (clone $query)->sum('requests_used');
+            $tokensUsed = (int) (clone $query)->sum('tokens_used');
+        } else {
+            $row = $query->first();
+            $requestsUsed = (int) ($row->requests_used ?? 0);
+            $tokensUsed = (int) ($row->tokens_used ?? 0);
+        }
+
+        return [
+            'month' => $usageMonth,
+            'requests_used' => $requestsUsed,
+            'requests_limit' => (int) ($settings?->ai_monthly_request_limit ?? 100),
+            'tokens_used' => $tokensUsed,
+            'tokens_limit' => (int) ($settings?->ai_monthly_token_limit ?? 250000),
+        ];
+    }
+
+    private function buildAggregatedReportSummary(?int $branchId): array
+    {
+        $financialByCurrency = DB::table('invoices')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->selectRaw('currency_code, COUNT(*) as invoice_count, COALESCE(SUM(net_amount), 0) as billed, COALESCE(SUM(paid_amount), 0) as collected')
+            ->groupBy('currency_code')
+            ->get()
+            ->map(function ($row) {
+                $billed = round((float) $row->billed, 2);
+                $collected = round((float) $row->collected, 2);
+                return [
+                    'currency_code' => $row->currency_code,
+                    'invoice_count' => (int) $row->invoice_count,
+                    'billed' => $billed,
+                    'collected' => $collected,
+                    'outstanding' => max(0, round($billed - $collected, 2)),
+                    'collection_rate' => $billed > 0 ? round(($collected / $billed) * 100, 1) : 0.0,
+                ];
+            })
+            ->all();
+
+        $pendingNotices = DB::table('payment_notices')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->where('status', 'pending')
+            ->count();
+
+        $activeStudents = DB::table('students')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->where('status', 'active')
+            ->count();
+
+        $studentAttPresent = DB::table('attendances')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->where('status', 'present')
+            ->count();
+
+        $studentAttAbsent = DB::table('attendances')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->where('status', 'absent')
+            ->count();
+
+        $examsCount = DB::table('exams')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->count();
+
+        $avgScore = DB::table('exam_grades')
+            ->join('exams', 'exam_grades.exam_id', '=', 'exams.id')
+            ->when($branchId !== null, fn ($q) => $q->where('exam_grades.branch_id', $branchId))
+            ->selectRaw('COALESCE(AVG(CASE WHEN exams.max_score > 0 THEN (exam_grades.score / exams.max_score) * 100 ELSE 0 END), 0) as avg_pct')
+            ->value('avg_pct');
+
+        $activeEmployees = DB::table('employees')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->where('status', 'active')
+            ->count();
+
+        $monthlyBasicPayroll = (float) DB::table('employees')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->where('status', 'active')
+            ->sum('basic_salary');
+
+        $todayPresent = DB::table('employee_attendances')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->whereDate('attendance_date', now()->toDateString())
+            ->whereIn('status', ['present', 'late'])
+            ->count();
+
+        return [
+            'financial_by_currency' => $financialByCurrency,
+            'pending_notices' => $pendingNotices,
+            'academic' => [
+                'active_students' => $activeStudents,
+                'attendance_present' => $studentAttPresent,
+                'attendance_absent' => $studentAttAbsent,
+                'exams_count' => $examsCount,
+                'average_score_percent' => round((float) $avgScore, 1),
+            ],
+            'hr' => [
+                'active_employees' => $activeEmployees,
+                'monthly_basic_payroll' => round($monthlyBasicPayroll, 2),
+                'today_present' => $todayPresent,
+            ],
+        ];
+    }
+
+    public function auditLogs(Request $request): View|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (!$user) {
+            return redirect('/admin/login');
+        }
+
+        $perms = PermissionCatalog::permissionsForRole($user->role);
+        if (!in_array('reports.view', $perms, true) && !in_array('setup.manage', $perms, true)) {
+            return redirect('/admin')->with('error_msg', 'ليست لديك صلاحية عرض سجل المراجعة والتدقيق.');
+        }
+
+        $branchId = $this->resolveEffectiveBranchId($request, $user);
+
+        $query = DB::table('audit_logs')
+            ->leftJoin('branches', 'audit_logs.branch_id', '=', 'branches.id')
+            ->leftJoin('users', 'audit_logs.user_id', '=', 'users.id');
+
+        $hasActorName = Schema::hasColumn('audit_logs', 'actor_name');
+        $hasActorRole = Schema::hasColumn('audit_logs', 'actor_role');
+        $hasIp = Schema::hasColumn('audit_logs', 'ip_address');
+
+        $select = [
+            'audit_logs.id',
+            'audit_logs.branch_id',
+            'branches.name as branch_name',
+            'audit_logs.user_id',
+            'users.name as user_name',
+            'users.email as user_email',
+            'users.role as user_role',
+            'audit_logs.action',
+            'audit_logs.entity_type',
+            'audit_logs.entity_id',
+            'audit_logs.payload',
+            'audit_logs.created_at',
+        ];
+        if ($hasActorName) {
+            $select[] = 'audit_logs.actor_name';
+        }
+        if ($hasActorRole) {
+            $select[] = 'audit_logs.actor_role';
+        }
+        if ($hasIp) {
+            $select[] = 'audit_logs.ip_address';
+        }
+
+        $query->select($select);
+
+        if ($branchId !== null) {
+            $query->where('audit_logs.branch_id', $branchId);
+        }
+        if ($request->filled('entity_type')) {
+            $query->where('audit_logs.entity_type', trim((string) $request->input('entity_type')));
+        }
+        if ($request->filled('from_date')) {
+            $query->whereDate('audit_logs.created_at', '>=', (string) $request->input('from_date'));
+        }
+        if ($request->filled('to_date')) {
+            $query->whereDate('audit_logs.created_at', '<=', (string) $request->input('to_date'));
+        }
+        if ($request->filled('search')) {
+            $term = '%' . trim((string) $request->input('search')) . '%';
+            $query->where(function ($q) use ($term, $hasActorName) {
+                $q->where('audit_logs.action', 'like', $term)
+                    ->orWhere('audit_logs.entity_type', 'like', $term)
+                    ->orWhere('users.name', 'like', $term)
+                    ->orWhere('users.email', 'like', $term);
+                if ($hasActorName) {
+                    $q->orWhere('audit_logs.actor_name', 'like', $term);
+                }
+            });
+        }
+
+        $logs = $query->orderByDesc('audit_logs.id')->paginate(50)->withQueryString();
+
+        return view('admin.audit_logs', $this->viewData($request, $user, 'audit_logs', [
+            'logs' => $logs,
+            'filters' => $request->only(['search', 'entity_type', 'from_date', 'to_date']),
+        ]));
+    }
+}

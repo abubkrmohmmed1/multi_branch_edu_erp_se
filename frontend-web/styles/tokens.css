@@ -1,0 +1,337 @@
+/* ==========================================================================
+   Design System Tokens — Unified 60-30-10 Sky-Blue ("اللبني") EdTech Theme
+   60% Dominant: Soft Airy White & Sky-Tinted Canvas (#F4F8FB / #FFFFFF)
+   30% Secondary: Deep Navy Slate Structure & Typography (#0F2942 / #D6E4F0)
+   10% Accent: LittleLives Sky Blue (#0284C7 / #0099D8)
+   ========================================================================== */
+
+:root {
+  /* ------------------------------------------------------------------------
+     Layer 1: Core Colors (60-30-10 Foundation)
+     ------------------------------------------------------------------------ */
+  /* 10% Accent — Sky Blue (اللبني) */
+  --core-sky-100: #E0F2FE;
+  --core-sky-200: #BAE6FD;
+  --core-sky-400: #38BDF8;
+  --core-sky-500: #0099D8;
+  --core-sky-600: #0284C7;
+  --core-sky-700: #0369A1;
+
+  /* 60% Dominant — Airy White & Soft Sky Surfaces */
+  --core-white-00: #FFFFFF;
+  --core-white-50: #F4F8FB;
+  --core-white-100: #EAF3FA;
+  --core-white-150: #E1EDF7;
+
+  /* 30% Secondary — Deep Navy Slate & Cool Borders */
+  --core-navy-200: #D6E4F0;
+  --core-navy-300: #B9CFE2;
+  --core-navy-400: #5C768D;
+  --core-navy-600: #3B556E;
+  --core-navy-900: #0F2942;
+
+  /* Semantic & Module Accent Colors (LittleLives-inspired multi-color coding) */
+  --module-finance-bg: #E0F2FE;
+  --module-finance-fg: #0284C7;
+  --module-academic-bg: #D1FAE5;
+  --module-academic-fg: #059669;
+  --module-hr-bg: #FEF3C7;
+  --module-hr-fg: #D97706;
+  --module-inventory-bg: #E0E7FF;
+  --module-inventory-fg: #4F46E5;
+
+  --core-red-500: #DC2626;
+  --core-red-700: #B91C1C;
+  --core-green-600: #16A34A;
+  --core-yellow-700: #B45309;
+
+  /* ------------------------------------------------------------------------
+     Layer 2: Color System (Unified Single Theme)
+     ------------------------------------------------------------------------ */
+  --surface-canvas: var(--core-white-50);
+  --surface-primary: var(--core-white-00);
+  --surface-primary-hover: var(--core-white-100);
+  --surface-primary-subtle: var(--core-white-50);
+  --surface-secondary: var(--core-white-100);
+  --surface-secondary-hover: var(--core-white-150);
+  --surface-nav: rgba(255, 255, 255, 0.88);
+
+  --border-primary: var(--core-navy-200);
+  --border-primary-light: var(--core-white-150);
+  --border-action-primary: var(--core-sky-500);
+  --border-error: var(--core-red-500);
+  --border-success: var(--core-green-600);
+
+  --action-primary: var(--core-sky-600);
+  --action-primary-hover: var(--core-sky-700);
+  --action-primary-click: var(--core-sky-700);
+  --action-secondary: var(--core-white-100);
+  --action-secondary-hover: var(--core-white-150);
+
+  --text-primary: var(--core-navy-900);
+  --text-secondary: var(--core-navy-600);
+  --text-tertiary: var(--core-navy-400);
+  --text-subtle: var(--core-navy-400);
+  --text-inverted: var(--core-white-00);
+  --text-info: var(--core-sky-600);
+  --text-success: var(--core-green-600);
+  --text-warning: var(--core-yellow-700);
+  --text-error: var(--core-red-700);
+
+  --icon-default: var(--core-navy-900);
+  --icon-secondary: var(--core-navy-600);
+  --icon-subtle: var(--core-navy-400);
+  --icon-info: var(--core-sky-500);
+
+  --hero-grad-start: #0F2942;
+  --hero-grad-end: #0099D8;
+  --tagline-muted: rgba(15, 41, 66, 0.25);
+
+  /* ------------------------------------------------------------------------
+     Spacing Scale (Only allowed values: 0..96)
+     ------------------------------------------------------------------------ */
+  --spacing-0: 0px;
+  --spacing-25: 2px;
+  --spacing-50: 4px;
+  --spacing-75: 8px;
+  --spacing-100: 12px;
+  --spacing-200: 16px;
+  --spacing-300: 24px;
+  --spacing-400: 32px;
+  --spacing-500: 40px;
+  --spacing-600: 48px;
+  --spacing-700: 64px;
+  --spacing-800: 80px;
+  --spacing-900: 96px;
+
+  /* ------------------------------------------------------------------------
+     Radius Scale (Tailwind values only)
+     ------------------------------------------------------------------------ */
+  --radius-0: 0px;
+  --radius-2: 2px;
+  --radius-4: 4px;
+  --radius-6: 6px;
+  --radius-8: 8px;
+  --radius-12: 12px;
+  --radius-16: 16px;
+  --radius-24: 24px;
+  --radius-full: 9999px;
+
+  /* ------------------------------------------------------------------------
+     Motion
+     ------------------------------------------------------------------------ */
+  --ease-base: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-layout: 500ms;
+  --duration-color: 300ms;
+}
+
+/* --------------------------------------------------------------------------
+   Base Typography & Named Text Styles (B1)
+   -------------------------------------------------------------------------- */
+html {
+  font-family: 'Nunito', system-ui, -apple-system, sans-serif;
+  font-style: normal;
+  letter-spacing: normal;
+  word-spacing: 0px;
+  scroll-behavior: smooth;
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+}
+
+.font-mono-data {
+  font-family: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.heading-1 { font-size: 60px; line-height: 60px; font-weight: 700; text-wrap: balance; }
+.heading-2 { font-size: 48px; line-height: 48px; font-weight: 700; text-wrap: balance; }
+.heading-3 { font-size: 36px; line-height: 40px; font-weight: 700; text-wrap: balance; }
+.heading-4 { font-size: 30px; line-height: 36px; font-weight: 700; text-wrap: balance; }
+.heading-5 { font-size: 24px; line-height: 32px; font-weight: 700; text-wrap: balance; }
+.heading-6 { font-size: 20px; line-height: 28px; font-weight: 700; text-wrap: balance; }
+
+.title-1 { font-size: 20px; line-height: 28px; font-weight: 500; }
+.title-2 { font-size: 18px; line-height: 28px; font-weight: 500; }
+.title-3 { font-size: 16px; line-height: 24px; font-weight: 500; }
+.title-4 { font-size: 14px; line-height: 20px; font-weight: 500; }
+.title-5 { font-size: 12px; line-height: 16px; font-weight: 500; }
+
+.body-1 { font-size: 16px; line-height: 24px; font-weight: 600; text-wrap: pretty; }
+.body-2 { font-size: 16px; line-height: 24px; font-weight: 500; text-wrap: pretty; }
+.body-3 { font-size: 16px; line-height: 24px; font-weight: 400; text-wrap: pretty; }
+.body-4 { font-size: 14px; line-height: 20px; font-weight: 600; text-wrap: pretty; }
+.body-5 { font-size: 14px; line-height: 20px; font-weight: 500; text-wrap: pretty; }
+.body-6 { font-size: 14px; line-height: 20px; font-weight: 400; text-wrap: pretty; }
+
+.button-lg { font-size: 18px; line-height: 28px; font-weight: 600; }
+.button-md { font-size: 16px; line-height: 24px; font-weight: 600; }
+.button-sm { font-size: 14px; line-height: 20px; font-weight: 600; }
+.button-xsm { font-size: 12px; line-height: 16px; font-weight: 600; }
+
+.caption-1 { font-size: 14px; line-height: 20px; font-weight: 500; }
+.caption-2 { font-size: 14px; line-height: 20px; font-weight: 400; }
+.caption-3 { font-size: 12px; line-height: 16px; font-weight: 600; }
+.caption-4 { font-size: 12px; line-height: 16px; font-weight: 500; }
+.caption-5 { font-size: 12px; line-height: 16px; font-weight: 400; }
+
+@media (max-width: 768px) {
+  .heading-1 { font-size: 36px; line-height: 40px; }
+  .heading-2 { font-size: 30px; line-height: 36px; }
+  .heading-3 { font-size: 24px; line-height: 32px; }
+}
+
+/* --------------------------------------------------------------------------
+   Interactive States & Motion (B7, B9)
+   -------------------------------------------------------------------------- */
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-75);
+  padding: var(--spacing-75) var(--spacing-100);
+  border-radius: var(--radius-8);
+  background-color: var(--action-primary);
+  color: #FFFFFF;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color var(--duration-color) var(--ease-base),
+              transform 150ms var(--ease-base);
+}
+.btn-primary:hover { background-color: var(--action-primary-hover); }
+.btn-primary:active { transform: scale(0.98); }
+.btn-primary:focus-visible {
+  outline: 2px solid var(--border-action-primary);
+  outline-offset: 2px;
+}
+
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-75);
+  padding: var(--spacing-75) var(--spacing-100);
+  border-radius: var(--radius-8);
+  background-color: var(--action-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-primary);
+  cursor: pointer;
+  transition: background-color var(--duration-color) var(--ease-base),
+              transform 150ms var(--ease-base);
+}
+.btn-secondary:hover { background-color: var(--action-secondary-hover); }
+.btn-secondary:active { transform: scale(0.98); }
+.btn-secondary:focus-visible {
+  outline: 2px solid var(--border-action-primary);
+  outline-offset: 2px;
+}
+
+/* Hero text gradient (only allowed gradient) */
+.hero-gradient-text {
+  background: linear-gradient(90deg, var(--hero-grad-start) 0%, var(--hero-grad-end) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Staggered Hero Entrance & Tab Transition (transform + opacity only, B7) */
+@keyframes enterUp {
+  from {
+    opacity: 0;
+    transform: translateY(var(--spacing-300));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hero-enter {
+  opacity: 0;
+  animation: enterUp 650ms var(--ease-base) forwards;
+}
+.hero-delay-1 { animation-delay: 60ms; }
+.hero-delay-2 { animation-delay: 140ms; }
+.hero-delay-3 { animation-delay: 220ms; }
+.hero-delay-4 { animation-delay: 300ms; }
+
+.card-enter {
+  opacity: 0;
+  animation: enterUp 420ms var(--ease-base) forwards;
+}
+
+.bento-card {
+  transition: transform var(--duration-color) var(--ease-base),
+              border-color var(--duration-color) var(--ease-base);
+}
+.bento-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-action-primary);
+}
+
+/* Gentle Float for Hero Illustration (transform only) */
+@keyframes gentleFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+.float-ambient {
+  animation: gentleFloat 4.5s var(--ease-base) infinite;
+}
+
+/* Progress Bar Fill Animation (scaleX only) */
+.progress-fill {
+  transform-origin: right center;
+  transform: scaleX(0);
+  transition: transform 900ms var(--ease-base);
+}
+.is-visible .progress-fill {
+  transform: scaleX(1);
+}
+
+/* Live Status Dot Pulse */
+@keyframes livePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(1.25); }
+}
+.live-dot {
+  animation: livePulse 2s var(--ease-base) infinite;
+}
+
+/* Scroll reveal (B7) */
+.reveal-section {
+  opacity: 0;
+  transform: translateY(var(--spacing-400));
+  transition: opacity 700ms var(--ease-base), transform 700ms var(--ease-base);
+}
+.reveal-section.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Tagline word-by-word reveal (B11) */
+.tagline-word {
+  color: var(--tagline-muted);
+  transition: color 500ms var(--ease-base);
+}
+.tagline-word.is-active {
+  color: var(--text-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-enter,
+  .card-enter {
+    opacity: 1;
+    animation: none;
+    transform: none;
+  }
+  .bento-card:hover {
+    transform: none;
+  }
+  .reveal-section {
+    transform: none;
+    transition: opacity 300ms var(--ease-base);
+  }
+  .tagline-word {
+    color: var(--text-primary);
+    transition: none;
+  }
+}

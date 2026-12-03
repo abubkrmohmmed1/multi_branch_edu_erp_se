@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>لوحة التحكم | مدار الأفرع</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Nunito:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="./styles/tokens.css">
+  <style>
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: var(--spacing-100);
+      padding: var(--spacing-75) var(--spacing-100);
+      border-radius: var(--radius-8);
+      color: var(--text-tertiary);
+      transition: background-color var(--duration-color) var(--ease-base),
+                  color var(--duration-color) var(--ease-base);
+    }
+    .nav-item:hover {
+      background-color: var(--surface-secondary);
+      color: var(--text-primary);
+    }
+    .nav-item[aria-current="page"] {
+      background-color: var(--surface-secondary);
+      color: var(--text-primary);
+      border: 1px solid var(--border-primary);
+    }
+    .skeleton-bar {
+      background-color: var(--surface-secondary);
+      border-radius: var(--radius-4);
+      animation: pulseOpacity 1.4s ease-in-out infinite;
+    }
+    @keyframes pulseOpacity {
+      0%, 100% { opacity: 0.45; }
+      50% { opacity: 0.9; }
+    }
+    .chart-bar {
+      transition: transform 450ms var(--ease-base), opacity 300ms var(--ease-base);
+      transform-origin: bottom center;
+    }
+    .chart-bar:hover {
+      opacity: 0.85;
+    }
+    .gauge-ring {
+      transition: stroke-dashoffset 700ms var(--ease-base);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col xl:flex-row">
+  <!-- Column 1: Navigation Sidebar -->
+  <aside class="w-full xl:w-64 border-b xl:border-b-0 xl:border-l p-4 flex flex-col justify-between gap-6 shrink-0" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+    <div class="flex flex-col gap-6">
+      <div class="flex items-center justify-between">
+        <a href="./index.html" class="flex items-center gap-2 title-3" style="color: var(--text-primary);">
+          <img src="./assets/favicon.svg" alt="شعار مدار الأفرع" class="w-7 h-7">
+          <span>مدار الأفرع</span>
+        </a>
+        <span class="caption-5 px-2 py-0.5 rounded" style="background-color: var(--module-finance-bg); color: var(--module-finance-fg);">ERP</span>
+      </div>
+
+      <!-- Branch Isolation Switcher -->
+      <div class="flex flex-col gap-2">
+        <label for="branch-select" class="caption-4" style="color: var(--text-subtle);">الفرع النشط (عزل البيانات)</label>
+        <select id="branch-select" class="px-3 py-2 rounded-lg border body-5" style="background-color: var(--surface-primary-subtle); border-color: var(--border-primary); color: var(--text-primary);">
+          <option value="all">جميع الأفرع (الإدارة العليا)</option>
+          <option value="north">فرع الشمال الرئيسي</option>
+          <option value="east">فرع الشرق الأكاديمي</option>
+          <option value="west">فرع الغرب الدولي</option>
+          <option value="south">فرع الجنوب التأسيسي</option>
+        </select>
+      </div>
+
+      <nav class="flex xl:flex-col gap-1 overflow-x-auto" aria-label="وحدات النظام">
+        <button type="button" class="nav-item title-4 whitespace-nowrap" data-module="finance" aria-current="page">
+          <span class="w-7 h-7 rounded-md flex items-center justify-center" style="background-color: var(--module-finance-bg); color: var(--module-finance-fg);">
+            <i class="ph ph-bank text-base" aria-hidden="true"></i>
+          </span>
+          <span>المالية والمحاسبة</span>
+        </button>
+        <button type="button" class="nav-item title-4 whitespace-nowrap" data-module="academic">
+          <span class="w-7 h-7 rounded-md flex items-center justify-center" style="background-color: var(--module-academic-bg); color: var(--module-academic-fg);">
+            <i class="ph ph-graduation-cap text-base" aria-hidden="true"></i>
+          </span>
+          <span>الشؤون الأكاديمية</span>
+        </button>
+        <button type="button" class="nav-item title-4 whitespace-nowrap" data-module="hr">
+          <span class="w-7 h-7 rounded-md flex items-center justify-center" style="background-color: var(--module-hr-bg); color: var(--module-hr-fg);">
+            <i class="ph ph-identification-card text-base" aria-hidden="true"></i>
+          </span>
+          <span>الموارد البشرية</span>
+        </button>
+        <button type="button" class="nav-item title-4 whitespace-nowrap" data-module="inventory">
+          <span class="w-7 h-7 rounded-md flex items-center justify-center" style="background-color: var(--module-inventory-bg); color: var(--module-inventory-fg);">
+            <i class="ph ph-warehouse text-base" aria-hidden="true"></i>
+          </span>
+          <span>المخازن والعهد</span>
+        </button>
+      </nav>
+    </div>
+
+    <div class="hidden xl:flex flex-col gap-2 pt-4 border-t" style="border-color: var(--border-primary);">
+      <p class="caption-4" style="color: var(--text-subtle);">معاينة حالات الواجهة (B9)</p>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" class="state-btn btn-secondary button-xsm" data-state="ready">البيانات</button>
+        <button type="button" class="state-btn btn-secondary button-xsm" data-state="loading">التحميل</button>
+        <button type="button" class="state-btn btn-secondary button-xsm" data-state="empty">فارغ</button>
+        <button type="button" class="state-btn btn-secondary button-xsm" data-state="error">خطأ</button>
+      </div>
+      <a href="./index.html" class="btn-secondary button-xsm mt-2">
+        <i class="ph ph-arrow-right" aria-hidden="true"></i>
+        العودة لصفحة الهبوط
+      </a>
+    </div>
+  </aside>
+
+  <!-- Column 2: Central Analytics & Operations Workspace -->
+  <main class="flex-1 p-4 sm:p-6 min-w-0">
+    <!-- Top Greeting & Search Header (Inspired by Dashboard Reference) -->
+    <header class="flex flex-wrap items-center justify-between gap-4 pb-6 border-b" style="border-color: var(--border-primary);">
+      <div>
+        <h1 id="module-title" class="heading-5">مرحباً، الإدارة العليا</h1>
+        <p id="branch-subtitle" class="body-6 mt-1" style="color: var(--text-tertiary);">
+          النطاق الحالي: جميع الأفرع (الإدارة العليا)
+        </p>
+      </div>
+      <div class="flex items-center gap-3 w-full sm:w-auto">
+        <div class="relative flex-1 sm:w-64">
+          <i class="ph ph-magnifying-glass absolute right-3 top-1/2 -translate-y-1/2 text-base" style="color: var(--icon-subtle);" aria-hidden="true"></i>
+          <input id="search-input" type="search" placeholder="ابحث برقم السجل أو الاسم..." class="w-full pr-9 pl-3 py-2 rounded-lg border body-6" style="background-color: var(--surface-primary); border-color: var(--border-primary); color: var(--text-primary);">
+        </div>
+        <span class="caption-4 px-3 py-2 rounded-lg border hidden sm:inline-flex items-center gap-1.5" style="background-color: var(--surface-primary); border-color: var(--border-primary); color: var(--text-secondary);">
+          <span class="w-2 h-2 rounded-full live-dot" style="background-color: var(--module-academic-fg);"></span>
+          سجل التدقيق نشط
+        </span>
+      </div>
+    </header>
+
+    <!-- Ready State Content -->
+    <section id="view-ready" class="mt-6 flex flex-col gap-6">
+      <!-- 4 Pastel-Tinted Module Overview Cards (Inspired by Reference Top Cards) -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <button type="button" class="module-quick-card bento-card text-right p-4 rounded-2xl border" data-module="finance" style="background-color: var(--module-finance-bg); border-color: transparent;">
+          <div class="flex items-center justify-between">
+            <span class="caption-3" style="color: var(--module-finance-fg);">المالية والأقساط</span>
+            <i class="ph ph-bank text-lg" style="color: var(--module-finance-fg);" aria-hidden="true"></i>
+          </div>
+          <p class="heading-5 font-mono-data mt-2" style="color: var(--text-primary);">1,428,500</p>
+          <p class="caption-4 mt-1" style="color: var(--text-secondary);">91.6% نسبة التحصيل</p>
+        </button>
+
+        <button type="button" class="module-quick-card bento-card text-right p-4 rounded-2xl border" data-module="academic" style="background-color: var(--module-academic-bg); border-color: transparent;">
+          <div class="flex items-center justify-between">
+            <span class="caption-3" style="color: var(--module-academic-fg);">الطلاب والحضور</span>
+            <i class="ph ph-graduation-cap text-lg" style="color: var(--module-academic-fg);" aria-hidden="true"></i>
+          </div>
+          <p class="heading-5 font-mono-data mt-2" style="color: var(--text-primary);">1,842</p>
+          <p class="caption-4 mt-1" style="color: var(--text-secondary);">96.3% حضور يومي</p>
+        </button>
+
+        <button type="button" class="module-quick-card bento-card text-right p-4 rounded-2xl border" data-module="hr" style="background-color: var(--module-hr-bg); border-color: transparent;">
+          <div class="flex items-center justify-between">
+            <span class="caption-3" style="color: var(--module-hr-fg);">الموظفون والرواتب</span>
+            <i class="ph ph-identification-card text-lg" style="color: var(--module-hr-fg);" aria-hidden="true"></i>
+          </div>
+          <p class="heading-5 font-mono-data mt-2" style="color: var(--text-primary);">214</p>
+          <p class="caption-4 mt-1" style="color: var(--text-secondary);">مسير الشهر جاهز</p>
+        </button>
+
+        <button type="button" class="module-quick-card bento-card text-right p-4 rounded-2xl border" data-module="inventory" style="background-color: var(--module-inventory-bg); border-color: transparent;">
+          <div class="flex items-center justify-between">
+            <span class="caption-3" style="color: var(--module-inventory-fg);">المخازن والعهد</span>
+            <i class="ph ph-warehouse text-lg" style="color: var(--module-inventory-fg);" aria-hidden="true"></i>
+          </div>
+          <p class="heading-5 font-mono-data mt-2" style="color: var(--text-primary);">638</p>
+          <p class="caption-4 mt-1" style="color: var(--text-secondary);">3 تنبيهات حد أدنى</p>
+        </button>
+      </div>
+
+      <!-- 2-Column Analytics Row: Monthly Bar Chart + Performance Radial Gauge (Inspired by Reference) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <!-- Monthly Bar Chart -->
+        <article class="lg:col-span-7 p-5 rounded-2xl border flex flex-col justify-between gap-4" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 id="chart-title" class="title-3">مؤشر التحصيل الشهري</h2>
+              <p class="caption-4 mt-0.5" style="color: var(--text-tertiary);">مقارنة الأداء عبر الأشهر الدراسية</p>
+            </div>
+            <span class="caption-4 px-2.5 py-1 rounded-md" style="background-color: var(--surface-secondary); color: var(--text-secondary);">2026</span>
+          </div>
+          <div id="bar-chart" class="h-44 flex items-end justify-between gap-2 pt-4">
+            <!-- Populated by JS -->
+          </div>
+        </article>
+
+        <!-- Performance Radial Ring -->
+        <article class="lg:col-span-5 p-5 rounded-2xl border flex flex-col items-center justify-between gap-4" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+          <div class="w-full flex items-center justify-between">
+            <h2 id="gauge-title" class="title-3">كفاءة الإنجاز</h2>
+            <span class="caption-4" style="color: var(--text-info);">محدّث الآن</span>
+          </div>
+          <div class="relative w-36 h-36 flex items-center justify-center">
+            <svg class="w-full h-full -rotate-90" viewBox="0 0 120 120">
+              <circle cx="60" cy="60" r="50" fill="none" stroke="var(--surface-secondary)" stroke-width="10"/>
+              <circle id="gauge-circle" class="gauge-ring" cx="60" cy="60" r="50" fill="none" stroke="var(--action-primary)" stroke-width="10" stroke-linecap="round" stroke-dasharray="314.16" stroke-dashoffset="26"/>
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center">
+              <span id="gauge-value" class="heading-5 font-mono-data">91.6%</span>
+              <span class="caption-5" style="color: var(--text-tertiary);">المؤشر العام</span>
+            </div>
+          </div>
+          <p id="gauge-note" class="caption-2 text-center" style="color: var(--text-tertiary);">مطابق للمستهدف الفصلي عبر الأفرع</p>
+        </article>
+      </div>
+
+      <!-- Operations Table -->
+      <div class="rounded-2xl border overflow-hidden" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+        <div class="p-4 sm:p-5 border-b flex items-center justify-between" style="border-color: var(--border-primary);">
+          <h2 id="table-title" class="title-3">سجل العمليات الحديثة</h2>
+          <span id="row-count" class="caption-4 font-mono-data" style="color: var(--text-subtle);"></span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-right">
+            <thead>
+              <tr id="table-head" class="border-b caption-4" style="border-color: var(--border-primary); color: var(--text-subtle);"></tr>
+            </thead>
+            <tbody id="table-body" class="body-6"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Loading Skeleton State (B9) -->
+    <section id="view-loading" class="hidden mt-6 flex flex-col gap-6" aria-busy="true">
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+        <div class="p-5 rounded-2xl border flex flex-col gap-3" style="background-color: var(--surface-primary); border-color: var(--border-primary);"><div class="skeleton-bar h-4 w-20"></div><div class="skeleton-bar h-7 w-24"></div></div>
+        <div class="p-5 rounded-2xl border flex flex-col gap-3" style="background-color: var(--surface-primary); border-color: var(--border-primary);"><div class="skeleton-bar h-4 w-20"></div><div class="skeleton-bar h-7 w-24"></div></div>
+        <div class="p-5 rounded-2xl border flex flex-col gap-3" style="background-color: var(--surface-primary); border-color: var(--border-primary);"><div class="skeleton-bar h-4 w-20"></div><div class="skeleton-bar h-7 w-24"></div></div>
+        <div class="p-5 rounded-2xl border flex flex-col gap-3" style="background-color: var(--surface-primary); border-color: var(--border-primary);"><div class="skeleton-bar h-4 w-20"></div><div class="skeleton-bar h-7 w-24"></div></div>
+      </div>
+      <div class="p-6 rounded-2xl border flex flex-col gap-4" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+        <div class="skeleton-bar h-5 w-48"></div>
+        <div class="skeleton-bar h-10 w-full"></div>
+        <div class="skeleton-bar h-10 w-full"></div>
+        <div class="skeleton-bar h-10 w-full"></div>
+      </div>
+    </section>
+
+    <!-- Empty State (B9) -->
+    <section id="view-empty" class="hidden mt-6 p-12 rounded-2xl border text-center flex flex-col items-center gap-4" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+      <div class="w-12 h-12 rounded-lg flex items-center justify-center border" style="background-color: var(--surface-secondary); border-color: var(--border-primary);">
+        <i class="ph ph-folder-open text-2xl" style="color: var(--icon-info);" aria-hidden="true"></i>
+      </div>
+      <h2 class="heading-5">لا توجد سجلات في هذا الفرع بعد</h2>
+      <p class="body-6 max-w-[420px]" style="color: var(--text-tertiary);">
+        ابدأ بإضافة أول سجل تشغيلي أو استيراد البيانات الأولية لتفعيل التقارير المركزية لهذا الفرع.
+      </p>
+      <button type="button" class="btn-primary button-sm state-btn" data-state="ready">
+        استعراض البيانات التجريبية
+      </button>
+    </section>
+
+    <!-- Error State (B9) -->
+    <section id="view-error" class="hidden mt-6 p-8 rounded-2xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4" style="background-color: var(--surface-primary); border-color: var(--border-error);">
+      <div class="flex items-start gap-3">
+        <i class="ph ph-warning-circle text-2xl mt-0.5" style="color: var(--text-error);" aria-hidden="true"></i>
+        <div>
+          <h2 class="title-2">تعذر تحميل بيانات الوحدة</h2>
+          <p class="body-6 mt-1" style="color: var(--text-tertiary);">
+            انتهت مهلة الاتصال بخادم الفرع. تحقق من الاتصال ثم أعد المحاولة.
+          </p>
+        </div>
+      </div>
+      <button type="button" class="btn-secondary button-sm state-btn" data-state="ready">
+        إعادة المحاولة
+      </button>
+    </section>
+  </main>
+
+  <!-- Column 3: Utility Rail (Profile, Mini Calendar & To-Do Checklist — Inspired by Uploaded Screenshot) -->
+  <aside class="w-full xl:w-80 border-t xl:border-t-0 xl:border-r p-4 sm:p-6 flex flex-col gap-6 shrink-0" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+    <!-- Profile Card -->
+    <section class="p-4 rounded-2xl border flex items-center gap-3" style="background-color: var(--surface-primary-subtle); border-color: var(--border-primary);">
+      <div class="w-12 h-12 rounded-full flex items-center justify-center shrink-0" style="background-color: var(--action-primary); color: #FFFFFF;">
+        <i class="ph ph-user-circle text-2xl" aria-hidden="true"></i>
+      </div>
+      <div class="min-w-0">
+        <p class="title-4 truncate">د. عبد الرحمن المنصور</p>
+        <p class="caption-4 truncate" style="color: var(--text-tertiary);">مدير العمليات المركزية</p>
+      </div>
+    </section>
+
+    <!-- Mini Calendar -->
+    <section class="p-4 rounded-2xl border flex flex-col gap-3" style="background-color: var(--surface-primary-subtle); border-color: var(--border-primary);">
+      <div class="flex items-center justify-between">
+        <h2 class="title-4">نوفمبر 2026</h2>
+        <span class="caption-5 px-2 py-0.5 rounded" style="background-color: var(--module-finance-bg); color: var(--module-finance-fg);">اليوم 27</span>
+      </div>
+      <div class="grid grid-cols-7 gap-1 text-center caption-5" style="color: var(--text-subtle);">
+        <span>س</span><span>ح</span><span>ن</span><span>ث</span><span>ر</span><span>خ</span><span>ج</span>
+      </div>
+      <div class="grid grid-cols-7 gap-1 text-center caption-4 font-mono-data">
+        <span class="py-1 opacity-40">21</span><span class="py-1">22</span><span class="py-1">23</span><span class="py-1">24</span><span class="py-1">25</span><span class="py-1">26</span>
+        <span class="py-1 rounded-md text-white" style="background-color: var(--action-primary);">27</span>
+        <span class="py-1">28</span><span class="py-1">29</span><span class="py-1">30</span>
+        <span class="py-1 opacity-40">1</span><span class="py-1 opacity-40">2</span><span class="py-1 opacity-40">3</span><span class="py-1 opacity-40">4</span>
+      </div>
+    </section>
+
+    <!-- Interactive Branch To-Do / Audit Checklist -->
+    <section class="p-4 rounded-2xl border flex flex-col gap-3" style="background-color: var(--surface-primary-subtle); border-color: var(--border-primary);">
+      <div class="flex items-center justify-between">
+        <h2 class="title-4">مهام المتابعة اليومية</h2>
+        <span id="todo-count" class="caption-5 font-mono-data" style="color: var(--text-tertiary);">1 / 3</span>
+      </div>
+      <ul id="todo-list" class="flex flex-col gap-2">
+        <li>
+          <label class="flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer" style="background-color: var(--surface-primary); border-color: var(--border-primary-light);">
+            <input type="checkbox" class="todo-check mt-1 accent-sky-600" checked>
+            <span class="caption-2 line-through opacity-60">اعتماد مطابقة كشف بنك فرع الشمال</span>
+          </label>
+        </li>
+        <li>
+          <label class="flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer" style="background-color: var(--surface-primary); border-color: var(--border-primary-light);">
+            <input type="checkbox" class="todo-check mt-1 accent-sky-600">
+            <span class="caption-2">مراجعة طلب نقل الطالب باسل الشريف</span>
+          </label>
+        </li>
+        <li>
+          <label class="flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer" style="background-color: var(--surface-primary); border-color: var(--border-primary-light);">
+            <input type="checkbox" class="todo-check mt-1 accent-sky-600">
+            <span class="caption-2">اعتماد طلب توريد كتب فرع الشرق</span>
+          </label>
+        </li>
+      </ul>
+    </section>
+  </aside>
+
+  <script>
+    const branchNames = {
+      all: 'جميع الأفرع (الإدارة العليا)',
+      north: 'فرع الشمال الرئيسي',
+      east: 'فرع الشرق الأكاديمي',
+      west: 'فرع الغرب الدولي',
+      south: 'فرع الجنوب التأسيسي'
+    };
+
+    const modulesData = {
+      finance: {
+        title: 'المالية والمحاسبة',
+        chartTitle: 'مؤشر التحصيل الشهري',
+        gaugeTitle: 'نسبة التحصيل الفصلي',
+        gaugePercent: 91.6,
+        gaugeNote: 'أقساط وسندات مطابقة بنكياً',
+        bars: [
+          { label: 'أغسطس', val: 64 },
+          { label: 'سبتمبر', val: 88 },
+          { label: 'أكتوبر', val: 76 },
+          { label: 'نوفمبر', val: 92 },
+          { label: 'ديسمبر', val: 81 },
+          { label: 'يناير', val: 95 }
+        ],
+        tableTitle: 'الفواتير وسندات التحصيل',
+        headers: ['رقم الفاتورة', 'الفرع', 'الطالب', 'المبلغ', 'الحالة'],
+        rows: [
+          ['INV-4081', 'north', 'أحمد خالد المنصور', '12,400', 'مدفوعة بالكامل'],
+          ['INV-4082', 'east', 'سارة عبد الله الحسن', '6,200', 'قسط أول محصّل'],
+          ['INV-4083', 'west', 'عمر طارق العتيبي', '14,800', 'بانتظار المطابقة'],
+          ['INV-4084', 'south', 'لينا محمد السالم', '9,500', 'مدفوعة بالكامل']
+        ]
+      },
+      academic: {
+        title: 'الشؤون الأكاديمية والطلاب',
+        chartTitle: 'مؤشر الحضور الشهري',
+        gaugeTitle: 'نسبة الحضور اليومي',
+        gaugePercent: 96.3,
+        gaugeNote: 'تم إرسال 18 تنبيهاً تلقائياً لأولياء الأمور',
+        bars: [
+          { label: 'أغسطس', val: 91 },
+          { label: 'سبتمبر', val: 94 },
+          { label: 'أكتوبر', val: 95 },
+          { label: 'نوفمبر', val: 96 },
+          { label: 'ديسمبر', val: 93 },
+          { label: 'يناير', val: 97 }
+        ],
+        tableTitle: 'سجلات القبول والنقل والحضور',
+        headers: ['الرقم الأكاديمي', 'الفرع', 'الطالب', 'المرحلة', 'الحالة'],
+        rows: [
+          ['STU-2019', 'north', 'ياسمين فهد الدوسري', 'الثالث الثانوي', 'منتظم'],
+          ['STU-2044', 'east', 'باسل مازن الشريف', 'الأول المتوسط', 'منقول من فرع الغرب'],
+          ['STU-2071', 'west', 'ريم ناصر القحطاني', 'السادس الابتدائي', 'منتظم'],
+          ['STU-2093', 'south', 'زياد وليد الحربي', 'الثاني الثانوي', 'تنبيه غياب']
+        ]
+      },
+      hr: {
+        title: 'الموارد البشرية والرواتب',
+        chartTitle: 'التزام الدوام الشهري',
+        gaugeTitle: 'جاهزية مسير الرواتب',
+        gaugePercent: 98.0,
+        gaugeNote: 'مسيرات الرواتب محتسبة تلقائياً عبر الأفرع',
+        bars: [
+          { label: 'أغسطس', val: 95 },
+          { label: 'سبتمبر', val: 97 },
+          { label: 'أكتوبر', val: 96 },
+          { label: 'نوفمبر', val: 98 },
+          { label: 'ديسمبر', val: 97 },
+          { label: 'يناير', val: 99 }
+        ],
+        tableTitle: 'مسيرات الرواتب وسجل الكوادر',
+        headers: ['الرقم الوظيفي', 'الفرع', 'الموظف', 'المسمى', 'حالة الراتب'],
+        rows: [
+          ['EMP-108', 'north', 'ندى إبراهيم العلي', 'معلمة رياضيات', 'معتمد للصرف'],
+          ['EMP-142', 'east', 'طارق سعيد الزهراني', 'محاسب فرع', 'معتمد للصرف'],
+          ['EMP-167', 'west', 'هند صالح الغامدي', 'منسقة أكاديمية', 'مراجعة إجازة'],
+          ['EMP-194', 'south', 'كريم عادل النور', 'أمين مستودع', 'معتمد للصرف']
+        ]
+      },
+      inventory: {
+        title: 'المخازن والعهد الشخصية',
+        chartTitle: 'حركة الصرف والجرد',
+        gaugeTitle: 'نسبة تغطية المخزون',
+        gaugePercent: 87.5,
+        gaugeNote: '3 أصناف وصلت إلى الحد الأدنى للطلب',
+        bars: [
+          { label: 'أغسطس', val: 72 },
+          { label: 'سبتمبر', val: 85 },
+          { label: 'أكتوبر', val: 80 },
+          { label: 'نوفمبر', val: 88 },
+          { label: 'ديسمبر', val: 84 },
+          { label: 'يناير', val: 90 }
+        ],
+        tableTitle: 'الأصناف والعهد المسلمة',
+        headers: ['الرمز', 'الفرع', 'الصنف أو العهدة', 'المستلم / الرصيد', 'الحالة'],
+        rows: [
+          ['AST-812', 'north', 'حاسوب محمول تعليمي', 'ندى إبراهيم العلي', 'عهدة نشطة'],
+          ['MAT-304', 'east', 'حقيبة كتب الصف الخامس', 'الرصيد: 18 نسخة', 'تحت الحد الأدنى'],
+          ['AST-845', 'west', 'جهاز عرض قاعة 4', 'هند صالح الغامدي', 'عهدة نشطة'],
+          ['MAT-319', 'south', 'الزي المدرسي الموحد', 'الرصيد: 145 طقماً', 'متوفر']
+        ]
+      }
+    };
+
+    let currentModule = 'finance';
+    let currentBranch = 'all';
+    let currentState = 'ready';
+    let searchQuery = '';
+
+    function render() {
+      const data = modulesData[currentModule];
+      document.getElementById('module-title').textContent = data.title;
+      document.getElementById('branch-subtitle').textContent = `النطاق الحالي: ${branchNames[currentBranch]}`;
+      document.getElementById('chart-title').textContent = data.chartTitle;
+      document.getElementById('gauge-title').textContent = data.gaugeTitle;
+      document.getElementById('gauge-value').textContent = `${data.gaugePercent}%`;
+      document.getElementById('gauge-note').textContent = data.gaugeNote;
+      document.getElementById('table-title').textContent = data.tableTitle;
+
+      // Update Gauge Ring (circumference = 314.16)
+      const offset = 314.16 * (1 - data.gaugePercent / 100);
+      document.getElementById('gauge-circle').style.strokeDashoffset = offset.toFixed(2);
+
+      // Update Bar Chart
+      document.getElementById('bar-chart').innerHTML = data.bars.map((b) => `
+        <div class="flex-1 flex flex-col items-center gap-2 h-full justify-end">
+          <span class="caption-5 font-mono-data" style="color: var(--text-tertiary);">${b.val}%</span>
+          <div class="chart-bar w-full max-w-[36px] rounded-t-lg" style="height: ${b.val}%; background-color: ${b.val >= 90 ? 'var(--action-primary)' : 'var(--core-sky-200)'};"></div>
+          <span class="caption-5" style="color: var(--text-subtle);">${b.label}</span>
+        </div>
+      `).join('');
+
+      document.getElementById('table-head').innerHTML = data.headers
+        .map((h) => `<th class="px-4 py-3 font-medium">${h}</th>`)
+        .join('');
+
+      const filteredRows = data.rows.filter((r) => {
+        const matchBranch = currentBranch === 'all' || r[1] === currentBranch;
+        const matchSearch = !searchQuery || r.some((cell) => cell.toLowerCase().includes(searchQuery));
+        return matchBranch && matchSearch;
+      });
+
+      document.getElementById('row-count').textContent = `${filteredRows.length} سجلات`;
+      document.getElementById('table-body').innerHTML = filteredRows.map((row) => `
+        <tr class="border-b last:border-b-0" style="border-color: var(--border-primary-light);">
+          <td class="px-4 py-3 font-mono-data">${row[0]}</td>
+          <td class="px-4 py-3">${branchNames[row[1]]}</td>
+          <td class="px-4 py-3">${row[2]}</td>
+          <td class="px-4 py-3">${row[3]}</td>
+          <td class="px-4 py-3"><span class="caption-4 px-2 py-1 rounded border" style="background-color: var(--surface-secondary); border-color: var(--border-primary);">${row[4]}</span></td>
+        </tr>
+      `).join('');
+
+      ['ready', 'loading', 'empty', 'error'].forEach((st) => {
+        document.getElementById(`view-${st}`).classList.toggle('hidden', st !== currentState);
+      });
+    }
+
+    function setActiveModule(mod) {
+      currentModule = mod;
+      currentState = 'ready';
+      document.querySelectorAll('.nav-item').forEach((b) => {
+        if (b.getAttribute('data-module') === mod) {
+          b.setAttribute('aria-current', 'page');
+        } else {
+          b.removeAttribute('aria-current');
+        }
+      });
+      render();
+    }
+
+    document.querySelectorAll('.nav-item, .module-quick-card').forEach((btn) => {
+      btn.addEventListener('click', () => setActiveModule(btn.getAttribute('data-module')));
+    });
+
+    document.getElementById('branch-select').addEventListener('change', (e) => {
+      currentBranch = e.target.value;
+      render();
+    });
+
+    document.getElementById('search-input').addEventListener('input', (e) => {
+      searchQuery = e.target.value.trim().toLowerCase();
+      render();
+    });
+
+    document.querySelectorAll('.state-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentState = btn.getAttribute('data-state');
+        render();
+      });
+    });
+
+    // Interactive To-Do Checklist
+    function updateTodoCount() {
+      const checks = document.querySelectorAll('.todo-check');
+      const done = Array.from(checks).filter((c) => c.checked).length;
+      document.getElementById('todo-count').textContent = `${done} / ${checks.length}`;
+      checks.forEach((c) => {
+        const text = c.nextElementSibling;
+        text.classList.toggle('line-through', c.checked);
+        text.classList.toggle('opacity-60', c.checked);
+      });
+    }
+    document.querySelectorAll('.todo-check').forEach((c) => c.addEventListener('change', updateTodoCount));
+
+    render();
+  </script>
+</body>
+</html>

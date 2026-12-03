@@ -1,0 +1,36 @@
+# Secrets & Local Databases
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+backend/database/*.sqlite*
+backend/storage/*.key
+backend/storage/logs/*.log
+!backend/storage/logs/.gitignore
+backend/storage/app/private/*
+!backend/storage/app/private/.gitignore
+
+# Dependencies, Build & Cache Outputs
+backend/vendor/
+backend/node_modules/
+backend/.phpunit.result.cache
+backend/.phpunit.cache/
+backend/public/build/
+backend/public/hot
+
+frontend/.dart_tool/
+frontend/build/
+frontend/.flutter-plugins
+frontend/.flutter-plugins-dependencies
+
+frontend_portal/.dart_tool/
+frontend_portal/build/
+frontend_portal/.flutter-plugins
+frontend_portal/.flutter-plugins-dependencies
+
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,248 +1,222 @@
-# 3. مخططات النمذجة الموحدة (UML Diagrams)
+# 3. مخططات النمذجة الموحدة والمعمارية المحدثة (UML & System Diagrams)
 
-تم تصميم جميع المخططات باستخدام لغة **Mermaid** القياسية لتعمل وتُعرض تلقائياً داخل GitHub وأدوات التوثيق الحديثة (Docs-as-Code).
+تم تصميم وتحديث جميع المخططات بلغة **Mermaid** لتعكس البنية الفعلية المنفّذة للنظام (Laravel 12 API + لوحة `/admin` + Odoo 17 Accounting + Multi-Provider AI + تطبيقي Flutter).
 
 ---
 
 ## 3.1 مخطط حالات الاستخدام (Use Case Diagram)
 
-يوضح المخطط التالي التفاعلات الرئيسية بين الفاعلين (Actors) والنظام، مع إبراز علاقات التضمين (`<<include>>`) والامتداد (`<<extend>>`).
-
 ```mermaid
 flowchart LR
     %% Actors
-    Reg["موظف القبول والتسجيل<br/>(Registrar)"]
-    Acc["المحاسب المالي<br/>(Accountant)"]
-    Teacher["المعلم<br/>(Teacher)"]
-    HR["مسؤول الموارد البشرية<br/>(HR Officer)"]
-    Store["أمين المستودع<br/>(Storekeeper)"]
-    Admin["مدير النظام / الفرع<br/>(Branch Admin)"]
+    Provider["مزوّد الخدمة<br/>(Provider)"]
+    Admin["المدير العام / مدير الفرع<br/>(Super Admin / Director)"]
+    Reg["القبول والتسجيل<br/>(Admissions)"]
+    Acc["المحاسب / المدير المالي<br/>(Accountant / Finance)"]
+    Teacher["المعلم والمشرف<br/>(Teacher / Supervisor)"]
+    HR["الموارد البشرية<br/>(HR Officer)"]
+    Guardian["ولي الأمر<br/>(Guardian Portal)"]
+    Student["الطالب<br/>(Student Portal)"]
 
-    subgraph ERP["نظام إدارة المؤسسات التعليمية متعددة الأفرع (Multi-Branch Edu ERP)"]
-        UC1(["تسجيل وقبول طالب<br/>Enroll Student"])
-        UC2(["اختيار الفرع والصف<br/>Assign Branch & Grade"])
-        UC3(["إصدار فاتورة الرسوم<br/>Generate Invoice"])
-        UC4(["تطبيق خصم أو منحة<br/>Apply Discount"])
-        UC5(["تحصيل الرسوم كلي/جزئي<br/>Collect Payment"])
-        UC6(["المطابقة البنكية<br/>Bank Reconciliation"])
-        UC7(["ترحيل الأرصدة<br/>Carry-Forward Balance"])
-        UC8(["رصد الحضور والدرجات<br/>Attendance & Exams"])
-        UC9(["إعداد مسيرات الرواتب<br/>Process Payroll"])
-        UC10(["صرف المخزون والعهد<br/>Issue Inventory & Custody"])
-        UC11(["تسجيل سجل التدقيق<br/>Log Audit Trail"])
+    subgraph ERP["نظام مدار الأفرع التعليمي (Multi-Branch Edu ERP)"]
+        UC0(["تجهيز الباقات وحدود AI<br/>/provider/console"])
+        UC1(["تسجيل طالب وربط الإخوة<br/>Admissions & Sibling Match"])
+        UC2(["إدارة الفواتير والقيود المزدوجة<br/>Odoo 17 Ledger & Credit Notes"])
+        UC3(["رفع إشعار بنكك + صورة الإيصال<br/>Upload Bankak Receipt"])
+        UC4(["مطابقة الإيصال واعتماد الدفع<br/>Bank Reconciliation"])
+        UC5(["المقررات والـ PDF والواجبات<br/>Courses, Media & Submissions"])
+        UC6(["توليد المخططات والصور التفاعلية<br/>AI Visuals + PNG Export"])
+        UC7(["مستشار الأداء الذكي Zero-PII<br/>AI Executive Advisor"])
+        UC8(["حضور الباركود ومسيرات الرواتب<br/>Barcode HR & Payroll"])
+        UC9(["سجل التدقيق الشامل<br/>Audit Trail (/admin/audit-logs)"])
     end
 
+    Provider --> UC0
+    Admin --> UC1 & UC7 & UC9
     Reg --> UC1
-    Acc --> UC5
-    Acc --> UC6
-    Acc --> UC7
-    Teacher --> UC8
-    HR --> UC9
-    Store --> UC10
-    Admin --> UC2
-    Admin --> UC7
+    Acc --> UC2 & UC4
+    Guardian --> UC3
+    Teacher --> UC5 & UC6
+    Student --> UC5 & UC6
+    HR --> UC8
 
-    %% Include & Extend Relationships
-    UC1 -. "<<include>>" .-> UC2
-    UC1 -. "<<include>>" .-> UC3
-    UC4 -. "<<extend>>" .-> UC3
-    UC5 -. "<<include>>" .-> UC11
-    UC6 -. "<<extend>>" .-> UC5
-    UC7 -. "<<include>>" .-> UC11
+    UC2 -. "<<include>>" .-> UC9
+    UC4 -. "<<include>>" .-> UC2
+    UC4 -. "<<include>>" .-> UC9
+    UC8 -. "<<include>>" .-> UC2
 ```
 
 ---
 
-## 3.2 مخطط الفئات (Class Diagram)
-
-يمثل المخطط الكيانات الأساسية للنظام في الوحدات الأربع، مع ربطها بكيان الفرع (`Branch`) لضمان عزل البيانات (Multi-Branch Isolation).
+## 3.2 مخطط الفئات والكيانات الأساسية (Class & Ledger Diagram)
 
 ```mermaid
 classDiagram
     class Branch {
-        +UUID branchId
+        +BigInt id
         +String code
         +String name
-        +String city
-        +Boolean isActive
-        +getBranchSummary()
+        +String currency_code
+        +Boolean is_active
     }
 
     class Student {
-        +UUID studentId
-        +UUID branchId
-        +String nationalId
-        +String fullName
-        +String gradeLevel
-        +String status
-        +enroll()
-        +transferBranch(targetBranchId)
-    }
-
-    class FeeStructure {
-        +UUID feeId
-        +UUID branchId
-        +String academicYear
-        +String gradeLevel
-        +Decimal tuitionAmount
-        +Decimal discountRate
-        +calculateNetFee()
+        +BigInt id
+        +BigInt branch_id
+        +BigInt guardian_id
+        +String academic_code
+        +String full_name
+        +String grade_level
+        +Decimal sibling_discount_percent
+        +Decimal opening_balance
     }
 
     class Invoice {
-        +UUID invoiceId
-        +UUID studentId
-        +UUID branchId
-        +Decimal totalAmount
-        +Decimal paidAmount
-        +Decimal remainingBalance
+        +BigInt id
+        +BigInt branch_id
+        +BigInt student_id
+        +BigInt move_id
+        +String invoice_number
+        +Decimal net_amount
+        +Decimal paid_amount
         +String status
-        +Date dueDate
-        +applyDiscount(amount)
-        +carryForwardBalance()
+        +String state
     }
 
-    class Payment {
-        +UUID paymentId
-        +UUID invoiceId
+    class AccountJournal {
+        +BigInt id
+        +BigInt branch_id
+        +String code
+        +String type
+        +String currency_code
+    }
+
+    class AccountMove {
+        +BigInt id
+        +BigInt branch_id
+        +BigInt journal_id
+        +String name
+        +String move_type
+        +String state
+        +BigInt reversed_entry_id
+    }
+
+    class AccountMoveLine {
+        +BigInt id
+        +BigInt move_id
+        +BigInt account_id
+        +Decimal debit
+        +Decimal credit
+        +Decimal balance
+        +Boolean reconciled
+    }
+
+    class PaymentNotice {
+        +BigInt id
+        +BigInt invoice_id
+        +BigInt guardian_id
         +Decimal amount
-        +String paymentMethod
-        +String bankRefNo
-        +Boolean isReconciled
-        +DateTime paidAt
-        +issueReceipt()
-        +reconcileWithBank()
-    }
-
-    class Attendance {
-        +UUID attendanceId
-        +UUID studentId
-        +UUID branchId
-        +Date date
+        +String reference_no
+        +String receipt_image_path
         +String status
-        +markAttendance()
-        +notifyGuardian()
     }
 
-    class ExamResult {
-        +UUID resultId
-        +UUID studentId
-        +String subjectCode
-        +String term
-        +Decimal score
-        +String gradeLetter
-        +publishResult()
+    class LessonVisualAsset {
+        +BigInt id
+        +BigInt course_id
+        +BigInt lesson_id
+        +String kind
+        +LongText payload_json
+        +String file_path
+        +String status
     }
 
-    class Employee {
-        +UUID employeeId
-        +UUID branchId
-        +String fullName
-        +String role
-        +Decimal baseSalary
-        +Date hireDate
-        +calculatePayroll(month)
+    class AuditLog {
+        +BigInt id
+        +BigInt branch_id
+        +BigInt user_id
+        +String actor_name
+        +String actor_role
+        +String ip_address
+        +String action
+        +String entity_type
     }
 
-    class InventoryItem {
-        +UUID itemId
-        +UUID branchId
-        +String sku
-        +String itemName
-        +String category
-        +Int quantityInStock
-        +UUID custodianEmployeeId
-        +issueItem(qty)
-        +assignCustody(employeeId)
-    }
-
-    %% Relationships
-    Branch "1" --> "0..*" Student : hosts
-    Branch "1" --> "0..*" FeeStructure : defines
-    Branch "1" --> "0..*" Employee : employs
-    Branch "1" --> "0..*" InventoryItem : stocks
-    Student "1" --> "0..*" Invoice : billed_by
-    FeeStructure "1" --> "0..*" Invoice : generates
-    Invoice "1" --> "0..*" Payment : settled_by
-    Student "1" --> "0..*" Attendance : has
-    Student "1" --> "0..*" ExamResult : earns
-    Employee "1" --> "0..*" InventoryItem : holds_custody
+    Branch "1" --> "0..*" Student : scopes
+    Branch "1" --> "0..*" AccountJournal : owns
+    Student "1" --> "0..*" Invoice : billed
+    Invoice "1" --> "0..1" AccountMove : posts
+    AccountJournal "1" --> "0..*" AccountMove : records
+    AccountMove "1" --> "2..*" AccountMoveLine : balanced_lines
+    Invoice "1" --> "0..*" PaymentNotice : settled_via
+    Branch "1" --> "0..*" AuditLog : audited_in
+    Branch "1" --> "0..*" LessonVisualAsset : hosts
 ```
 
 ---
 
 ## 3.3 مخطط النشاط (Activity Diagram)
-### دورة التسجيل وتحصيل الرسوم والمطابقة البنكية
+### دورة إشعار دفع بنكك بالصورة + الترحيل المحاسبي (Odoo 17)
 
 ```mermaid
 flowchart TD
-    Start(["بداية: طلب تسجيل طالب جديد"]) --> SelectBranch["تحديد الفرع والصف الدراسي"]
-    SelectBranch --> VerifyDocs{"هل المستندات<br/>مكتملة؟"}
-    VerifyDocs -- "لا" --> RequestDocs["طلب استكمال المستندات"] --> VerifyDocs
-    VerifyDocs -- "نعم" --> CreateStudent["إنشاء ملف الطالب وربطه بـ branch_id"]
-    CreateStudent --> CalcFees["جلب هيكل الرسوم (FeeStructure)"]
-    CalcFees --> HasDiscount{"هل يستحق<br/>خصم/منحة؟"}
-    HasDiscount -- "نعم" --> ApplyDisc["تطبيق نسبة الخصم وحساب الصافي"]
-    HasDiscount -- "لا" --> IssueInv["إصدار الفاتورة (Invoice)"]
-    ApplyDisc --> IssueInv
-
-    IssueInv --> PayChoice{"نوع السداد<br/>المطلوب؟"}
-    PayChoice -- "تحصيل كلي" --> FullPay["استلام المبلغ كاملاً"]
-    PayChoice -- "تحصيل جزئي / أقساط" --> PartialPay["استلام دفعة وتحديث الرصيد المتبقي"]
-
-    FullPay --> IssueReceipt["إصدار سند قبض إلكتروني وتسجيل القيد"]
-    PartialPay --> IssueReceipt
-
-    IssueReceipt --> PayMethod{"هل الدفع<br/>تحويل/شبكة بنكية؟"}
-    PayMethod -- "نقدي" --> EndCash(["نهاية: إغلاق السند في الصندوق"])
-    PayMethod -- "بنكي" --> ImportBank["استيراد كشف الحساب البنكي"]
-    ImportBank --> MatchRef{"هل تطابق المبلغ<br/>والمرجع البنكي؟"}
-    MatchRef -- "نعم" --> MarkReconciled["تحديث حالة السند إلى: مطابق (Reconciled)"]
-    MatchRef -- "لا" --> FlagDiscrepancy["تسجيل تنبيه فرق مطابقة للمراجعة المالية"]
-    MarkReconciled --> EndBank(["نهاية: اعتماد الإيراد في الأستاذ العام"])
-    FlagDiscrepancy --> EndBank
+    Start(["ولي الأمر يفتح فاتورة مفتوحة في بوابة الأسرة"]) --> PickImg["إدخال رقم المرجع والمبلغ وإرفاق صورة الإيصال"]
+    PickImg --> SubmitNotice["POST /api/v1/portal/payment-notices"]
+    SubmitNotice --> SaveNotice["حفظ الإيصال على القرص + حالة pending + توثيق AuditLog"]
+    SaveNotice --> AccountantView["المحاسب يفتح شاشة المطابقة أو /admin/finance"]
+    AccountantView --> PreviewImg["معاينة صورة الإيصال ومطابقة المبلغ والمرجع"]
+    PreviewImg --> Decision{"هل التحويل<br/>صحيح ومطابق؟"}
+    Decision -- "لا (رفض)" --> Reject["تحديث حالة الإشعار إلى rejected + تسجيل السبب"]
+    Decision -- "نعم (اعتماد)" --> LockTx["بدء DB::transaction مع lockForUpdate()"]
+    LockTx --> CreatePay["إنشاء سند Payment + تحديث paid_amount وحالة الفاتورة"]
+    CreatePay --> PostMove["ترحيل قيد مزدوج BNK: من ح/ بنكك إلى ح/ الذمم المدينة"]
+    PostMove --> MatchBank["تحديث bank_reconciliation_matches و reconciled = true"]
+    MatchBank --> EndDone(["اكتمال السداد وتحديث ميزان المراجعة"])
 ```
 
 ---
 
 ## 3.4 مخطط التتابع (Sequence Diagram)
-### عملية تحصيل الرسوم وترحيل الرصيد (Fee Collection & Balance Carry-Forward)
+### توليد المحتوى التفاعلي والصور عبر الموزّع متعدد المزوّدين + التصدير إلى PNG
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Acc as المحاسب (Accountant)
-    participant UI as واجهة النظام (ERP UI)
-    participant Fin as خدمة المالية (FinanceService)
-    participant DB as قاعدة البيانات (LedgerDB)
-    participant Audit as سجل التدقيق (AuditLog)
+    actor Teacher as المعلم (Flutter / Web)
+    participant API as AiAssistantController
+    participant Job as ProcessAiGenerationJob
+    participant Slicer as PdfSliceService (pypdf)
+    participant Router as MultiProviderRouter
+    participant CF as Cloudflare flux-1-schnell
+    participant StudentUI as بوابة الطالب (Flutter)
 
-    %% Part 1: Partial/Full Payment Collection
-    Acc->>UI: إدخال بيانات التحصيل (invoiceId, amount, method)
-    UI->>Fin: POST /api/v1/payments/collect
-    Fin->>DB: التحقق من عزل الفرع (branch_id) وجلب الفاتورة
-    DB-->>Fin: بيانات الفاتورة (totalAmount, remainingBalance)
-
-    alt المبلغ المدفوع > الرصيد المتبقي
-        Fin-->>UI: خطأ: المبلغ يتجاوز الرصيد المستحق
-        UI-->>Acc: عرض رسالة تنبيه
-    else المبلغ صحيح (كلي أو جزئي)
-        Fin->>DB: إنشاء سجل Payment وتحديث remainingBalance
-        Fin->>Audit: تسجيل العملية (User, Branch, Amount, Timestamp)
-        DB-->>Fin: تأكيد الحفظ (Receipt #)
-        Fin-->>UI: إرجاع سند القبض وحالة الفاتورة المحدثة
-        UI-->>Acc: طباعة سند القبض الإلكتروني
+    Teacher->>API: POST /api/v1/ai/generate (action_type, page_from..page_to)
+    API->>API: فحص الكاش + حجز الحصة ذرياً (staff pool)
+    API->>Job: إرسال المهمة للطابور
+    Job->>Slicer: قص الصفحات المطلوبة فقط من PDF (إن وجدت)
+    Slicer-->>Job: PDF مصغّر أو نص مختصر
+    Job->>Router: طلب التوليد المهيكل (Gemini -> Gemma 3 -> Groq -> OpenRouter)
+    alt action_type == visual_illustration
+        Router-->>Job: وصف المشهد بالإنجليزية + تسميات عربية
+        Job->>CF: توليد الصورة الإيضاحية (flux-1-schnell)
+        CF-->>Job: صورة PNG محفوظة في lesson_visual_assets
+    else action_type == visual_diagram
+        Router-->>Job: JSON تفاعلي (nodes, edges, scene_type)
     end
+    Teacher->>API: POST /api/v1/ai/generations/{id}/approve
+    API->>API: اعتماد المخرج في lesson_visual_assets
+    StudentUI->>API: عرض المخطط التفاعلي أو الصورة + تصدير PNG بدقة 3x
+```
 
-    %% Part 2: End-of-Year Balance Carry-Forward
-    Note over Acc,Audit: نهاية السنة المالية: ترحيل الأرصدة المتبقية للعام الجديد
-    Acc->>UI: تشغيل معالج ترحيل الأرصدة للفرع
-    UI->>Fin: POST /api/v1/fiscal-year/carry-forward
-    Fin->>DB: جلب جميع الفواتير ذات (remainingBalance != 0)
-    loop لكل طالب لديه رصيد مرحّل
-        Fin->>DB: إغلاق فاتورة العام المنصرم وإنشاء قيد رصيد افتتاحي للعام الجديد
-        Fin->>Audit: توثيق عملية الترحيل (Carry-Forward Log)
-    end
-    Fin-->>UI: تقرير ملخص الأرصدة المرحلة
-    UI-->>Acc: عرض التقرير النهائي واعتماد الإغلاق
+---
+
+## 3.5 مخطط معمارية الذكاء الاصطناعي ومستشار الأداء (`Zero-PII`)
+
+```mermaid
+flowchart LR
+    Reports["مؤشرات الأداء المجمعة<br/>(مالية، أكاديمية، HR، إشرافية)"] --> Redact["تجريد كامل من البيانات الشخصية<br/>(حذف الأسماء وأرقام الفواتير)"]
+    Redact --> HashCache{"هل يوجد كاش مطابق<br/>في ai_report_insight_caches؟"}
+    HashCache -- "نعم" --> ReturnCached["إرجاع فوري (0 توكنز)"]
+    HashCache -- "لا" --> Failover["MultiProviderRouter<br/>(Gemini -> Gemma 3 -> Groq -> OpenRouter)"]
+    Failover --> SaveCache["حفظ JSON المنظم (alerts + quick_wins_ar)<br/>وعرضه في Flutter و /admin/reports"]
 ```

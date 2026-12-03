@@ -1,0 +1,230 @@
+<?php
+
+use App\Http\Controllers\Api\V1\AcademicCatalogController;
+use App\Http\Controllers\Api\V1\AiAssistantController;
+use App\Http\Controllers\Api\V1\AttendanceController;
+use App\Http\Controllers\Api\V1\AuditLogController;
+use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BankReconciliationController;
+use App\Http\Controllers\Api\V1\BehaviorController;
+use App\Http\Controllers\Api\V1\BranchController;
+use App\Http\Controllers\Api\V1\CourseController;
+use App\Http\Controllers\Api\V1\EmployeeAttendanceController;
+use App\Http\Controllers\Api\V1\EmployeeController;
+use App\Http\Controllers\Api\V1\ExamController;
+use App\Http\Controllers\Api\V1\FeeStructureController;
+use App\Http\Controllers\Api\V1\FinancialSettingController;
+use App\Http\Controllers\Api\V1\FiscalClosingController;
+use App\Http\Controllers\Api\V1\InventoryController;
+use App\Http\Controllers\Api\V1\InvoiceController;
+use App\Http\Controllers\Api\V1\PayrollController;
+use App\Http\Controllers\Api\V1\PortalController;
+use App\Http\Controllers\Api\V1\QuestionBankController;
+use App\Http\Controllers\Api\V1\ReportController;
+use App\Http\Controllers\Api\V1\SetupController;
+use App\Http\Controllers\Api\V1\StudentAdmissionController;
+use App\Http\Controllers\Api\V1\TimetableController;
+use App\Http\Controllers\Api\V1\TransportController;
+use App\Http\Middleware\BranchIsolationMiddleware;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1')->group(function () {
+    Route::get('/branding', [SetupController::class, 'branding']);
+    Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:auth-login');
+
+    // Developer / Service Provider-only Add-on Licensing
+    Route::post('/provider/features', [SetupController::class, 'provisionAddons'])
+        ->middleware(['provider', 'throttle:auth-login']);
+
+    Route::middleware([BranchIsolationMiddleware::class, 'throttle:api-user'])->group(function () {
+        Route::get('/auth/me', [AuthController::class, 'me']);
+        Route::post('/auth/change-password', [AuthController::class, 'changePassword']);
+        Route::post('/auth/logout', [AuthController::class, 'logout']);
+
+        // Institution Setup & Customizable Administrative Roles
+        Route::get('/setup/status', [SetupController::class, 'status'])->middleware('permission:setup.manage');
+        Route::post('/setup/configure', [SetupController::class, 'configure'])->middleware('permission:setup.manage');
+        Route::put('/roles/{code}', [SetupController::class, 'updateRolePermissions'])->middleware('permission:setup.manage');
+
+        // Guardian & Student Companion Portal
+        Route::middleware('permission:portal.access')->group(function () {
+            Route::get('/portal/overview', [PortalController::class, 'overview']);
+            Route::get('/portal/courses/{courseId}/materials/{materialId}/download', [PortalController::class, 'downloadCourseMaterial'])
+                ->middleware('feature:student_portal');
+            Route::get('/portal/assignments/{assignmentId}/attachment', [PortalController::class, 'downloadAssignmentAttachment'])
+                ->middleware('feature:student_portal');
+            Route::post('/portal/assignments/{assignmentId}/submit', [PortalController::class, 'submitAssignment'])
+                ->middleware('feature:student_portal');
+            Route::get('/portal/lessons/{lessonId}/visuals/{visualId}/image', [PortalController::class, 'lessonVisualImage'])
+                ->middleware('feature:student_portal');
+            Route::post('/portal/lessons/{lessonId}/ai-study', [PortalController::class, 'lessonAiStudy'])
+                ->middleware(['feature:student_portal', 'throttle:ai-user']);
+            Route::post('/portal/payment-notices', [PortalController::class, 'submitPaymentNotice'])
+                ->middleware(['feature:guardian_portal', 'permission:notices.submit']);
+            Route::get('/portal/payment-notices/{id}/receipt', [PortalController::class, 'guardianReceiptImage'])
+                ->middleware('feature:guardian_portal');
+        });
+
+        // Core: Academic Catalog (Grades, Courses/Subjects, Teachers, Students, Fee Structures)
+        Route::get('/academic-catalog', [AcademicCatalogController::class, 'catalog'])
+            ->middleware('permission:setup.manage,courses.manage,timetable.manage,fees.manage,students.admit,exams.manage,attendance.manage,invoices.view,reports.view');
+        Route::post('/grades', [AcademicCatalogController::class, 'storeGrade'])
+            ->middleware('permission:setup.manage,courses.manage,timetable.manage,fees.manage,students.admit,exams.manage');
+        Route::post('/grades/seed-defaults', [AcademicCatalogController::class, 'seedStandardGrades'])
+            ->middleware('permission:setup.manage,courses.manage,timetable.manage,fees.manage,students.admit');
+        Route::delete('/grades/{id}', [AcademicCatalogController::class, 'deleteGrade'])
+            ->middleware('permission:setup.manage,courses.manage');
+        Route::post('/subjects', [AcademicCatalogController::class, 'storeSubject'])
+            ->middleware('permission:setup.manage,courses.manage,timetable.manage,exams.manage');
+
+        // Core: Branches
+        Route::get('/branches', [BranchController::class, 'index'])->middleware('permission:branches.view');
+        Route::post('/branches', [BranchController::class, 'store'])->middleware('permission:branches.manage');
+
+        // Core: Fee Structures & Complete Financial Settings
+        Route::get('/fee-structures', [FeeStructureController::class, 'index'])
+            ->middleware('permission:fees.manage,invoices.view,students.admit');
+        Route::post('/fee-structures', [FeeStructureController::class, 'store'])
+            ->middleware('permission:fees.manage');
+        Route::get('/financial-settings', [FinancialSettingController::class, 'show'])
+            ->middleware('permission:fees.manage,invoices.view,payroll.manage,reports.view,setup.manage');
+        Route::put('/financial-settings', [FinancialSettingController::class, 'update'])
+            ->middleware('permission:fees.manage,setup.manage');
+
+        // Stakeholder Reports (Permission & Branch-Scoped)
+        Route::get('/reports/overview', [ReportController::class, 'overview'])
+            ->middleware('permission:reports.view');
+        Route::get('/reports/export', [ReportController::class, 'export'])
+            ->middleware('permission:reports.view');
+        Route::post('/reports/ai-insights', [ReportController::class, 'aiInsights'])
+            ->middleware(['feature:ai_assistant', 'permission:reports.ai_advisor,reports.view', 'throttle:ai-user']);
+
+        // System Audit Trail (Who did what, when, and where)
+        Route::get('/audit-logs', [AuditLogController::class, 'index'])
+            ->middleware('permission:reports.view,setup.manage');
+
+        // Core: Admissions, Students & Inter-Branch Transfers
+        Route::get('/students', [StudentAdmissionController::class, 'index'])->middleware('permission:students.view');
+        Route::post('/students', [StudentAdmissionController::class, 'store'])->middleware('permission:students.admit');
+        Route::post('/students/{id}/portal-accounts', [StudentAdmissionController::class, 'resetPortalAccounts'])
+            ->middleware('permission:students.admit');
+        Route::post('/students/{id}/transfer', [StudentAdmissionController::class, 'transfer'])
+            ->middleware('permission:students.transfer');
+
+        // Core: Invoices, Payments & Bank Reconciliation
+        Route::get('/invoices', [InvoiceController::class, 'index'])->middleware('permission:invoices.view');
+        Route::post('/invoices', [InvoiceController::class, 'store'])->middleware('permission:invoices.manage');
+        Route::post('/invoices/{id}/payments', [InvoiceController::class, 'recordPayment'])
+            ->middleware('permission:invoices.manage');
+        Route::post('/invoices/{id}/credit-note', [InvoiceController::class, 'creditNote'])
+            ->middleware('permission:invoices.manage');
+
+        Route::get('/bank-reconciliations', [BankReconciliationController::class, 'index'])
+            ->middleware('permission:payments.reconcile');
+        Route::post('/bank-reconciliations/import', [BankReconciliationController::class, 'import'])
+            ->middleware('permission:payments.reconcile');
+        Route::get('/payment-notices', [BankReconciliationController::class, 'paymentNotices'])
+            ->middleware('permission:payments.reconcile');
+        Route::post('/payment-notices', [BankReconciliationController::class, 'submitByStaff'])
+            ->middleware('permission:notices.submit');
+        Route::post('/payment-notices/{id}/approve', [BankReconciliationController::class, 'approveNotice'])
+            ->middleware('permission:payments.reconcile');
+        Route::post('/payment-notices/{id}/reject', [BankReconciliationController::class, 'rejectNotice'])
+            ->middleware('permission:payments.reconcile');
+        Route::get('/payment-notices/{id}/receipt', [BankReconciliationController::class, 'receiptImage'])
+            ->middleware('permission:payments.reconcile');
+
+        // Core: Attendance, Timetables & Exams
+        Route::get('/attendances', [AttendanceController::class, 'index'])->middleware('permission:attendance.manage,reports.view');
+        Route::post('/attendances', [AttendanceController::class, 'store'])->middleware('permission:attendance.manage');
+        Route::get('/timetables', [TimetableController::class, 'index'])->middleware('permission:timetable.manage,reports.view');
+        Route::post('/timetables', [TimetableController::class, 'store'])->middleware('permission:timetable.manage');
+        Route::get('/exams', [ExamController::class, 'index'])->middleware('permission:exams.manage,exams.print,reports.view');
+        Route::post('/exams', [ExamController::class, 'store'])->middleware('permission:exams.manage');
+        Route::get('/exams/{id}/questions', [ExamController::class, 'questions'])
+            ->middleware('permission:exams.manage,exams.print,reports.view');
+        Route::post('/exams/{id}/questions', [ExamController::class, 'addQuestion'])->middleware('permission:exams.manage');
+        Route::post('/exams/{id}/import-from-bank', [ExamController::class, 'importFromQuestionBank'])->middleware('permission:exams.manage');
+        Route::delete('/exams/{id}/questions/{questionId}', [ExamController::class, 'deleteQuestion'])
+            ->middleware('permission:exams.manage');
+        Route::post('/exams/{id}/toggle-print', [ExamController::class, 'togglePrintAccess'])
+            ->middleware('permission:exams.manage');
+        Route::get('/exams/{id}/paper', [ExamController::class, 'paper'])
+            ->middleware('permission:exams.manage,exams.print');
+        Route::post('/exams/{id}/grades', [ExamController::class, 'recordGrade'])->middleware('permission:exams.manage');
+        Route::get('/students/{studentId}/certificate', [ExamController::class, 'certificate'])
+            ->middleware('permission:exams.manage,reports.view');
+
+        // Add-on Modules (Controlled strictly by Service Provider via institution_settings.addon_features)
+        Route::middleware(['feature:fiscal_closing', 'permission:fiscal.close'])->group(function () {
+            Route::get('/fiscal-closings', [FiscalClosingController::class, 'index']);
+            Route::post('/fiscal-closings/close-year', [FiscalClosingController::class, 'closeYear']);
+        });
+
+        Route::middleware(['feature:hr_payroll'])->group(function () {
+            Route::get('/employees', [EmployeeController::class, 'index'])->middleware('permission:hr.manage');
+            Route::get('/employees/roles', [EmployeeController::class, 'assignableRoles'])->middleware('permission:hr.manage');
+            Route::post('/employees', [EmployeeController::class, 'store'])->middleware('permission:hr.manage');
+            // Separated Staff & Barcode Attendance (Strictly General Director & HR via hr.attendance)
+            Route::get('/employee-attendances', [EmployeeAttendanceController::class, 'index'])
+                ->middleware('permission:hr.attendance');
+            Route::post('/employee-attendances', [EmployeeAttendanceController::class, 'store'])
+                ->middleware('permission:hr.attendance');
+            Route::get('/employee-attendances/branch-barcode', [EmployeeAttendanceController::class, 'branchBarcode'])
+                ->middleware('permission:hr.attendance');
+            Route::post('/employee-attendances/scan-barcode', [EmployeeAttendanceController::class, 'scanBarcode'])
+                ->middleware('permission:hr.attendance');
+            Route::get('/payrolls', [PayrollController::class, 'index'])->middleware('permission:payroll.manage');
+            Route::get('/payrolls/{id}', [PayrollController::class, 'show'])->middleware('permission:payroll.manage');
+            Route::post('/payrolls/generate', [PayrollController::class, 'generate'])->middleware('permission:payroll.manage');
+        });
+
+        Route::middleware(['feature:courses', 'permission:courses.manage'])->group(function () {
+            Route::get('/courses', [CourseController::class, 'index']);
+            Route::post('/courses', [CourseController::class, 'store']);
+            Route::post('/courses/{courseId}/lessons', [CourseController::class, 'addLesson']);
+            Route::post('/courses/{courseId}/assignments', [CourseController::class, 'addAssignment']);
+            Route::get('/courses/{courseId}/assignments/{assignmentId}/attachment', [CourseController::class, 'downloadAssignmentAttachment']);
+            Route::get('/courses/{courseId}/assignments/{assignmentId}/submissions', [CourseController::class, 'assignmentSubmissions']);
+            Route::get('/courses/{courseId}/assignments/{assignmentId}/submissions/{submissionId}/download', [CourseController::class, 'downloadSubmission']);
+            Route::post('/courses/{courseId}/materials', [CourseController::class, 'uploadPdf']);
+            Route::get('/courses/{courseId}/materials/{materialId}/download', [CourseController::class, 'downloadPdf']);
+            Route::get('/courses/{courseId}/visuals', [CourseController::class, 'visuals']);
+            Route::get('/courses/{courseId}/visuals/{visualId}/image', [CourseController::class, 'visualImage']);
+        });
+
+        Route::middleware(['feature:behavior', 'permission:behavior.manage'])->group(function () {
+            Route::get('/behaviors', [BehaviorController::class, 'index']);
+            Route::post('/behaviors', [BehaviorController::class, 'store']);
+        });
+
+        Route::middleware(['feature:question_bank', 'permission:questions.manage'])->group(function () {
+            Route::get('/question-bank', [QuestionBankController::class, 'index']);
+            Route::post('/question-bank', [QuestionBankController::class, 'store']);
+        });
+
+        Route::middleware(['feature:inventory', 'permission:inventory.manage'])->group(function () {
+            Route::get('/inventory/items', [InventoryController::class, 'items']);
+            Route::post('/inventory/items', [InventoryController::class, 'storeItem']);
+            Route::post('/inventory/items/{id}/issue', [InventoryController::class, 'issueItem']);
+            Route::get('/inventory/custodies', [InventoryController::class, 'custodies']);
+            Route::post('/inventory/custodies', [InventoryController::class, 'assignCustody']);
+            Route::post('/inventory/custodies/{id}/return', [InventoryController::class, 'returnCustody']);
+        });
+
+        Route::middleware(['feature:transport', 'permission:transport.manage'])->group(function () {
+            Route::get('/transport-routes', [TransportController::class, 'index']);
+            Route::post('/transport-routes', [TransportController::class, 'store']);
+            Route::post('/transport-routes/assign-student', [TransportController::class, 'assignStudent']);
+        });
+
+        // AI Assistant Add-on (Gemini Backend Proxy + Queue + Cache + Per-User & Monthly EDoS Guards)
+        Route::middleware(['feature:ai_assistant', 'permission:ai.use'])->group(function () {
+            Route::get('/ai/generations', [AiAssistantController::class, 'index']);
+            Route::get('/ai/generations/{id}', [AiAssistantController::class, 'show']);
+            Route::post('/ai/generate', [AiAssistantController::class, 'generate'])->middleware('throttle:ai-user');
+            Route::post('/ai/generations/{id}/approve', [AiAssistantController::class, 'approve']);
+            Route::post('/ai/generations/{id}/reject', [AiAssistantController::class, 'reject']);
+        });
+    });
+});

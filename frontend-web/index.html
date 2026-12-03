@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>مدار الأفرع | نظام إدارة المؤسسات التعليمية متعددة الأفرع</title>
+  <meta name="description" content="نظام ERP مؤسسي لتوحيد الإدارة المالية والأكاديمية والموارد البشرية والمخازن للمدارس والمعاهد متعددة الأفرع مع عزل كامل لبيانات كل فرع.">
+  <meta property="og:title" content="مدار الأفرع | نظام إدارة المؤسسات التعليمية متعددة الأفرع">
+  <meta property="og:description" content="إدارة مالية وأكاديمية مركزية لجميع أفرع مؤسستك التعليمية مع عزل بيانات كل فرع وتقارير موحدة للإدارة العليا.">
+  <meta property="og:type" content="website">
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Nunito:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="./styles/tokens.css">
+  <style>
+    .floating-nav {
+      position: fixed;
+      top: var(--spacing-200);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 50;
+      background-color: var(--surface-nav);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-primary);
+      border-radius: var(--radius-16);
+      padding: var(--spacing-75) var(--spacing-200);
+      width: min(calc(100% - 32px), 960px);
+    }
+    .mobile-drawer {
+      position: fixed;
+      inset: 0;
+      z-index: 45;
+      background-color: var(--surface-nav);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: var(--spacing-400);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--duration-color) var(--ease-base);
+    }
+    .mobile-drawer.is-open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .mobile-link {
+      opacity: 0;
+      transform: translateY(var(--spacing-300));
+      transition: opacity 400ms var(--ease-base), transform 400ms var(--ease-base);
+    }
+    .mobile-drawer.is-open .mobile-link {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .faq-answer {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows var(--duration-layout) var(--ease-base);
+    }
+    .faq-item[data-open="true"] .faq-answer {
+      grid-template-rows: 1fr;
+    }
+    .faq-inner {
+      overflow: hidden;
+    }
+    .faq-chevron {
+      transition: transform var(--duration-color) var(--ease-base);
+    }
+    .faq-item[data-open="true"] .faq-chevron {
+      transform: rotate(180deg);
+    }
+    .skip-link {
+      position: absolute;
+      top: -100px;
+      right: 16px;
+      z-index: 60;
+      background: var(--action-primary);
+      color: #FFFFFF;
+      padding: 8px 12px;
+      border-radius: 8px;
+    }
+    .skip-link:focus {
+      top: 16px;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-blue-600 selection:text-white relative overflow-x-hidden">
+  <!-- Scroll-Moving Educational Background Layer -->
+  <div id="edu-scroll-bg" class="fixed inset-0 pointer-events-none overflow-hidden" style="z-index: 0;" aria-hidden="true">
+    <div id="edu-layer-slow" class="absolute inset-0 will-change-transform" style="opacity: 0.09; color: var(--core-sky-600);">
+      <i class="ph ph-graduation-cap absolute top-[18%] right-[6%] text-[120px] rotate-12"></i>
+      <i class="ph ph-book-open-text absolute top-[46%] left-[5%] text-[110px] -rotate-12"></i>
+      <i class="ph ph-globe-hemisphere-west absolute top-[74%] right-[9%] text-[130px]"></i>
+      <i class="ph ph-student absolute top-[92%] left-[12%] text-[100px] rotate-6"></i>
+    </div>
+    <div id="edu-layer-fast" class="absolute inset-0 will-change-transform" style="opacity: 0.07; color: var(--core-navy-900);">
+      <i class="ph ph-atom absolute top-[28%] left-[10%] text-[96px] rotate-12"></i>
+      <i class="ph ph-compass-tool absolute top-[58%] right-[4%] text-[108px] -rotate-12"></i>
+      <i class="ph ph-certificate absolute top-[84%] left-[4%] text-[96px] rotate-6"></i>
+      <i class="ph ph-chalkboard-teacher absolute top-[110%] right-[12%] text-[112px]"></i>
+    </div>
+  </div>
+
+  <a href="#main-content" class="skip-link button-sm">تخطي إلى المحتوى</a>
+
+  <!-- Top Primary Sky-Blue Header Band (LittleLives & School ERP Inspired) -->
+  <header class="relative z-10" style="background-color: var(--action-primary); color: #FFFFFF;">
+    <nav class="max-w-[1240px] mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-4 border-b" style="border-color: rgba(255, 255, 255, 0.16);" aria-label="التنقل الرئيسي">
+      <a href="./index.html" class="flex items-center gap-2 title-3 text-white">
+        <img src="./assets/favicon.svg" alt="شعار مدار الأفرع" class="w-7 h-7">
+        <span>مدار الأفرع</span>
+      </a>
+
+      <div class="hidden md:flex items-center gap-6">
+        <a href="#modules" class="body-5 text-white/90 hover:text-white transition-colors duration-300">الوحدات</a>
+        <a href="#how-it-works" class="body-5 text-white/90 hover:text-white transition-colors duration-300">آلية العمل</a>
+        <a href="#faq" class="body-5 text-white/90 hover:text-white transition-colors duration-300">الأسئلة الشائعة</a>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <a href="./app.html" class="hidden sm:inline-flex items-center gap-2 px-3 py-2 rounded-lg button-sm transition-transform duration-150 active:scale-95" style="background-color: #FFFFFF; color: var(--action-primary);">
+          معاينة النظام
+        </a>
+        <button type="button" id="menu-toggle" class="md:hidden px-3 py-2 rounded-lg button-sm text-white border" style="border-color: rgba(255,255,255,0.3);" aria-label="فتح القائمة" aria-expanded="false">
+          <i class="ph ph-list text-lg" id="menu-icon" aria-hidden="true"></i>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Full-Height Mobile Menu (B7) -->
+    <div id="mobile-drawer" class="mobile-drawer md:hidden" aria-hidden="true">
+      <div class="flex flex-col gap-6">
+        <a href="#modules" class="mobile-link heading-4" style="transition-delay: 0ms; color: var(--text-primary);">الوحدات الأساسية</a>
+        <a href="#how-it-works" class="mobile-link heading-4" style="transition-delay: 60ms; color: var(--text-primary);">آلية العمل</a>
+        <a href="#faq" class="mobile-link heading-4" style="transition-delay: 120ms; color: var(--text-primary);">الأسئلة الشائعة</a>
+        <a href="#demo-request" class="mobile-link heading-4" style="transition-delay: 180ms; color: var(--text-primary);">طلب عرض تجريبي</a>
+        <a href="./app.html" class="mobile-link btn-primary button-lg mt-4 w-fit" style="transition-delay: 240ms;">معاينة لوحة التحكم</a>
+      </div>
+    </div>
+
+    <!-- Split Hero inside Primary Sky-Blue Header -->
+    <div class="max-w-[1240px] mx-auto px-4 sm:px-6 pt-12 pb-20 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+      <div class="lg:col-span-6 flex flex-col items-start text-right">
+        <h1 class="heading-1 text-white max-w-[680px] hero-enter hero-delay-1">
+          منظومة مدرسية موحدة<br>للأكاديميا والإدارة والمال
+        </h1>
+        <p class="body-3 max-w-[680px] mt-6 text-white/90 hero-enter hero-delay-2">
+          تناسب المدارس ذات الفرع الواحد أو الأفرع المتعددة في مدينة واحدة أو عدة مدن، وتجمع المحاسبة وشؤون الطلاب والرواتب والمخازن مع تطبيقات مخصصة للطالب وولي الأمر والمعلم باشتراك SaaS مرن
+        </p>
+
+        <!-- Single Primary CTA above the fold (A4) -->
+        <div class="mt-8 flex flex-col items-start gap-3 hero-enter hero-delay-3">
+          <a href="#demo-request" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg button-md transition-transform duration-150 active:scale-95" style="background-color: #FFFFFF; color: var(--text-primary);">
+            احجز عرضاً تجريبياً للمؤسسة
+            <i class="ph ph-arrow-left text-base" aria-hidden="true"></i>
+          </a>
+          <p class="caption-2 text-white/80">
+            مرونة كاملة للمدارس الفردية وشبكات الأفرع المتعددة
+          </p>
+        </div>
+      </div>
+
+      <div class="lg:col-span-6 hero-enter hero-delay-4">
+        <div class="p-2 rounded-2xl bg-white float-ambient">
+          <img src="./assets/hero-edu-erp.jpg" alt="رسوم توضيحية لربط أفرع المؤسسة التعليمية بنظام مركزي" class="w-full h-auto rounded-lg object-cover">
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="relative z-10">
+    <!-- Interactive Role-Based Preview & Live Centre Log -->
+    <section class="max-w-[1240px] mx-auto px-4 sm:px-6 -mt-8 pb-16">
+        <div class="rounded-lg border p-4 sm:p-6" style="background-color: var(--surface-primary-subtle); border-color: var(--border-primary-light);">
+          <!-- Top Bar + Role Switcher -->
+          <div class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b" style="border-color: var(--border-primary);">
+            <div class="flex flex-wrap items-center gap-2" role="tablist" aria-label="عرض الواجهة حسب الدور">
+              <button type="button" class="role-tab btn-primary button-xsm" data-role="admin" role="tab" aria-selected="true">
+                <i class="ph ph-buildings" aria-hidden="true"></i>
+                الإدارة العليا
+              </button>
+              <button type="button" class="role-tab btn-secondary button-xsm" data-role="finance" role="tab" aria-selected="false">
+                <i class="ph ph-receipt" aria-hidden="true"></i>
+                المحاسب المالي
+              </button>
+              <button type="button" class="role-tab btn-secondary button-xsm" data-role="teacher" role="tab" aria-selected="false">
+                <i class="ph ph-chalkboard-teacher" aria-hidden="true"></i>
+                المعلم والقبول
+              </button>
+              <button type="button" class="role-tab btn-secondary button-xsm" data-role="inventory" role="tab" aria-selected="false">
+                <i class="ph ph-package" aria-hidden="true"></i>
+                المخازن والعهد
+              </button>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="caption-4 px-2 py-1 rounded border" style="background-color: var(--surface-secondary); border-color: var(--border-primary); color: var(--text-secondary);">
+                عزل البيانات مفعّل
+              </span>
+              <a href="./app.html" class="btn-secondary button-xsm">
+                افتح المعاينة الكاملة
+                <i class="ph ph-arrow-up-left" aria-hidden="true"></i>
+              </a>
+            </div>
+          </div>
+
+          <!-- Dynamic Role Content + Centre Log Feed -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-6">
+            <div id="role-metrics" class="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <!-- Populated by JS -->
+            </div>
+
+            <!-- Centre Log / Live Branch Operations Feed (LittleLives-inspired) -->
+            <aside class="lg:col-span-4 p-4 rounded-lg border flex flex-col gap-3" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+              <div class="flex items-center justify-between pb-2 border-b" style="border-color: var(--border-primary-light);">
+                <span class="title-4">سجل عمليات الأفرع اليومي</span>
+                <span class="inline-flex items-center gap-1.5 caption-4" style="color: var(--module-academic-fg);">
+                  <span class="w-2 h-2 rounded-full live-dot" style="background-color: var(--module-academic-fg);"></span>
+                  مباشر
+                </span>
+              </div>
+              <ul id="centre-log-list" class="flex flex-col gap-3 caption-2" style="color: var(--text-secondary);">
+                <!-- Populated by JS -->
+              </ul>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Problem to Solution (2-column split) -->
+    <section class="reveal-section max-w-[1240px] mx-auto px-4 sm:px-6 py-20">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <article class="p-8 rounded-2xl border flex flex-col gap-4" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+          <div class="flex items-center gap-3">
+            <i class="ph ph-warning-circle text-2xl" style="color: var(--text-error);" aria-hidden="true"></i>
+            <h2 class="heading-5">تشتت البيانات بين الأفرع</h2>
+          </div>
+          <p class="body-3" style="color: var(--text-secondary);">
+            تعتمد المؤسسات ذات الأفرع المتعددة غالباً على ملفات منفصلة لكل فرع، ما يؤدي إلى تأخر التقارير المالية، تعارض الجداول، وصعوبة متابعة الأرصدة والعهد عند إغلاق السنة الدراسية.
+          </p>
+          <img src="./assets/classroom-workflow.jpg" alt="رسوم توضيحية لتسجيل الحضور والفواتير وملف الطالب" class="w-full h-auto mt-2 rounded-lg border" style="border-color: var(--border-primary-light);">
+        </article>
+
+        <article class="p-8 rounded-2xl border flex flex-col gap-4" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+          <div class="flex items-center gap-3">
+            <i class="ph ph-check-circle text-2xl" style="color: var(--text-success);" aria-hidden="true"></i>
+            <h2 class="heading-5">نواة موحدة بصلاحيات معزولة</h2>
+          </div>
+          <p class="body-3" style="color: var(--text-secondary);">
+            يعمل كل فرع داخل مساحته المعزولة (Tenant Isolation) عبر صلاحيات دقيقة، بينما تحصل الإدارة العليا على لوحة موحدة للمطابقة البنكية، نقل الطلاب، ومراقبة المخزون لحظياً.
+          </p>
+          <img src="./assets/multi-branch-diagram.svg" alt="مخطط ربط الأفرع الأربعة بالنواة المركزية مع عزل البيانات" class="w-full h-auto mt-2 rounded-lg border p-2" style="background-color: var(--surface-primary-subtle); border-color: var(--border-primary-light);">
+        </article>
+      </div>
+    </section>
+
+    <!-- 3. Mandatory Tagline Reveal Section (B11) -->
+    <section id="tagline-section" class="max-w-[1240px] mx-auto px-4 sm:px-6 py-24 flex justify-center">
+      <p id="tagline-reveal" class="heading-2 max-w-[680px] text-center leading-tight" style="line-height: 1.35;">
+        أدر كل فرع باستقلالية كاملة، وراقب أداء مؤسستك المالي والأكاديمي من شاشة واحدة دون جداول متفرقة
+      </p>
+    </section>
+
+    <!-- 4. Benefits: Asymmetric Bento Grid for the 4 ERP Modules (A2, B3) -->
+    <section id="modules" class="reveal-section max-w-[1240px] mx-auto px-4 sm:px-6 py-20">
+      <div class="max-w-[680px] mb-12">
+        <h2 class="heading-3">أربع وحدات مترابطة تغطي دورة العمل الكاملة</h2>
+        <p class="body-3 mt-3" style="color: var(--text-tertiary);">
+          صُممت كل وحدة لتعالج متطلبات التشغيل اليومي في المدارس والمعاهد وتغذي التقارير المركزية مباشرة.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Module 1: Wide (7 cols) — Sky Blue -->
+        <article class="bento-card lg:col-span-7 p-6 sm:p-8 rounded-2xl border flex flex-col justify-between gap-6" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+          <div>
+            <div class="flex items-center justify-between gap-3 mb-4">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color: var(--module-finance-bg); color: var(--module-finance-fg);">
+                  <i class="ph ph-bank text-xl" aria-hidden="true"></i>
+                </div>
+                <h3 class="heading-5">الإدارة المالية والمحاسبية</h3>
+              </div>
+              <span class="caption-3 px-2.5 py-1 rounded-md font-mono-data" style="background-color: var(--module-finance-bg); color: var(--module-finance-fg);">91.6% تحصيل</span>
+            </div>
+            <p class="body-3" style="color: var(--text-secondary);">
+              <strong>تحصيل منضبط وإغلاق سنوي دقيق</strong> عبر هيكلة الرسوم والمنح لكل مرحلة وفرع، مع إصدار الفواتير وسندات القبض للأقساط الكلية والجزئية.
+            </p>
+            <div class="mt-4 h-1.5 w-full rounded-full overflow-hidden" style="background-color: var(--module-finance-bg);">
+              <div class="progress-fill h-full rounded-full" style="width: 91.6%; background-color: var(--module-finance-fg);"></div>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t" style="border-color: var(--border-primary);">
+            <div class="p-3 rounded-lg border" style="background-color: var(--surface-primary-subtle); border-color: var(--border-primary-light);">
+              <p class="title-4">المطابقة البنكية</p>
+              <p class="caption-2 mt-1" style="color: var(--text-tertiary);">استيراد كشوف الحساب وكشف الفروقات تلقائياً.</p>
+            </div>
+            <div class="p-3 rounded-lg border" style="background-color: var(--surface-primary-subtle); border-color: var(--border-primary-light);">
+              <p class="title-4">ترحيل الأرصدة</p>
+              <p class="caption-2 mt-1" style="color: var(--text-tertiary);">إغلاق السنة المالية وترحيل الذمم بدقة.</p>
+            </div>
+          </div>
+        </article>
+
+        <!-- Module 2: Narrow (5 cols) — Emerald Green -->
+        <article class="bento-card lg:col-span-5 p-6 sm:p-8 rounded-2xl border flex flex-col justify-between gap-6" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+          <div>
+            <div class="flex items-center justify-between gap-3 mb-4">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color: var(--module-academic-bg); color: var(--module-academic-fg);">
+                  <i class="ph ph-graduation-cap text-xl" aria-hidden="true"></i>
+                </div>
+                <h3 class="heading-5">الشؤون الأكاديمية</h3>
+              </div>
+              <span class="caption-3 px-2.5 py-1 rounded-md font-mono-data" style="background-color: var(--module-academic-bg); color: var(--module-academic-fg);">96.3% حضور</span>
+            </div>
+            <p class="body-3" style="color: var(--text-secondary);">
+              <strong>سجل طالب مركزي متنقل</strong> يدعم القبول الإلكتروني، النقل السلس بين الأفرع، الحضور اليومي، جداول بدون تعارض، ورصد الشهادات.
+            </p>
+            <div class="mt-4 h-1.5 w-full rounded-full overflow-hidden" style="background-color: var(--module-academic-bg);">
+              <div class="progress-fill h-full rounded-full" style="width: 96.3%; background-color: var(--module-academic-fg);"></div>
+            </div>
+          </div>
+          <ul class="flex flex-col gap-2 pt-4 border-t body-6" style="border-color: var(--border-primary); color: var(--text-tertiary);">
+            <li class="flex items-center gap-2"><i class="ph ph-check" style="color: var(--module-academic-fg);" aria-hidden="true"></i> تنبيهات الغياب التلقائية لأولياء الأمور</li>
+            <li class="flex items-center gap-2"><i class="ph ph-check" style="color: var(--module-academic-fg);" aria-hidden="true"></i> منع تعارض القاعات والمعلمين في الجداول</li>
+          </ul>
+        </article>
+
+        <!-- Module 3: Narrow (5 cols) — Warm Amber -->
+        <article class="bento-card lg:col-span-5 p-6 sm:p-8 rounded-2xl border flex flex-col justify-between gap-6" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+          <div>
+            <div class="flex items-center justify-between gap-3 mb-4">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color: var(--module-hr-bg); color: var(--module-hr-fg);">
+                  <i class="ph ph-identification-card text-xl" aria-hidden="true"></i>
+                </div>
+                <h3 class="heading-5">الموارد البشرية</h3>
+              </div>
+              <span class="caption-3 px-2.5 py-1 rounded-md font-mono-data" style="background-color: var(--module-hr-bg); color: var(--module-hr-fg);">214 موظفاً</span>
+            </div>
+            <p class="body-3" style="color: var(--text-secondary);">
+              <strong>مسيرات رواتب خالية من الأخطاء</strong> تربط ملفات الموظفين وعقودهم عبر الأفرع مع سجلات الدوام والإجازات والبدلات والاستقطاعات.
+            </p>
+          </div>
+          <div class="p-3 rounded-lg border" style="background-color: var(--surface-primary-subtle); border-color: var(--border-primary-light);">
+            <p class="caption-2" style="color: var(--text-tertiary);">هيكل تنظيمي موحد يدعم تنقل المعلمين والموظفين بين الأفرع.</p>
+          </div>
+        </article>
+
+        <!-- Module 4: Wide (7 cols) — Indigo -->
+        <article class="bento-card lg:col-span-7 p-6 sm:p-8 rounded-2xl border flex flex-col justify-between gap-6" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+          <div>
+            <div class="flex items-center justify-between gap-3 mb-4">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color: var(--module-inventory-bg); color: var(--module-inventory-fg);">
+                  <i class="ph ph-warehouse text-xl" aria-hidden="true"></i>
+                </div>
+                <h3 class="heading-5">المخازن والعهد الشخصية</h3>
+              </div>
+              <span class="caption-3 px-2.5 py-1 rounded-md font-mono-data" style="background-color: var(--module-inventory-bg); color: var(--module-inventory-fg);">638 عهدة</span>
+            </div>
+            <p class="body-3" style="color: var(--text-secondary);">
+              <strong>رقابة كاملة على المستلزمات والأصول</strong> بين المستودع المركزي ومخازن الأفرع للكتب والزي المدرسي، مع تتبع تسليم واسترجاع الأجهزة للموظفين.
+            </p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t" style="border-color: var(--border-primary);">
+            <div class="p-3 rounded-lg border" style="background-color: var(--surface-primary-subtle); border-color: var(--border-primary-light);">
+              <p class="title-4">تنبيهات الحد الأدنى</p>
+              <p class="caption-2 mt-1" style="color: var(--text-tertiary);">إشعار فوري قبل نفاد الكتب أو المستلزمات.</p>
+            </div>
+            <div class="p-3 rounded-lg border" style="background-color: var(--surface-primary-subtle); border-color: var(--border-primary-light);">
+              <p class="title-4">سجل العهد والأصول</p>
+              <p class="caption-2 mt-1" style="color: var(--text-tertiary);">مساءلة واضحة لكل جهاز ومعدة مسلّمة.</p>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 4.5 Dedicated Companion Apps & SaaS Subscription -->
+    <section id="apps-saas" class="reveal-section max-w-[1240px] mx-auto px-4 sm:px-6 py-20">
+      <div class="max-w-[680px] mb-12">
+        <h2 class="heading-3">ثلاثة تطبيقات مخصصة باشتراك SaaS مرن</h2>
+        <p class="body-3 mt-3" style="color: var(--text-tertiary);">
+          بدلاً من تطبيق واحد مزدحم، يحصل كل طرف على تجربة مستقلة ومصممة لمهامه اليومية، سواء كنت تدير فرعاً واحداً أو شبكة أفرع.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <article class="bento-card p-6 rounded-2xl border flex flex-col justify-between gap-4" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+          <div>
+            <div class="flex items-center justify-between mb-4">
+              <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color: var(--module-academic-bg); color: var(--module-academic-fg);">
+                <i class="ph ph-student text-xl" aria-hidden="true"></i>
+              </div>
+              <span class="caption-4 px-2 py-1 rounded" style="background-color: var(--module-academic-bg); color: var(--module-academic-fg);">إضافة SaaS</span>
+            </div>
+            <h3 class="heading-5">تطبيق الطالب</h3>
+            <p class="body-6 mt-2" style="color: var(--text-secondary);">
+              متابعة الجدول الدراسي، إشعارات الاختبارات، كشوف الدرجات، والأنشطة الأكاديمية من الهاتف.
+            </p>
+          </div>
+          <p class="caption-3 pt-3 border-t" style="border-color: var(--border-primary-light); color: var(--text-tertiary);">مرتبط بسجل الطالب والفرع</p>
+        </article>
+
+        <article class="bento-card p-6 rounded-2xl border flex flex-col justify-between gap-4" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+          <div>
+            <div class="flex items-center justify-between mb-4">
+              <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color: var(--module-finance-bg); color: var(--module-finance-fg);">
+                <i class="ph ph-users text-xl" aria-hidden="true"></i>
+              </div>
+              <span class="caption-4 px-2 py-1 rounded" style="background-color: var(--module-finance-bg); color: var(--module-finance-fg);">إضافة SaaS</span>
+            </div>
+            <h3 class="heading-5">تطبيق ولي الأمر</h3>
+            <p class="body-6 mt-2" style="color: var(--text-secondary);">
+              تنبيهات الحضور والغياب الفورية، متابعة الأقساط المتبقية، ورفع إشعارات التحويل البنكي مباشرة.
+            </p>
+          </div>
+          <p class="caption-3 pt-3 border-t" style="border-color: var(--border-primary-light); color: var(--text-tertiary);">يعرض جميع الأبناء في شاشة واحدة</p>
+        </article>
+
+        <article class="bento-card p-6 rounded-2xl border flex flex-col justify-between gap-4" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+          <div>
+            <div class="flex items-center justify-between mb-4">
+              <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background-color: var(--module-hr-bg); color: var(--module-hr-fg);">
+                <i class="ph ph-chalkboard-teacher text-xl" aria-hidden="true"></i>
+              </div>
+              <span class="caption-4 px-2 py-1 rounded" style="background-color: var(--module-hr-bg); color: var(--module-hr-fg);">إضافة SaaS</span>
+            </div>
+            <h3 class="heading-5">تطبيق المعلم</h3>
+            <p class="body-6 mt-2" style="color: var(--text-secondary);">
+              رصد الحضور اليومي بسرعة، إدارة حصص الجدول الدراسي، وإدخال درجات الاختبارات من الفصل.
+            </p>
+          </div>
+          <p class="caption-3 pt-3 border-t" style="border-color: var(--border-primary-light); color: var(--text-tertiary);">متزامن لحظياً مع الإدارة الأكاديمية</p>
+        </article>
+      </div>
+
+      <!-- SaaS Tiers Strip -->
+      <div class="mt-8 p-6 rounded-2xl border grid grid-cols-1 md:grid-cols-2 gap-6" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+        <div class="flex flex-col gap-2">
+          <span class="caption-3" style="color: var(--module-finance-fg);">باقة المدرسة والمنطقة الواحدة</span>
+          <h3 class="title-1">للمدارس ذات الفرع الواحد أو 2 إلى 3 أفرع متقاربة</h3>
+          <p class="body-6" style="color: var(--text-tertiary);">
+            اشتراك أساسي يشمل النواة الإدارية والمالية والأكاديمية، مع إمكانية تفعيل التطبيقات الثلاثة كإضافة شهرية أو سنوية.
+          </p>
+        </div>
+        <div class="flex flex-col gap-2 md:border-r md:pr-6" style="border-color: var(--border-primary);">
+          <span class="caption-3" style="color: var(--module-academic-fg);">باقة الشبكات متعددة الأفرع</span>
+          <h3 class="title-1">للمؤسسات المنتشرة في عدة مدن أو دول</h3>
+          <p class="body-6" style="color: var(--text-tertiary);">
+            عزل بيانات كامل لكل فرع، دعم تعدد العملات، وتقارير مركزية موحدة مع باقة شاملة للتطبيقات الثلاثة.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. How It Works (3 Steps) -->
+    <section id="how-it-works" class="reveal-section max-w-[1240px] mx-auto px-4 sm:px-6 py-20">
+      <div class="max-w-[680px] mb-12">
+        <h2 class="heading-3">ثلاث خطوات لتشغيل كافة أفرعك</h2>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <article class="p-6 rounded-2xl border flex flex-col gap-3" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+          <span class="font-mono-data title-4" style="color: var(--text-info);">01</span>
+          <h3 class="title-1">تهيئة الأفرع وعزل البيانات</h3>
+          <p class="body-6" style="color: var(--text-tertiary);">
+            أضف أفرع المؤسسة وحدد صلاحيات الوصول (RBAC) بحيث يرى كل فريق بيانات فرعه فقط.
+          </p>
+        </article>
+
+        <article class="p-6 rounded-2xl border flex flex-col gap-3" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+          <span class="font-mono-data title-4" style="color: var(--text-info);">02</span>
+          <h3 class="title-1">ضبط الرسوم والجداول والملفات</h3>
+          <p class="body-6" style="color: var(--text-tertiary);">
+            عرّف خطط الرسوم والمنح، سجّل الطلاب والموظفين، وأسند العهد والمخازن الفرعية.
+          </p>
+        </article>
+
+        <article class="p-6 rounded-2xl border flex flex-col gap-3" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+          <span class="font-mono-data title-4" style="color: var(--text-info);">03</span>
+          <h3 class="title-1">المتابعة المركزية والتقارير</h3>
+          <p class="body-6" style="color: var(--text-tertiary);">
+            راقب التحصيل المالي، الحضور، ومسيرات الرواتب عبر لوحة قيادة موحدة مع سجل تدقيق كامل.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <!-- 6. FAQ (6 Questions) -->
+    <section id="faq" class="reveal-section max-w-[820px] mx-auto px-4 sm:px-6 py-20">
+      <h2 class="heading-3 mb-8">الأسئلة الشائعة</h2>
+      <div class="flex flex-col border rounded-2xl overflow-hidden" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+        <div class="faq-item border-b" style="border-color: var(--border-primary);" data-open="false">
+          <button type="button" class="faq-trigger w-full p-6 flex items-center justify-between gap-4 text-right title-3">
+            <span>كيف يضمن النظام عدم تداخل بيانات الأفرع؟</span>
+            <i class="ph ph-caret-down faq-chevron text-lg" aria-hidden="true"></i>
+          </button>
+          <div class="faq-answer px-6">
+            <div class="faq-inner pb-6 body-6" style="color: var(--text-tertiary);">
+              يعتمد النظام بنية عزل على مستوى الفرع (Branch Isolation) مع نظام صلاحيات مبني على الأدوار (RBAC)، فلا يمكن لمستخدمي فرع معين الاطلاع على سجلات أو فواتير فرع آخر إلا بصلاحية إدارة عليا.
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-item border-b" style="border-color: var(--border-primary);" data-open="false">
+          <button type="button" class="faq-trigger w-full p-6 flex items-center justify-between gap-4 text-right title-3">
+            <span>هل يمكن نقل الطالب من فرع إلى آخر أثناء العام الدراسي؟</span>
+            <i class="ph ph-caret-down faq-chevron text-lg" aria-hidden="true"></i>
+          </button>
+          <div class="faq-answer px-6">
+            <div class="faq-inner pb-6 body-6" style="color: var(--text-tertiary);">
+              نعم، يحتفظ الطالب بسجل مركزي واحد، ويمكن لموظف القبول نقل ملفه الأكاديمي والمالي للفرع الجديد مع الحفاظ على رصيده وسجل درجاته.
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-item border-b" style="border-color: var(--border-primary);" data-open="false">
+          <button type="button" class="faq-trigger w-full p-6 flex items-center justify-between gap-4 text-right title-3">
+            <span>كيف تتم إدارة الأقساط والمطابقة البنكية؟</span>
+            <i class="ph ph-caret-down faq-chevron text-lg" aria-hidden="true"></i>
+          </button>
+          <div class="faq-answer px-6">
+            <div class="faq-inner pb-6 body-6" style="color: var(--text-tertiary);">
+              يدعم النظام التحصيل الكلي والجزئي وإصدار سندات قبض فورية، مع أداة لاستيراد كشوف الحسابات البنكية ومطابقتها مع السندات لاكتشاف أي فروقات.
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-item border-b" style="border-color: var(--border-primary);" data-open="false">
+          <button type="button" class="faq-trigger w-full p-6 flex items-center justify-between gap-4 text-right title-3">
+            <span>هل يسجل النظام حركات التعديل الحساسة؟</span>
+            <i class="ph ph-caret-down faq-chevron text-lg" aria-hidden="true"></i>
+          </button>
+          <div class="faq-answer px-6">
+            <div class="faq-inner pb-6 body-6" style="color: var(--text-tertiary);">
+              نعم، جميع العمليات المالية والأكاديمية وتعديلات الدرجات والرواتب موثقة في سجل تدقيق (Audit Log) يوضح المستخدم والوقت والقيمة قبل وبعد التعديل.
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-item border-b" style="border-color: var(--border-primary);" data-open="false">
+          <button type="button" class="faq-trigger w-full p-6 flex items-center justify-between gap-4 text-right title-3">
+            <span>كيف يتعامل النظام مع إغلاق السنة المالية؟</span>
+            <i class="ph ph-caret-down faq-chevron text-lg" aria-hidden="true"></i>
+          </button>
+          <div class="faq-answer px-6">
+            <div class="faq-inner pb-6 body-6" style="color: var(--text-tertiary);">
+              تتيح الوحدة المالية ترحيل الأرصدة الدائنة والمدينة للطلاب تلقائياً عند إغلاق السنة المالية لتبدأ السنة الجديدة بأرصدة افتتاحية دقيقة.
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-item" data-open="false">
+          <button type="button" class="faq-trigger w-full p-6 flex items-center justify-between gap-4 text-right title-3">
+            <span>هل يمكن تجربة النظام ببيانات واقعية قبل الاعتماد؟</span>
+            <i class="ph ph-caret-down faq-chevron text-lg" aria-hidden="true"></i>
+          </button>
+          <div class="faq-answer px-6">
+            <div class="faq-inner pb-6 body-6" style="color: var(--text-tertiary);">
+              نعم، يمكنك فتح المعاينة التفاعلية للوحة التحكم مباشرة أو حجز جلسة عرض تجريبية مخصصة لهيكل أفرع مؤسستك دون أي التزام مسبق.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. Risk Reversal + Final CTA + Validated Form (A2, B10) -->
+    <section id="demo-request" class="reveal-section max-w-[820px] mx-auto px-4 sm:px-6 py-20">
+      <div class="p-8 sm:p-10 rounded-2xl border" style="background-color: var(--surface-primary); border-color: var(--border-primary);">
+        <div class="max-w-[560px]">
+          <h2 class="heading-3">ابدأ بتنظيم أفرع مؤسستك اليوم</h2>
+          <p class="body-3 mt-3" style="color: var(--text-secondary);">
+            احجز عرضاً تجريبياً مجانياً دون الحاجة لبطاقة ائتمان، مع تهيئة مبدئية لفرعك الأول.
+          </p>
+        </div>
+
+        <form id="demo-form" class="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-4" novalidate>
+          <div class="flex flex-col gap-2">
+            <label for="org-name" class="caption-1">اسم المؤسسة التعليمية</label>
+            <input id="org-name" type="text" required placeholder="مثال: مدارس النور الأهلية" class="px-3 py-2 rounded-lg border body-6" style="background-color: var(--surface-primary-subtle); border-color: var(--border-primary); color: var(--text-primary);">
+          </div>
+
+          <div class="flex flex-col gap-2">
+            <label for="work-email" class="caption-1">البريد الإلكتروني الرسمي</label>
+            <input id="work-email" type="email" required placeholder="admin@school.edu" class="px-3 py-2 rounded-lg border body-6" style="background-color: var(--surface-primary-subtle); border-color: var(--border-primary); color: var(--text-primary);">
+          </div>
+
+          <div class="sm:col-span-2 flex flex-wrap items-center justify-between gap-4 mt-2">
+            <button type="submit" class="btn-primary button-md">
+              احجز عرضاً تجريبياً للمؤسسة
+            </button>
+            <span class="caption-2" style="color: var(--text-subtle);">إلغاء في أي وقت دون التزام</span>
+          </div>
+
+          <p id="form-feedback" class="sm:col-span-2 caption-2 hidden" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="relative z-10 border-t mt-12" style="border-color: var(--border-primary); background-color: var(--surface-primary);">
+    <div class="max-w-[1240px] mx-auto px-4 sm:px-6 py-8 flex flex-wrap items-center justify-between gap-4">
+      <p class="caption-2" style="color: var(--text-subtle);">
+        نظام إدارة المؤسسات التعليمية متعددة الأفرع
+      </p>
+      <div class="flex items-center gap-6 caption-2" style="color: var(--text-tertiary);">
+        <a href="./app.html" class="hover:underline">معاينة النظام</a>
+        <a href="#faq" class="hover:underline">سياسة الخصوصية</a>
+        <a href="#faq" class="hover:underline">شروط الاستخدام</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // Mobile drawer
+    const menuToggle = document.getElementById('menu-toggle');
+    const menuIcon = document.getElementById('menu-icon');
+    const mobileDrawer = document.getElementById('mobile-drawer');
+
+    menuToggle.addEventListener('click', () => {
+      const open = mobileDrawer.classList.toggle('is-open');
+      menuToggle.setAttribute('aria-expanded', String(open));
+      mobileDrawer.setAttribute('aria-hidden', String(!open));
+      menuIcon.className = open ? 'ph ph-x text-lg' : 'ph ph-list text-lg';
+    });
+
+    document.querySelectorAll('.mobile-link').forEach((link) => {
+      link.addEventListener('click', () => {
+        mobileDrawer.classList.remove('is-open');
+        menuToggle.setAttribute('aria-expanded', 'false');
+        mobileDrawer.setAttribute('aria-hidden', 'true');
+        menuIcon.className = 'ph ph-list text-lg';
+      });
+    });
+
+    // Scroll reveal (B7)
+    const revealObserver = new IntersectionObserver((entries, obs) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          obs.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12 });
+
+    document.querySelectorAll('.reveal-section').forEach((el) => revealObserver.observe(el));
+
+    // Tagline word-by-word reveal (B11)
+    const taglineEl = document.getElementById('tagline-reveal');
+    const words = taglineEl.textContent.trim().split(/\s+/);
+    taglineEl.textContent = '';
+    const wordSpans = words.map((word) => {
+      const span = document.createElement('span');
+      span.textContent = word + ' ';
+      span.className = 'tagline-word';
+      taglineEl.appendChild(span);
+      return span;
+    });
+
+    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      wordSpans.forEach((s) => s.classList.add('is-active'));
+    } else {
+      let ticking = false;
+      function updateTaglineWords() {
+        const triggerY = window.innerHeight * 0.72;
+        wordSpans.forEach((span, idx) => {
+          const rect = span.getBoundingClientRect();
+          const rowProgress = (triggerY - rect.top) / 140;
+          if (rowProgress > idx * 0.04) {
+            span.classList.add('is-active');
+          }
+        });
+        ticking = false;
+      }
+      window.addEventListener('scroll', () => {
+        if (!ticking) {
+          window.requestAnimationFrame(updateTaglineWords);
+          ticking = true;
+        }
+      }, { passive: true });
+      updateTaglineWords();
+    }
+
+    // FAQ accordion
+    document.querySelectorAll('.faq-trigger').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = btn.closest('.faq-item');
+        const isOpen = item.getAttribute('data-open') === 'true';
+        item.setAttribute('data-open', String(!isOpen));
+      });
+    });
+
+    // Client-side form validation (B8, B10)
+    const demoForm = document.getElementById('demo-form');
+    const feedback = document.getElementById('form-feedback');
+    demoForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const org = document.getElementById('org-name').value.trim();
+      const email = document.getElementById('work-email').value.trim();
+      const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+      feedback.classList.remove('hidden');
+      if (!org) {
+        feedback.style.color = 'var(--text-error)';
+        feedback.textContent = 'يرجى إدخال اسم المؤسسة التعليمية للمتابعة.';
+        return;
+      }
+      if (!emailValid) {
+        feedback.style.color = 'var(--text-error)';
+        feedback.textContent = 'تعذر إرسال الطلب. يرجى إدخال بريد إلكتروني صحيح.';
+        return;
+      }
+      feedback.style.color = 'var(--text-success)';
+      feedback.textContent = `تم استلام طلب العرض التجريبي لمؤسسة ${org} على البريد ${email}.`;
+      demoForm.reset();
+    });
+
+    // Interactive Role-Based Preview (Inspired by LittleLives & School ERP UI)
+    const rolePreviewData = {
+      admin: {
+        cards: [
+          { title: 'إجمالي الطلاب المسجلين', value: '1,842', note: 'موزعون على 4 أفرع', icon: 'ph-student', tone: 'var(--text-success)' },
+          { title: 'نسبة التحصيل الفصلي', value: '91.6%', note: 'أقساط مطابقة بنكياً', icon: 'ph-receipt', tone: 'var(--text-tertiary)' },
+          { title: 'الكوادر التعليمية والإدارية', value: '214', note: 'مسيرات رواتب شهرية آلية', icon: 'ph-users-three', tone: 'var(--text-tertiary)' },
+          { title: 'العهد والأصول المسجلة', value: '638', note: '3 تنبيهات حد أدنى للمخزون', icon: 'ph-package', tone: 'var(--text-warning)' }
+        ],
+        logs: [
+          { branch: 'فرع الشمال', text: 'اعتماد مطابقة كشف البنك الأسبوعي', time: 'منذ 12 دقيقة' },
+          { branch: 'فرع الشرق', text: 'تسجيل حضور الطلاب بنسبة 97.4%', time: 'منذ 28 دقيقة' },
+          { branch: 'فرع الغرب', text: 'نقل ملف الطالب باسل الشريف من فرع الشرق', time: 'منذ ساعة' }
+        ]
+      },
+      finance: {
+        cards: [
+          { title: 'المحصّل الفصلي', value: '1,428,500', note: 'فواتير إلكترونية وسندات قبض', icon: 'ph-bank', tone: 'var(--text-success)' },
+          { title: 'الأقساط قيد المتابعة', value: '131,200', note: '48 طالباً ضمن خطط التقسيط', icon: 'ph-calendar-check', tone: 'var(--text-warning)' },
+          { title: 'المطابقة البنكية', value: 'مطابق', note: 'كشف حساب مستورد ومطابق', icon: 'ph-check-circle', tone: 'var(--text-success)' },
+          { title: 'ترحيل الأرصدة', value: 'جاهز', note: 'أرصدة افتتاحية دقيقة للسنة القادمة', icon: 'ph-arrows-clockwise', tone: 'var(--text-tertiary)' }
+        ],
+        logs: [
+          { branch: 'فرع الشمال', text: 'إصدار سند قبض قسط أول للطالب أحمد المنصور', time: 'منذ 8 دقائق' },
+          { branch: 'فرع الجنوب', text: 'تطبيق منحة تفوق 25% على رسوم الصف الثالث', time: 'منذ 35 دقيقة' },
+          { branch: 'المركز الرئيسي', text: 'إغلاق مراجعة الفروقات البنكية لشهر نوفمبر', time: 'منذ ساعتين' }
+        ]
+      },
+      teacher: {
+        cards: [
+          { title: 'نسبة الحضور اليومي', value: '96.3%', note: 'إشعارات الغياب أُرسلت تلقائياً', icon: 'ph-check-square', tone: 'var(--text-success)' },
+          { title: 'تعارضات الجداول', value: '0', note: 'توزيع تلقائي للقاعات والمعلمين', icon: 'ph-calendar', tone: 'var(--text-success)' },
+          { title: 'الاختبارات المرصودة', value: '88%', note: 'كشوف الدرجات جاهزة للاعتماد', icon: 'ph-exam', tone: 'var(--text-tertiary)' },
+          { title: 'طلبات النقل بين الأفرع', value: '6', note: 'نقل السجل الأكاديمي والمالي معاً', icon: 'ph-arrows-left-right', tone: 'var(--text-tertiary)' }
+        ],
+        logs: [
+          { branch: 'فرع الشرق', text: 'رصد حضور حصة الرياضيات الأولى في 3 دقائق', time: 'منذ 5 دقائق' },
+          { branch: 'فرع الغرب', text: 'إصدار شهادة نهاية الفصل للصف السادس', time: 'منذ 40 دقيقة' },
+          { branch: 'فرع الشمال', text: 'تحديث جدول القاعة 12 دون أي تعارض', time: 'منذ ساعة' }
+        ]
+      },
+      inventory: {
+        cards: [
+          { title: 'العهد المسلمة للموظفين', value: '638', note: 'أجهزة حاسوب ومعدات تعليمية', icon: 'ph-laptop', tone: 'var(--text-tertiary)' },
+          { title: 'تنبيهات الحد الأدنى', value: '3', note: 'كتب وزي مدرسي بحاجة لتوريد', icon: 'ph-warning', tone: 'var(--text-warning)' },
+          { title: 'المستودعات المجرودة', value: '4 / 4', note: 'مطابقة بين المركز والأفرع', icon: 'ph-warehouse', tone: 'var(--text-success)' },
+          { title: 'أذونات الصرف اليومية', value: '27', note: 'توقيع استلام إلكتروني للعهد', icon: 'ph-clipboard-text', tone: 'var(--text-tertiary)' }
+        ],
+        logs: [
+          { branch: 'فرع الشرق', text: 'تنبيه: رصيد كتب الصف الخامس وصل للحد الأدنى', time: 'منذ 15 دقيقة' },
+          { branch: 'فرع الشمال', text: 'تسليم عهدة حاسوب محمول للمعلمة ندى العلي', time: 'منذ 50 دقيقة' },
+          { branch: 'المستودع المركزي', text: 'ترحيل 120 طقم زي مدرسي إلى فرع الجنوب', time: 'منذ 3 ساعات' }
+        ]
+      }
+    };
+
+    function renderRolePreview(role) {
+      const data = rolePreviewData[role];
+      const metricsEl = document.getElementById('role-metrics');
+      const logsEl = document.getElementById('centre-log-list');
+
+      metricsEl.innerHTML = data.cards.map((c, idx) => `
+        <article class="card-enter bento-card p-4 rounded-lg border" style="animation-delay: ${idx * 50}ms; background-color: var(--surface-primary); border-color: var(--border-primary);">
+          <div class="flex items-center justify-between">
+            <span class="caption-2" style="color: var(--text-tertiary);">${c.title}</span>
+            <i class="ph ${c.icon} text-lg" style="color: var(--icon-info);" aria-hidden="true"></i>
+          </div>
+          <p class="heading-4 font-mono-data mt-2">${c.value}</p>
+          <p class="caption-4 mt-1" style="color: ${c.tone};">${c.note}</p>
+        </article>
+      `).join('');
+
+      logsEl.innerHTML = data.logs.map((l) => `
+        <li class="p-3 rounded-lg border" style="background-color: var(--surface-primary-subtle); border-color: var(--border-primary-light);">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="caption-3" style="color: var(--text-primary);">${l.branch}</span>
+            <span class="caption-5" style="color: var(--text-subtle);">${l.time}</span>
+          </div>
+          <p class="caption-2" style="color: var(--text-secondary);">${l.text}</p>
+        </li>
+      `).join('');
+    }
+
+    document.querySelectorAll('.role-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.role-tab').forEach((t) => {
+          t.classList.remove('btn-primary');
+          t.classList.add('btn-secondary');
+          t.setAttribute('aria-selected', 'false');
+        });
+        tab.classList.remove('btn-secondary');
+        tab.classList.add('btn-primary');
+        tab.setAttribute('aria-selected', 'true');
+        renderRolePreview(tab.getAttribute('data-role'));
+      });
+    });
+
+    renderRolePreview('admin');
+
+    // Scroll-moving educational background (rAF-throttled, respects reduced motion)
+    if (!prefersReduced) {
+      const layerSlow = document.getElementById('edu-layer-slow');
+      const layerFast = document.getElementById('edu-layer-fast');
+      let bgTicking = false;
+      function updateEduParallax() {
+        const y = window.scrollY || 0;
+        if (layerSlow) layerSlow.style.transform = `translate3d(0, ${-y * 0.12}px, 0)`;
+        if (layerFast) layerFast.style.transform = `translate3d(0, ${-y * 0.22}px, 0)`;
+        bgTicking = false;
+      }
+      window.addEventListener('scroll', () => {
+        if (!bgTicking) {
+          window.requestAnimationFrame(updateEduParallax);
+          bgTicking = true;
+        }
+      }, { passive: true });
+    }
+  </script>
+</body>
+</html>
