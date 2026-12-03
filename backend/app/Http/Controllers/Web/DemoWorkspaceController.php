@@ -10,7 +10,10 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Throwable;
 
@@ -41,28 +44,40 @@ class DemoWorkspaceController extends Controller
         }
 
         $otp = (string) random_int(100000, 999999);
+        $randomPassword = Str::password(12);
         $schoolName = trim((string) ($validated['school_name'] ?? '')) ?: 'مدرسة تجريبية';
 
         Cache::put("demo_otp:{$email}", [
             'otp' => $otp,
+            'password' => $randomPassword,
             'school_name' => $schoolName,
         ], now()->addMinutes(15));
 
         $devOtp = null;
         $mailer = (string) config('mail.default', 'log');
-        try {
-            if (!in_array($mailer, ['log', 'array'], true)) {
+        $isLocalDevMailer = app()->environment('local') && in_array($mailer, ['log', 'array'], true);
+
+        $mailBody = "مرحباً بك في نظام مدار التعليمي (النسخة التجريبية).\n\n"
+            . "رمز التحقق (OTP): {$otp}\n"
+            . "كلمة مرور حساب الأدمن العشوائية: {$randomPassword}\n\n"
+            . "ملاحظة: رمز التحقق صالح لمدة 15 دقيقة، وسيتم تفعيل حساب الأدمن ببريدك ({$email}) وكلمة المرور أعلاه فور تأكيد الرمز.";
+
+        if ($isLocalDevMailer) {
+            $devOtp = $otp;
+        } else {
+            try {
                 Mail::raw(
-                    "رمز التحقق لتفعيل بيئة الديمو المستقلة في نظام مدار التعليمي: {$otp}\nصالح لمدة 15 دقيقة.",
+                    $mailBody,
                     function ($msg) use ($email) {
-                        $msg->to($email)->subject('رمز تفعيل الديمو التجريبي — نظام مدار');
+                        $msg->to($email)->subject('رمز التحقق وكلمة مرور حساب الديمو — نظام مدار');
                     }
                 );
-            } else {
-                $devOtp = $otp;
+            } catch (Throwable $e) {
+                Log::error('Demo OTP mail failed: ' . $e->getMessage(), ['email' => $email]);
+                return redirect('/#demo-box')
+                    ->withInput()
+                    ->with('error_msg', 'تعذر إرسال رمز التحقق وكلمة المرور إلى بريدك حالياً. يرجى التحقق من إعدادات البريد (MAIL_FROM_ADDRESS و SMTP) والمحاولة مرة أخرى.');
             }
-        } catch (Throwable) {
-            $devOtp = $otp;
         }
 
         return redirect('/#demo-box')
@@ -71,7 +86,7 @@ class DemoWorkspaceController extends Controller
             ->with('demo_dev_otp', $devOtp)
             ->with('status_msg', $devOtp
                 ? "تم تجهيز رمز التحقق لحساب ({$email})."
-                : "تم إرسال رمز التحقق إلى بريدك ({$email}).");
+                : "تم إرسال رمز التحقق وكلمة المرور العشوائية إلى بريدك ({$email}).");
     }
 
     public function verifyOtp(Request $request): RedirectResponse
@@ -89,6 +104,9 @@ class DemoWorkspaceController extends Controller
                 ->with('demo_pending_email', $email)
                 ->with('error_msg', 'رمز التحقق غير صحيح أو منتهي الصلاحية.');
         }
+
+        $schoolName = (string) ($cached['school_name'] ?? 'مدرسة ديمو تجريبية');
+        $demoPassword = (string) ($cached['password'] ?? Str::password(12));
 
         Cache::forget("demo_otp:{$email}");
 
@@ -117,7 +135,7 @@ class DemoWorkspaceController extends Controller
 
             $preset = PermissionCatalog::PLAN_PRESETS['demo'];
             DB::table('institution_settings')->update([
-                'institution_name' => $cached['school_name'] ?? 'مدرسة ديمو تجريبية',
+                'institution_name' => $schoolName,
                 'setup_completed' => true,
                 'addon_features' => json_encode($preset['features']),
                 'plan_name' => 'demo',
@@ -128,10 +146,24 @@ class DemoWorkspaceController extends Controller
             ]);
         }
 
+        // إنشاء أو تحديث حساب الأدمن ببريد المستخدم المسجل وكلمة المرور العشوائية المولدة
+        DB::table('users')->updateOrInsert(
+            ['email' => $email],
+            [
+                'name' => 'مدير النظام — ' . $schoolName,
+                'password' => Hash::make($demoPassword),
+                'role' => 'super_admin',
+                'branch_id' => null,
+                'guardian_id' => null,
+                'student_id' => null,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]
+        );
+
         PermissionCatalog::clearCache();
 
-        $adminUser = DB::table('users')->where('role', 'super_admin')->first()
-            ?? DB::table('users')->first();
+        $adminUser = DB::table('users')->where('email', $email)->first();
 
         $request->session()->regenerate();
         if ($adminUser) {
