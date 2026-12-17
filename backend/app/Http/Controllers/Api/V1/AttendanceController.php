@@ -43,7 +43,7 @@ class AttendanceController extends Controller
             return $deny;
         }
 
-        $notifyParent = in_array($validated['status'], ['absent', 'late'], true);
+        $isAbsentOrLate = in_array($validated['status'], ['absent', 'late'], true);
 
         DB::table('attendances')->updateOrInsert(
             [
@@ -53,7 +53,7 @@ class AttendanceController extends Controller
             [
                 'branch_id' => $student->branch_id,
                 'status' => $validated['status'],
-                'parent_notified' => $notifyParent,
+                'parent_notified' => false,
                 'notes' => $validated['notes'] ?? null,
                 'created_at' => now(),
                 'updated_at' => now(),
@@ -64,9 +64,9 @@ class AttendanceController extends Controller
             'student_id' => $student->id,
             'attendance_date' => $validated['attendance_date'],
             'status' => $validated['status'],
-            'parent_notified' => $notifyParent,
-            'message' => $notifyParent
-                ? 'تم رصد الحالة وإرسال إشعار تلقائي لولي الأمر.'
+            'parent_notified' => false,
+            'message' => $isAbsentOrLate
+                ? 'تم تسجيل الحالة، ولم يُرسل إشعار لولي الأمر.'
                 : 'تم رصد الحضور بنجاح.',
         ], 201);
     }
