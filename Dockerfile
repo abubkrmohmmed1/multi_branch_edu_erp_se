@@ -9,8 +9,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libjpeg62-turbo-dev \
     libfreetype6-dev \
     libicu-dev \
+    supervisor \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
-    && docker-php-ext-install -j$(nproc) pdo pdo_sqlite gd zip intl bcmath \
+    && docker-php-ext-install -j$(nproc) pdo pdo_sqlite gd zip intl bcmath pcntl \
     && a2enmod rewrite \
     && rm -rf /var/lib/apt/lists/*
 
@@ -32,6 +33,7 @@ RUN mkdir -p storage/framework/sessions storage/framework/views storage/framewor
     && chmod -R 775 storage bootstrap/cache
 
 COPY backend/docker/entrypoint.sh /entrypoint.sh
+COPY backend/docker/supervisord.conf /etc/supervisor/erp.conf
 RUN chmod +x /entrypoint.sh
 
 EXPOSE 80

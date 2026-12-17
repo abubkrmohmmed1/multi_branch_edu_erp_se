@@ -5,6 +5,8 @@
 
 app = 'multi-branch-edu-erp-se'
 primary_region = 'fra'
+kill_signal = 'SIGTERM'
+kill_timeout = 110
 
 [build]
   dockerfile = 'Dockerfile'
@@ -15,8 +17,10 @@ primary_region = 'fra'
   CACHE_STORE = 'database'
   DB_CONNECTION = 'sqlite'
   DB_DATABASE = '/var/www/html/storage/app/database.sqlite'
+  DB_QUEUE_RETRY_AFTER = '120'
   LOG_CHANNEL = 'stderr'
   QUEUE_CONNECTION = 'database'
+  RUN_QUEUE_WORKER = '1'
   SESSION_DRIVER = 'database'
 
 [[mounts]]
@@ -28,7 +32,8 @@ primary_region = 'fra'
   force_https = true
   auto_stop_machines = 'stop'
   auto_start_machines = true
-  min_machines_running = 0
+  # The local SQLite queue needs one running Machine even without HTTP traffic.
+  min_machines_running = 1
   processes = ['app']
 
 [[vm]]

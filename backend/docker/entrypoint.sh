@@ -26,4 +26,8 @@ php artisan config:cache
 php artisan route:cache
 php artisan view:cache
 
+if [ "${RUN_QUEUE_WORKER:-0}" = "1" ]; then
+    exec supervisord -c /etc/supervisor/erp.conf
+fi
+
 exec apache2-foreground
