@@ -959,7 +959,7 @@ class ComprehensiveDemoSeeder extends Seeder
                     [
                         'branch_id' => $student->branch_id,
                         'status' => $status,
-                        'parent_notified' => $status !== 'present',
+                        'parent_notified' => false,
                         'notes' => $status === 'late' ? 'تأخر 10 دقائق عن الطابور الصباحي' : null,
                         'created_at' => $now,
                         'updated_at' => $now,
