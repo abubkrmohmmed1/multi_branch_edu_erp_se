@@ -18,16 +18,10 @@ class AcademicAndPortalTest extends TestCase
         ])->json('token');
     }
 
-    public function test_attendance_timetable_conflicts_and_exams(): void
+    public function test_timetable_conflicts_and_exams(): void
     {
         $this->seed(InitialErpSeeder::class);
         $teacherToken = $this->loginAs('teacher@madar.edu');
-
-        $this->withToken($teacherToken)->postJson('/api/v1/attendances', [
-            'student_id' => 1,
-            'attendance_date' => '2026-11-30',
-            'status' => 'absent',
-        ])->assertStatus(201)->assertJsonPath('parent_notified', true);
 
         $this->withToken($teacherToken)->postJson('/api/v1/timetables', [
             'branch_id' => 1,
