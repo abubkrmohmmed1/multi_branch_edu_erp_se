@@ -20,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
         );
         $middleware->appendToGroup('api', \App\Http\Middleware\AuditMutationMiddleware::class);
         $middleware->alias([
+            'bank.branch' => \App\Http\Middleware\BankBranchScopeMiddleware::class,
             'role' => \App\Http\Middleware\RoleMiddleware::class,
             'permission' => \App\Http\Middleware\PermissionMiddleware::class,
             'feature' => \App\Http\Middleware\FeatureEnabledMiddleware::class,

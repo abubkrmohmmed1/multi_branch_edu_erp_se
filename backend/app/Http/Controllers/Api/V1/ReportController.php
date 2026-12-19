@@ -402,7 +402,11 @@ HTML;
                     'approved' => (clone $noticeQuery)->where('status', 'approved')->count(),
                     'rejected' => (clone $noticeQuery)->where('status', 'rejected')->count(),
                 ],
-                'reconciliations' => $reconciliations + ['legacy_review' => $legacyMatches],
+                'reconciliations' => $reconciliations + [
+                    'legacy_review' => $legacyMatches,
+                    'manual_awaiting_statement' => BankPaymentService::unlinkedManualNotices()
+                        ->when($scopedBranchId !== null, fn ($q) => $q->where('notices.branch_id', $scopedBranchId))->count(),
+                ],
                 'branch_breakdown' => $branchBreakdown,
                 'overdue_invoices' => $overdueInvoices,
             ];

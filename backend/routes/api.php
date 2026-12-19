@@ -128,29 +128,33 @@ Route::prefix('v1')->group(function () {
         });
 
         Route::get('/bank-reconciliations', [BankReconciliationController::class, 'index'])
-            ->middleware('permission:payments.reconcile');
+            ->middleware(['permission:payments.reconcile', 'bank.branch']);
         Route::post('/bank-reconciliations/import', [BankReconciliationController::class, 'import'])
-            ->middleware('permission:payments.reconcile');
+            ->middleware(['permission:payments.reconcile', 'bank.branch']);
+        Route::post('/bank-reconciliations/{id}/link-payment', [BankReconciliationController::class, 'reconcileManualPayment'])
+            ->middleware(['permission:payments.reconcile', 'bank.branch:bank_statements']);
         Route::post('/bank-payments/{id}/confirm', [BankReconciliationController::class, 'confirmDirect'])
-            ->middleware('permission:payments.reconcile');
+            ->middleware(['permission:payments.reconcile', 'bank.branch:pending_bank_payments']);
         Route::prefix('bank-review')->middleware(['permission:payments.reconcile', 'role:finance_manager,super_admin'])->group(function () {
-            Route::get('/', [BankReviewController::class, 'index']);
-            Route::post('/statements/{id}/exclude', [BankReviewController::class, 'excludeStatement']);
-            Route::post('/statements/{id}/restore', [BankReviewController::class, 'restoreStatement']);
-            Route::post('/statements/{id}/complete-evidence', [BankReviewController::class, 'completeEvidence']);
-            Route::post('/direct-drafts/{id}/revise', [BankReviewController::class, 'reviseDraft']);
-            Route::post('/direct-drafts/{id}/cancel', [BankReviewController::class, 'cancelDraft']);
+            Route::get('/', [BankReviewController::class, 'index'])->middleware('bank.branch');
+            Route::post('/statements/{id}/exclude', [BankReviewController::class, 'excludeStatement'])->middleware('bank.branch:bank_statements');
+            Route::post('/statements/{id}/restore', [BankReviewController::class, 'restoreStatement'])->middleware('bank.branch:bank_statements');
+            Route::post('/statements/{id}/complete-evidence', [BankReviewController::class, 'completeEvidence'])->middleware('bank.branch:bank_statements');
+            Route::post('/direct-drafts/{id}/revise', [BankReviewController::class, 'reviseDraft'])->middleware('bank.branch:pending_bank_payments');
+            Route::post('/direct-drafts/{id}/cancel', [BankReviewController::class, 'cancelDraft'])->middleware('bank.branch:pending_bank_payments');
         });
         Route::get('/payment-notices', [BankReconciliationController::class, 'paymentNotices'])
-            ->middleware('permission:payments.reconcile');
+            ->middleware(['permission:payments.reconcile', 'bank.branch']);
         Route::post('/payment-notices', [BankReconciliationController::class, 'submitByStaff'])
             ->middleware('permission:notices.submit');
         Route::post('/payment-notices/{id}/approve', [BankReconciliationController::class, 'approveNotice'])
-            ->middleware('permission:payments.reconcile');
+            ->middleware(['permission:payments.reconcile', 'bank.branch:payment_notices']);
+        Route::post('/payment-notices/{id}/confirm-manually', [BankReconciliationController::class, 'confirmNoticeManually'])
+            ->middleware(['permission:payments.reconcile', 'role:finance_manager,super_admin', 'bank.branch:payment_notices']);
         Route::post('/payment-notices/{id}/reject', [BankReconciliationController::class, 'rejectNotice'])
-            ->middleware('permission:payments.reconcile');
+            ->middleware(['permission:payments.reconcile', 'bank.branch:payment_notices']);
         Route::get('/payment-notices/{id}/receipt', [BankReconciliationController::class, 'receiptImage'])
-            ->middleware('permission:payments.reconcile');
+            ->middleware(['permission:payments.reconcile', 'bank.branch:payment_notices']);
 
         // Core: Attendance, Timetables & Exams
         Route::get('/attendances', [AttendanceController::class, 'index'])->middleware('permission:attendance.manage,reports.view');

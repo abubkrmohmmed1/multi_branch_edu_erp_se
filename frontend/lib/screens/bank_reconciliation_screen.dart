@@ -20,6 +20,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
   List<Map<String, dynamic>> _pendingPayments = [];
   Map<String, dynamic> _summary = {'matched': 0, 'unmatched': 0, 'amount_mismatch': 0};
   bool _loading = true;
+  bool _saving = false;
   String? _error;
 
   @override
@@ -81,8 +82,8 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
       final api = ApiClient.instance;
       final statementId = int.parse(statement['id'].toString());
       final res = noticeId != null
-          ? await api.approvePaymentNotice(noticeId, statementId, studentCredit: credit)
-          : await api.confirmBankPayment(int.parse(statement['pending_payment_id'].toString()), statementId, studentCredit: credit);
+          ? await api.approvePaymentNotice(noticeId, statementId, branchId: widget.branchId, studentCredit: credit)
+          : await api.confirmBankPayment(int.parse(statement['pending_payment_id'].toString()), statementId, branchId: widget.branchId, studentCredit: credit);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${res['message']} (${res['receipt_number']})')),
@@ -111,9 +112,112 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
     return {...evidence, 'candidate_invoice_number': notice['invoice_number']};
   }
 
+  bool _canConfirmManually(Map<String, dynamic> notice) =>
+      ['finance_manager', 'super_admin'].contains(ApiClient.instance.currentUser?['role']) &&
+      notice['manual_confirmation'] is Map<String, dynamic>;
+
+  Future<void> _confirmManually(Map<String, dynamic> notice) async {
+    if (_saving || !_canConfirmManually(notice)) return;
+    final estimate = notice['manual_confirmation'] as Map<String, dynamic>;
+    final credit = estimate['student_credit']?.toString();
+    final hasImage = notice['has_receipt_image'] == true;
+    final formKey = GlobalKey<FormState>();
+    String? evidence;
+    String account = '', reason = '';
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, update) => AlertDialog(
+        title: const Text('تأكيد التحصيل يدوياً'),
+        content: SingleChildScrollView(child: Form(
+          key: formKey,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('الفاتورة: ${_ltr(notice['invoice_number'])}\n'
+                'المرجع: ${_ltr(notice['reference_no'])}\n'
+                'المبلغ: ${_ltr("${notice['amount']} ${notice['currency_code']}")}'),
+            if (credit != null && credit != '0.00')
+              Text('للفاتورة: ${_ltr(estimate['applied_amount'])} • رصيد دائن للطالب: ${_ltr(credit)}'),
+            const SizedBox(height: 8),
+            const Text('أكد فقط بعد التحقق من العملية. سيصدر سند قبض الآن، ويمكن مطابقة الكشف لاحقاً.'),
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'دليل التحقق'),
+              items: [
+                if (hasImage) const DropdownMenuItem(value: 'receipt_image', child: Text('راجعت صورة الإيصال المرفقة')),
+                const DropdownMenuItem(value: 'branch_account', child: Text('تحققت من القيد في حساب الفرع')),
+              ],
+              onChanged: (value) => update(() => evidence = value),
+              validator: (value) => value == null ? 'اختر دليل التحقق' : null,
+            ),
+            if (evidence == 'branch_account')
+              TextFormField(
+                key: const ValueKey('bankAccountRef'),
+                initialValue: account,
+                decoration: const InputDecoration(labelText: 'رمز حساب الفرع (كما يظهر في الكشف)'),
+                maxLength: 64,
+                onChanged: (value) => account = value.trim(),
+                validator: (_) => account.isEmpty ? 'أدخل رمز الحساب الذي راجعته' : null,
+              ),
+            TextFormField(
+              decoration: const InputDecoration(labelText: 'سبب التأكيد'),
+              maxLength: 255,
+              onChanged: (value) => reason = value.trim(),
+              validator: (_) => reason.length < 5 ? 'دوّن سبب التأكيد' : null,
+            ),
+          ]),
+        )),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
+          FilledButton(onPressed: () {
+            if (formKey.currentState!.validate()) Navigator.pop(ctx, true);
+          }, child: const Text('تأكيد وإصدار السند')),
+        ],
+      )),
+    );
+    if (agreed != true || !mounted || _saving) return;
+    await _saveAction(() => ApiClient.instance.confirmPaymentNoticeManually(
+      int.parse(notice['id'].toString()), branchId: widget.branchId, evidence: evidence!, reason: reason,
+      accountRef: evidence == 'branch_account' ? account : null,
+      studentCredit: credit == '0.00' ? null : credit,
+    ));
+  }
+
+  Future<void> _linkManualPayment(Map<String, dynamic> row) async {
+    final agree = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ربط الكشف بسند القبض الحالي'),
+        content: Text('${_statementDetails(row)}\nالسند: ${_ltr(row['manual_candidate_receipt'])}\nلن يتم ترحيل سداد جديد.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ربط الكشف')),
+        ],
+      ),
+    );
+    if (agree != true || !mounted || _saving) return;
+    await _saveAction(() => ApiClient.instance.linkManualBankPayment(
+      int.parse(row['id'].toString()), int.parse(row['manual_candidate_payment_id'].toString()), branchId: widget.branchId,
+    ));
+  }
+
+  Future<void> _saveAction(Future<Map<String, dynamic>> Function() action) async {
+    setState(() => _saving = true);
+    try {
+      final result = await action();
+      if (!mounted) return;
+      final receipt = result['receipt_number'] == null ? '' : ' (${_ltr(result['receipt_number'])})';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${result['message']}$receipt')));
+      await _load();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   Future<void> _reject(int id) async {
     try {
-      await ApiClient.instance.rejectPaymentNotice(id);
+      await ApiClient.instance.rejectPaymentNotice(id, branchId: widget.branchId);
       _load();
     } catch (e) {
       if (mounted) {
@@ -126,7 +230,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
     final noticeId = int.parse(notice['id'].toString());
     final status = notice['status']?.toString() ?? 'pending';
     final candidate = _noticeCandidate(notice);
-    final futureBytes = ApiClient.instance.fetchPaymentNoticeReceiptBytes(noticeId);
+    final futureBytes = ApiClient.instance.fetchPaymentNoticeReceiptBytes(noticeId, branchId: widget.branchId);
 
     await showDialog(
       context: context,
@@ -201,6 +305,11 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
               },
               child: const Text('رفض'),
             ),
+            if (_canConfirmManually(notice))
+              OutlinedButton(
+                onPressed: () { Navigator.pop(ctx); _confirmManually(notice); },
+                child: const Text('تأكيد يدوي'),
+              ),
             if (candidate != null)
               FilledButton.icon(
                 onPressed: () async {
@@ -509,9 +618,14 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                                           Text('${n['student_name']} • ${n['invoice_number']}',
                                               style: Theme.of(context).textTheme.titleMedium),
                                           Chip(
-                                            label: Text(status == 'approved'
-                                                ? 'معتمد'
-                                                : (status == 'rejected' ? 'مرفوض' : 'بانتظار المطابقة')),
+                                            label: Text(switch (status) {
+                                              'approved' when n['manual_payment_id'] != null && n['match_confirmed'] == true => 'تحصيل يدوي، طُوبق مع الكشف',
+                                              'approved' when n['manual_payment_id'] != null => 'تحصيل مؤكد يدوياً، لم يطابق الكشف',
+                                              'approved' when n['match_confirmed'] == true => 'مطابق للكشف',
+                                              'approved' => 'معتمد',
+                                              'rejected' => 'مرفوض',
+                                              _ => 'بانتظار التحقق',
+                                            }),
                                           ),
                                         ],
                                       ),
@@ -538,6 +652,11 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                                                 icon: const Icon(Icons.check_circle_outline, size: 18),
                                                 label: const Text('مراجعة المطابقة'),
                                               ),
+                                            if (_canConfirmManually(n))
+                                              FilledButton.tonal(
+                                                onPressed: _saving ? null : () => _confirmManually(n),
+                                                child: const Text('تأكيد التحصيل يدوياً'),
+                                              ),
                                             OutlinedButton(
                                               onPressed: () => _reject(int.parse(n['id'].toString())),
                                               child: const Text('رفض'),
@@ -561,7 +680,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                               const SizedBox(width: 12),
                               Expanded(child: _statCard('غير مسجل', _summary['unmatched'].toString(), AppTheme.hrBg, AppTheme.hrFg)),
                               const SizedBox(width: 12),
-                              Expanded(child: _statCard('للمراجعة', ((_summary['review'] as int? ?? 0) + (_summary['ready'] as int? ?? 0) + (_summary['amount_mismatch'] as int? ?? 0)).toString(), AppTheme.inventoryBg, AppTheme.inventoryFg)),
+                              Expanded(child: _statCard('للمراجعة', ((_summary['review'] as int? ?? 0) + (_summary['ready'] as int? ?? 0) + (_summary['amount_mismatch'] as int? ?? 0) + (_summary['manual_link_ready'] as int? ?? 0)).toString(), AppTheme.inventoryBg, AppTheme.inventoryFg)),
                             ],
                           ),
                           const SizedBox(height: 16),
@@ -577,6 +696,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                                       final label = switch (status) {
                                         'matched' => 'مطابق مؤكد',
                                         'ready' => 'بانتظار التأكيد',
+                                        'manual_link_ready' => 'جاهز للربط بسند القبض الحالي',
                                         'amount_mismatch' => 'فرق مبلغ',
                                         'review' => 'للمراجعة',
                                         _ => 'غير مسجل',
@@ -585,7 +705,13 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                                         child: ListTile(
                                           title: Text(label),
                                           subtitle: Text(_statementDetails(r)),
-                                          trailing: status == 'ready' && r['pending_payment_id'] != null
+                                          trailing: status == 'manual_link_ready'
+                                              ? IconButton(
+                                                  tooltip: 'ربط الكشف بسند القبض الحالي',
+                                                  icon: const Icon(Icons.link),
+                                                  onPressed: _saving ? null : () => _linkManualPayment(r),
+                                                )
+                                              : status == 'ready' && r['pending_payment_id'] != null
                                               ? IconButton(
                                                   tooltip: 'مراجعة المطابقة',
                                                   icon: const Icon(Icons.fact_check_outlined),

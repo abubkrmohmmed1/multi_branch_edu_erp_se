@@ -24,7 +24,7 @@ class BankReconciliationController extends Controller
             ->whereNull('bank_statements.excluded_at')
             ->select('bank_statements.*', 'branches.name as branch_name');
 
-        $branchId = $this->resolveScopedBranchId($request);
+        $branchId = (int) $request->attributes->get('bank_branch_id');
         if ($branchId !== null) {
             $query->where('bank_statements.branch_id', $branchId);
         }
@@ -108,11 +108,13 @@ class BankReconciliationController extends Controller
                 'payment_notices.*',
                 'invoices.invoice_number',
                 'invoices.currency_code',
+                'invoices.net_amount as invoice_net_amount', 'invoices.paid_amount as invoice_paid_amount',
+                'invoices.state as invoice_state', 'invoices.status as invoice_status',
                 'students.full_name as student_name',
                 'guardians.full_name as guardian_name'
             );
 
-        $branchId = $this->resolveScopedBranchId($request);
+        $branchId = (int) $request->attributes->get('bank_branch_id');
         if ($branchId !== null) {
             $query->where('payment_notices.branch_id', $branchId);
         }
@@ -183,13 +185,43 @@ class BankReconciliationController extends Controller
         return $this->confirmationResponse($result);
     }
 
-    private function confirmationResponse(array $result): JsonResponse
+    public function confirmNoticeManually(Request $request, int $id, BankPaymentService $payments): JsonResponse
+    {
+        $notice = DB::table('payment_notices')->find($id);
+        if (! $notice) {
+            return response()->json(['message' => 'إشعار الدفع غير موجود.'], 404);
+        }
+        if ($deny = $this->assertBranchAccess($request, (int) $notice->branch_id)) {
+            return $deny;
+        }
+        $result = $payments->confirmNoticeManually((int) $notice->branch_id, $id, (int) $request->attributes->get('erp_user')['id'],
+            $request->validate(BankPaymentService::manualConfirmationRules()));
+
+        return $this->confirmationResponse($result, 'تم تأكيد التحصيل يدوياً وإصدار سند القبض. مطابقة الكشف لم تتم بعد.');
+    }
+
+    public function reconcileManualPayment(Request $request, int $id, BankPaymentService $payments): JsonResponse
+    {
+        $statement = DB::table('bank_statements')->find($id);
+        if (! $statement) {
+            return response()->json(['message' => 'بند الكشف غير موجود.'], 404);
+        }
+        if ($deny = $this->assertBranchAccess($request, (int) $statement->branch_id)) {
+            return $deny;
+        }
+        $input = $request->validate(['payment_id' => ['required', 'integer', 'min:1']]);
+        $result = $payments->reconcileManualPayment((int) $statement->branch_id, $id, (int) $input['payment_id'], (int) $request->attributes->get('erp_user')['id']);
+
+        return $this->confirmationResponse($result, 'تم ربط بند الكشف بسند القبض الحالي دون ترحيل جديد.');
+    }
+
+    private function confirmationResponse(array $result, string $message = 'تم تأكيد المطابقة وترحيل السداد وإصدار سند القبض.'): JsonResponse
     {
         if (isset($result['error'])) {
             return response()->json(['message' => $result['error'], 'match_status' => 'review'], $result['code']);
         }
 
-        return response()->json($result + ['message' => 'تم تأكيد المطابقة وترحيل السداد وإصدار سند القبض.']);
+        return response()->json($result + ['message' => $message]);
     }
 
     public function rejectNotice(Request $request, int $id, BankPaymentService $payments): JsonResponse

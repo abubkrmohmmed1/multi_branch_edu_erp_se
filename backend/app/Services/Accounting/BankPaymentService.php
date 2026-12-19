@@ -5,6 +5,8 @@ namespace App\Services\Accounting;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\Support\Str;
 
 final class BankPaymentService
@@ -209,9 +211,26 @@ final class BankPaymentService
         return $this->confirm($branch, 'pending_bank_payments', $draftId, $user, $statementId, $expectedCredit);
     }
 
-    private function confirm(int $branch, string $source, int $id, ?int $user, int $expectedStatementId, int $expectedCredit): array
+    public static function manualConfirmationRules(): array
     {
-        return $this->inBranch($branch, function () use ($branch, $source, $id, $user, $expectedStatementId, $expectedCredit) {
+        return [
+            'evidence_source' => ['required', Rule::in(['receipt_image', 'branch_account'])],
+            'bank_account_ref' => ['required_if:evidence_source,branch_account', 'nullable', 'string', 'max:64'],
+            'reason' => ['required', 'string', 'min:5', 'max:255'],
+            'expected_student_credit' => ['bail', 'nullable', PaymentAmount::positiveRule()],
+        ];
+    }
+
+    public function confirmNoticeManually(int $branch, int $noticeId, int $user, array $input): array
+    {
+        return $this->confirm($branch, 'payment_notices', $noticeId, $user, null,
+            PaymentAmount::cents($input['expected_student_credit'] ?? null) ?? 0, $input,
+        );
+    }
+
+    private function confirm(int $branch, string $source, int $id, ?int $user, ?int $expectedStatementId, int $expectedCredit, ?array $manual = null): array
+    {
+        return $this->inBranch($branch, function () use ($branch, $source, $id, $user, $expectedStatementId, $expectedCredit, $manual) {
             $isNotice = $source === 'payment_notices';
             $record = DB::table($source)->where('branch_id', $branch)->where('id', $id)->lockForUpdate()->first();
             if (! $record || ($isNotice ? $record->status !== 'pending' : ($record->payment_id !== null || $record->cancelled_at !== null))) {
@@ -238,15 +257,27 @@ final class BankPaymentService
                 return $this->error('يوجد سداد آخر لنفس المرجع. لا يمكن تأكيد المطابقة قبل المراجعة.');
             }
             $statements = $this->statements($branch, $ref);
-            if ($statements->count() !== 1) {
-                return $this->error('يلزم بند كشف واحد لهذا المرجع في الفرع. البيانات المفقودة أو المتعددة تحتاج إلى مراجعة.');
-            }
-            $statement = $statements->first();
-            if ($expectedStatementId !== (int) $statement->id
-                || ! $this->isAvailable($statement) || $statement->reference_no !== $ref
-                || $statement->currency_code !== $invoice->currency_code
-                || PaymentAmount::cents($statement->amount) !== $amount) {
-                return $this->error('تعذر تأكيد التطابق في المرجع والمبلغ والعملة، أو البند مستخدم مسبقاً. راجع السداد والكشف.');
+            $statementId = null;
+            if ($manual !== null) {
+                if ($statements->isNotEmpty()) {
+                    return $this->error('يوجد بند كشف بهذا المرجع. راجع المطابقة أو عالج تعارض الكشف أولاً.');
+                }
+                if ($manual['evidence_source'] === 'receipt_image'
+                    && (! $record->receipt_image_path || ! Storage::disk('local')->exists($record->receipt_image_path))) {
+                    return $this->error('صورة الإيصال غير متوفرة. لا تؤكد إلا بعد التحقق من القيد في حساب الفرع.');
+                }
+            } else {
+                $statement = $statements->first();
+                if ($statements->count() !== 1) {
+                    return $this->error('يلزم بند كشف واحد لهذا المرجع في الفرع. البيانات المفقودة أو المتعددة تحتاج إلى مراجعة.');
+                }
+                if ($expectedStatementId !== (int) $statement->id
+                    || ! $this->isAvailable($statement) || $statement->reference_no !== $ref
+                    || $statement->currency_code !== $invoice->currency_code
+                    || PaymentAmount::cents($statement->amount) !== $amount) {
+                    return $this->error('تعذر تأكيد التطابق في المرجع والمبلغ والعملة، أو البند مستخدم مسبقاً. راجع السداد والكشف.');
+                }
+                $statementId = (int) $statement->id;
             }
 
             $result = $this->post(
@@ -256,25 +287,32 @@ final class BankPaymentService
                 $ref,
                 $isNotice ? "اعتماد إشعار التحويل ({$record->bank_name})" : $record->notes,
                 $user,
-                (int) $statement->id,
+                $statementId,
                 $isNotice ? $id : null,
+                $manual,
             );
+            if (isset($result['error'])) {
+                return $result;
+            }
             if ($isNotice) {
                 DB::table($source)->where('id', $id)->update([
                     'status' => 'approved', 'reviewed_by' => $user, 'reviewed_at' => now(), 'updated_at' => now(),
-                ]);
+                ] + ($manual === null ? [] : [
+                    'manual_payment_id' => $result['payment_id'], 'manual_evidence_source' => $manual['evidence_source'],
+                    'manual_account_ref' => $manual['bank_account_ref'] ?? null,
+                ]));
             } else {
                 DB::table($source)->where('id', $id)->update(['payment_id' => $result['payment_id'], 'updated_at' => now()]);
             }
 
-            return $result + ['match_status' => 'matched', 'invoice_status' => $result['status']];
+            return $result + ['match_status' => $manual === null ? 'matched' : 'manual_pending_statement', 'invoice_status' => $result['status']];
         });
     }
 
-    private function post(object $invoice, int $amount, string $channel, string $ref, ?string $notes, ?int $user, ?int $statementId = null, ?int $noticeId = null): array
+    private function post(object $invoice, int $amount, string $channel, string $ref, ?string $notes, ?int $user, ?int $statementId = null, ?int $noticeId = null, ?array $manual = null): array
     {
         $remaining = self::remaining($invoice);
-        if ($amount <= 0 || ($statementId === null && $amount > $remaining)) {
+        if ($amount <= 0 || ($channel === 'cash' && $amount > $remaining)) {
             return $this->error('المبلغ يتجاوز المتبقي على الفاتورة أو غير صالح.');
         }
         $branch = (int) $invoice->branch_id;
@@ -309,25 +347,55 @@ final class BankPaymentService
             'paid_amount' => PaymentAmount::decimal($newPaid), 'status' => $status, 'updated_at' => $now,
         ]);
         if ($statementId !== null) {
-            DB::table('bank_statements')->where('id', $statementId)->update([
-                'match_status' => 'matched', 'matched_payment_id' => $payment, 'reconciled' => true,
-                'move_id' => $move, 'confirmed_at' => $now, 'confirmed_by' => $user, 'updated_at' => $now,
-            ]);
-            DB::table('bank_reconciliation_matches')->insert([
-                'branch_id' => $branch, 'bank_statement_id' => $statementId, 'payment_id' => $payment,
-                'payment_notice_id' => $noticeId, 'matched_amount' => $decimal, 'created_at' => $now, 'updated_at' => $now,
-            ]);
+            $this->linkStatement($branch, $statementId, $payment, $move, $noticeId, $decimal, $user);
         }
-        $this->audit($branch, $user, $statementId === null ? 'payment_recorded' : 'bank_payment_confirmed', 'payment', $payment, [
+        $action = $manual !== null ? 'bank_payment_manually_confirmed' : ($statementId === null ? 'payment_recorded' : 'bank_payment_confirmed');
+        $this->audit($branch, $user, $action, 'payment', $payment, [
             'invoice_id' => $invoice->id, 'receipt_number' => $receipt, 'statement_id' => $statementId,
             'payment_notice_id' => $noticeId, 'move_id' => $move, 'reference_no' => $ref, 'amount' => $decimal,
-        ]);
+            'currency_code' => $invoice->currency_code,
+        ] + ($manual === null ? [] : [
+            'reason' => $manual['reason'], 'evidence_source' => $manual['evidence_source'],
+            'bank_account_ref' => $manual['bank_account_ref'] ?? null,
+        ]));
 
         return [
             'payment_id' => $payment, 'receipt_number' => $receipt, 'status' => $status,
             'paid_amount' => $newPaid / 100, 'remaining_amount' => ($remaining - $allocated) / 100,
             'student_credit_amount' => PaymentAmount::decimal($excess),
         ];
+    }
+
+    public function reconcileManualPayment(int $branch, int $statementId, int $expectedPaymentId, int $user): array
+    {
+        return $this->inBranch($branch, function () use ($branch, $statementId, $expectedPaymentId, $user) {
+            $statement = DB::table('bank_statements')->where('branch_id', $branch)->where('id', $statementId)->lockForUpdate()->first();
+            $candidate = $statement ? $this->classify(collect([$statement]))->first() : null;
+            if (! $candidate || $candidate->match_status !== 'manual_link_ready' || (int) $candidate->manual_candidate_payment_id !== $expectedPaymentId) {
+                return $this->error('لم يعد بند الكشف مطابقاً لسند التحصيل اليدوي، أو سبق ربطه.');
+            }
+            $amount = PaymentAmount::decimal(PaymentAmount::cents($statement->amount));
+            $this->linkStatement($branch, $statementId, $expectedPaymentId, (int) $candidate->manual_candidate_move_id,
+                (int) $candidate->manual_candidate_notice_id, $amount, $user);
+            $this->audit($branch, $user, 'manual_bank_payment_reconciled', 'payment', $expectedPaymentId, [
+                'statement_id' => $statementId, 'reference_no' => $statement->reference_no, 'amount' => $amount,
+            ]);
+
+            return ['payment_id' => $expectedPaymentId, 'match_status' => 'matched'];
+        });
+    }
+
+    private function linkStatement(int $branch, int $statement, int $payment, int $move, ?int $notice, string $amount, ?int $user): void
+    {
+        $now = now();
+        DB::table('bank_statements')->where('id', $statement)->update([
+            'match_status' => 'matched', 'matched_payment_id' => $payment, 'reconciled' => true,
+            'move_id' => $move, 'confirmed_at' => $now, 'confirmed_by' => $user, 'updated_at' => $now,
+        ]);
+        DB::table('bank_reconciliation_matches')->insert([
+            'branch_id' => $branch, 'bank_statement_id' => $statement, 'payment_id' => $payment,
+            'payment_notice_id' => $notice, 'matched_amount' => $amount, 'created_at' => $now, 'updated_at' => $now,
+        ]);
     }
 
     public function import(int $branch, string $bank, string $account, string $currency, array $entries, ?int $user): array
@@ -381,7 +449,12 @@ final class BankPaymentService
                     ->whereIn(DB::raw('UPPER(TRIM(reference_no))'), $chunk->keys()->map(fn ($reference) => (string) $reference)->all());
                 $group = fn ($row) => $this->refKey($row->reference_no);
                 $statements = $byRef('bank_statements')->whereNull('excluded_at')->get()->groupBy($group);
-                $posted = $byRef('payments')->get(['reference_no'])->groupBy($group);
+                $posted = $byRef('payments')->get(['id', 'invoice_id', 'reference_no', 'amount', 'move_id', 'receipt_number'])->groupBy($group);
+                $postedPayments = $posted->flatten(1);
+                $moves = DB::table('account_moves')->where('branch_id', $branch)->where('state', 'posted')
+                    ->whereIn('id', $postedPayments->pluck('move_id')->filter())->get(['id', 'currency_code'])->keyBy('id');
+                $linkedPayments = DB::table('bank_reconciliation_matches')->where('branch_id', $branch)
+                    ->whereIn('payment_id', $postedPayments->pluck('id'))->pluck('payment_id')->flip();
                 $drafts = $byRef('pending_bank_payments')->whereNull('cancelled_at')->get()->groupBy($group);
                 $notices = $byRef('payment_notices')->whereIn('status', ['pending', 'approved'])->get()->groupBy($group);
                 $invoices = DB::table('invoices')->where('branch_id', $branch)->whereIn('id',
@@ -389,13 +462,34 @@ final class BankPaymentService
                 )->get()->keyBy('id');
 
                 foreach ($chunk as $reference => $candidates) {
-                    if ($statements->get($reference)?->count() !== 1 || $posted->has($reference)) {
+                    if ($statements->get($reference)?->count() !== 1) {
                         continue;
                     }
                     $bank = $candidates->first();
                     $draft = $drafts->get($reference, collect());
                     $notice = $notices->get($reference, collect());
                     if ($draft->count() + $notice->count() > 1) {
+                        continue;
+                    }
+                    if ($posted->has($reference)) {
+                        $confirmed = $notice->first();
+                        $payments = $posted->get($reference);
+                        $payment = $payments->first();
+                        $move = $moves->get($payment->move_id);
+                        if ($payments->count() === 1 && $confirmed && $confirmed->status === 'approved'
+                            && (int) $confirmed->manual_payment_id === (int) $payment->id && $move
+                            && (int) $payment->invoice_id === (int) $confirmed->invoice_id && ! $linkedPayments->has($payment->id)
+                            && $bank->reference_no === $payment->reference_no && $bank->currency_code === $move->currency_code
+                            && PaymentAmount::cents($payment->amount) > 0
+                            && PaymentAmount::cents($bank->amount) === PaymentAmount::cents($payment->amount)
+                            && ($confirmed->manual_account_ref === null || $confirmed->manual_account_ref === $bank->bank_account_ref)) {
+                            $bank->match_status = 'manual_link_ready';
+                            $bank->manual_candidate_notice_id = $confirmed->id;
+                            $bank->manual_candidate_payment_id = $payment->id;
+                            $bank->manual_candidate_move_id = $move->id;
+                            $bank->manual_candidate_receipt = $payment->receipt_number;
+                        }
+
                         continue;
                     }
                     $record = $draft->first() ?? $notice->first();
@@ -436,35 +530,72 @@ final class BankPaymentService
     public function withNoticeEvidence(Collection $notices): Collection
     {
         $evidence = collect();
-        foreach ($notices->where('status', 'pending')->groupBy('branch_id') as $branch => $branchNotices) {
+        $manualLinks = collect();
+        $existingReferences = collect();
+        $manualCandidates = $notices->filter(fn ($notice) => $notice->status === 'pending' || $notice->manual_payment_id !== null);
+        foreach ($manualCandidates->groupBy('branch_id') as $branch => $branchNotices) {
             $references = $branchNotices->pluck('reference_no')->map(fn ($ref) => $this->refKey($ref))->unique();
             foreach ($references->chunk(250) as $chunk) {
-                $rows = DB::table('bank_statements')->where('branch_id', $branch)
+                $rows = DB::table('bank_statements')->where('branch_id', $branch)->whereNull('excluded_at')
                     ->whereIn(DB::raw('UPPER(TRIM(reference_no))'), $chunk->values())->get();
-                foreach ($this->classify($rows)->where('match_status', 'ready') as $row) {
-                    if ($row->candidate_notice_id) {
-                        $evidence->put($row->candidate_notice_id, [
-                            'id' => $row->id, 'bank_name' => $row->bank_name, 'bank_account_ref' => $row->bank_account_ref,
-                            'amount' => $row->amount, 'currency_code' => $row->currency_code,
-                            'transaction_date' => $row->transaction_date, 'reference_no' => $row->reference_no,
+                foreach ($this->classify($rows) as $row) {
+                    $existingReferences->put($branch.':'.$this->refKey($row->reference_no), true);
+                    $details = [
+                        'id' => $row->id, 'bank_name' => $row->bank_name, 'bank_account_ref' => $row->bank_account_ref,
+                        'amount' => $row->amount, 'currency_code' => $row->currency_code,
+                        'transaction_date' => $row->transaction_date, 'reference_no' => $row->reference_no,
+                    ];
+                    if ($row->match_status === 'ready' && $row->candidate_notice_id) {
+                        $evidence->put($row->candidate_notice_id, $details + [
                             'candidate_student_credit' => $row->candidate_student_credit,
                             'candidate_applied_amount' => $row->candidate_applied_amount,
+                        ]);
+                    } elseif ($row->match_status === 'manual_link_ready') {
+                        $manualLinks->put($row->manual_candidate_notice_id, $details + [
+                            'payment_id' => $row->manual_candidate_payment_id, 'receipt_number' => $row->manual_candidate_receipt,
                         ]);
                     }
                 }
             }
         }
+        $reconciled = DB::table('bank_reconciliation_matches as links')
+            ->join('bank_statements as statements', 'statements.id', '=', 'links.bank_statement_id')
+            ->whereColumn('links.branch_id', 'statements.branch_id')->whereNotNull('statements.confirmed_at')
+            ->whereIn('links.payment_notice_id', $notices->where('status', 'approved')->pluck('id'))
+            ->pluck('links.payment_notice_id')->flip();
 
-        return $notices->map(function ($notice) use ($evidence) {
+        return $notices->map(function ($notice) use ($evidence, $manualLinks, $existingReferences, $reconciled) {
             $notice->statement_candidate = $evidence->get($notice->id);
+            $notice->manual_link_candidate = $manualLinks->get($notice->id);
+            $notice->match_confirmed = $reconciled->has($notice->id);
+            $notice->manual_confirmation = null;
+            if ($notice->status === 'pending' && ! $existingReferences->has($notice->branch_id.':'.$this->refKey($notice->reference_no))) {
+                $remaining = (PaymentAmount::cents($notice->invoice_net_amount) ?? 0) - (PaymentAmount::cents($notice->invoice_paid_amount) ?? 0);
+                $amount = PaymentAmount::cents($notice->amount);
+                if ($remaining > 0 && $amount > 0 && $notice->invoice_state === 'posted' && in_array($notice->invoice_status, ['unpaid', 'partial'], true)) {
+                    $notice->manual_confirmation = [
+                        'applied_amount' => PaymentAmount::decimal(min($amount, $remaining)),
+                        'student_credit' => PaymentAmount::decimal(max(0, $amount - $remaining)),
+                    ];
+                }
+            }
 
             return $notice;
         });
     }
 
+    public static function unlinkedManualNotices(): Builder
+    {
+        return DB::table('payment_notices as notices')->where('notices.status', 'approved')->whereNotNull('notices.manual_payment_id')
+            ->whereNotExists(function (Builder $links) {
+                $links->selectRaw('1')->from('bank_reconciliation_matches as links')
+                    ->whereColumn('links.branch_id', 'notices.branch_id')->whereColumn('links.payment_id', 'notices.manual_payment_id');
+            });
+    }
+
     public static function summarize(Collection $rows): array
     {
-        return array_replace(array_fill_keys(['matched', 'unmatched', 'amount_mismatch', 'ready', 'review'], 0),
+        return array_replace(array_fill_keys(['matched', 'unmatched', 'amount_mismatch', 'ready', 'review', 'manual_link_ready'], 0),
             $rows->countBy('match_status')->all());
     }
 
