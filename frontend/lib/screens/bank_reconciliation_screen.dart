@@ -491,7 +491,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
     final bankCtrl = TextEditingController(text: 'بنك الخرطوم - بنكك');
     final accountCtrl = TextEditingController();
     final currencyCtrl = TextEditingController();
-    final dateCtrl = TextEditingController();
+    DateTime? statementDate;
     bool submitting = false;
 
     final ok = await showDialog<bool>(
@@ -508,14 +508,37 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                 TextField(controller: refCtrl, decoration: const InputDecoration(labelText: 'رقم المرجع البنكي')),
                 TextField(controller: amountCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'المبلغ')),
                 TextField(controller: currencyCtrl, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'رمز العملة، مثال SDG')),
-                TextField(controller: dateCtrl, keyboardType: TextInputType.datetime, decoration: const InputDecoration(labelText: 'التاريخ في الكشف (YYYY-MM-DD)')),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  key: const Key('bank-statement-date'),
+                  onPressed: submitting ? null : () async {
+                    FocusScope.of(ctx).unfocus();
+                    final today = DateUtils.dateOnly(DateTime.now());
+                    final selected = await showDatePicker(
+                      context: ctx,
+                      initialDate: statementDate ?? today,
+                      firstDate: DateTime(1900),
+                      lastDate: DateTime(2100, 12, 31),
+                      initialEntryMode: DatePickerEntryMode.calendarOnly,
+                      helpText: 'اختر التاريخ المكتوب في كشف البنك',
+                    );
+                    if (selected != null && ctx.mounted) {
+                      update(() => statementDate = selected);
+                    }
+                  },
+                  icon: const Icon(Icons.calendar_today_outlined),
+                  label: Text(statementDate == null
+                      ? 'اختيار تاريخ الكشف'
+                      : 'تاريخ الكشف: ${_ltr(statementDate!.toIso8601String().split('T').first)}'),
+                ),
               ],
             ),
           ),
           actions: [
             TextButton(onPressed: submitting ? null : () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
             FilledButton(
-              onPressed: submitting ? null : () async {
+              onPressed: submitting || statementDate == null ? null : () async {
+                final date = statementDate!.toIso8601String().split('T').first;
                 update(() => submitting = true);
                 try {
                   final result = await ApiClient.instance.importBankStatement({
@@ -527,7 +550,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                       {
                         'reference_no': refCtrl.text.trim(),
                         'amount': amountCtrl.text.trim(),
-                        'transaction_date': dateCtrl.text.trim(),
+                        'transaction_date': date,
                       },
                     ],
                   });
@@ -550,7 +573,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
         ),
       ),
     );
-    for (final controller in [refCtrl, amountCtrl, bankCtrl, accountCtrl, currencyCtrl, dateCtrl]) {
+    for (final controller in [refCtrl, amountCtrl, bankCtrl, accountCtrl, currencyCtrl]) {
       controller.dispose();
     }
     if (ok == true && mounted) _load();
