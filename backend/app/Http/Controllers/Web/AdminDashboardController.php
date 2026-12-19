@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web;
 use App\Http\Controllers\Controller;
 use App\Services\Accounting\BankPaymentService;
 use App\Services\Accounting\PaymentAmount;
+use App\Services\Accounting\PaymentReceiptReviewService;
 use App\Services\Ai\GeminiProxyService;
 use App\Services\AuditLogger;
 use App\Services\PermissionCatalog;
@@ -400,6 +401,23 @@ class AdminDashboardController extends Controller
                 'notice_status' => $noticeStatus,
             ],
         ]));
+    }
+
+    public function analyzePaymentNoticeReceipt(Request $request, int $id, PaymentReceiptReviewService $reader): Response|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        $notice = DB::table('payment_notices')->find($id);
+        abort_unless($notice, 404);
+        $branch = (int) $notice->branch_id;
+        $this->assertBankBranch($request, $user, $branch);
+        $analysis = $reader->analyze($branch, $id);
+
+        return response()->view('admin.receipt-analysis', $this->viewData($request, $user, 'finance', [
+            'analysis' => $analysis, 'noticeId' => $id,
+        ]), $analysis['code'] ?? 200, ['Cache-Control' => 'private, no-store']);
     }
 
     public function paymentNoticeReceipt(Request $request, int $id): Response|StreamedResponse|RedirectResponse
