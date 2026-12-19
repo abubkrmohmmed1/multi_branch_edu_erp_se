@@ -232,10 +232,13 @@ class BankakReceiptReader
         $input = (string) ob_get_clean();
         $isText = in_array($field, ['recipient', 'comment'], true);
         $language = $isText && ! $english ? ($field === 'recipient' && $variant === 2 ? 'ara' : 'ara+eng') : 'eng';
+        if (! $english && ! $isText && $variant > 0) {
+            $language = 'eng+ara';
+        }
         $args = ['tesseract', 'stdin', 'stdout', '-l', $language, '--psm', $isText || $field === 'date_time' ? '6' : '7'];
         if (! $isText && $field !== 'date_time') {
             $args[] = '-c';
-            $args[] = 'tessedit_char_whitelist=0123456789,. ';
+            $args[] = 'tessedit_char_whitelist=0123456789٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹,.٫٬ ';
         }
         $dir = config('services.receipt_ocr.tessdata_dir');
         if (is_string($dir) && $dir !== '') {
@@ -253,17 +256,20 @@ class BankakReceiptReader
 
     private function normalize(string $field, string $value): ?string
     {
-        $value = trim(str_replace(["\u{200E}", "\u{200F}"], '', $value));
+        $value = BankIdentifiers::digits(trim(str_replace(["\u{200E}", "\u{200F}"], '', $value)));
         if ($value === '') {
             return null;
         }
-        if ($field === 'reference_no' || str_ends_with($field, '_account')) {
-            $digits = preg_replace('/[ .]+/', '', $value);
-            $length = $field === 'reference_no' ? 11 : 16;
+        if ($field === 'reference_no') {
+            return preg_match('/\A[0-9]{11}\z/', $value) ? $value : null;
+        }
+        if (str_ends_with($field, '_account')) {
+            $digits = BankIdentifiers::accountNumber($value);
 
-            return preg_match('/\A[0-9]{'.$length.'}\z/', $digits) ? $digits : null;
+            return $digits !== null && in_array(strlen($digits), [7, 16], true) ? $digits : null;
         }
         if ($field === 'amount') {
+            $value = strtr($value, ['٫' => '.', '٬' => ',']);
             if (! preg_match('/\A(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)\.[0-9]{2}\z/', $value)) {
                 return null;
             }
