@@ -114,6 +114,34 @@ class FinanceAndReconciliationTest extends TestCase
         $this->assertDatabaseCount('bank_reconciliation_matches', 1);
     }
 
+    public function test_arabic_indic_reference_matches_legacy_rows_and_does_not_duplicate_them(): void
+    {
+        $this->seed(InitialErpSeeder::class);
+        $accountant = $this->loginAs('accountant@madar.edu');
+        $guardian = $this->loginAs('guardian@madar.edu');
+        $invoice = $this->withToken($accountant)->postJson('/api/v1/invoices', ['student_id' => 1])->assertCreated()->json('id');
+        $notice = $this->withToken($guardian)->postJson('/api/v1/portal/payment-notices', [
+            'invoice_id' => $invoice, 'reference_no' => '٠٢٢٣٤٥٦٧٨٩١', 'amount' => '100000.15',
+        ])->assertCreated()->assertJsonPath('reference_no', '02234567891')->json('id');
+        $this->postJson('/api/v1/portal/payment-notices', [
+            'invoice_id' => $invoice, 'reference_no' => '02234567891', 'amount' => '100000.15',
+        ])->assertUnprocessable();
+        DB::table('payment_notices')->where('id', $notice)->update(['reference_no' => '٠٢٢٣٤٥٦٧٨٩١']);
+        $statement = DB::table('bank_statements')->insertGetId([
+            'branch_id' => 1, 'bank_name' => 'Bankak', 'bank_account_ref' => '٠٠١ ٢٣٤٥', 'currency_code' => 'SDG',
+            'reference_no' => '۰۲۲۳۴۵۶۷۸۹۱', 'amount' => '100000.15', 'transaction_date' => '2026-11-11',
+        ]);
+        $this->withToken($accountant)->postJson('/api/v1/bank-reconciliations/import', [
+            'branch_id' => 1, 'bank_name' => 'Bankak', 'bank_account_ref' => '0012345', 'currency_code' => 'SDG',
+            'entries' => [['reference_no' => '02234567891', 'amount' => '100000.15', 'transaction_date' => '2026-11-11']],
+        ])->assertCreated()->assertJsonPath('summary.repeated', 1);
+        $this->getJson('/api/v1/payment-notices')->assertOk()->assertJsonPath('data.0.statement_candidate.id', $statement);
+        $this->postJson("/api/v1/payment-notices/{$notice}/approve", ['statement_id' => $statement])->assertOk();
+        $this->assertDatabaseHas('bank_statements', ['id' => $statement, 'reference_no' => '۰۲۲۳۴۵۶۷۸۹۱']);
+        $this->assertDatabaseHas('payments', ['invoice_id' => $invoice, 'reference_no' => '02234567891']);
+        $this->assertDatabaseCount('payments', 1);
+    }
+
     public function test_bank_statement_import_and_fiscal_year_closing(): void
     {
         $this->seed(InitialErpSeeder::class);
