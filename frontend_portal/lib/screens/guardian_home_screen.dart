@@ -199,8 +199,9 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                   ? null
                   : () async {
                       final ref = refCtrl.text.trim();
-                      final amount = double.tryParse(amountCtrl.text) ?? 0;
-                      if (ref.isEmpty || amount <= 0) {
+                      final amountText = amountCtrl.text.trim();
+                      final amount = invoiceMinorUnits(amountText);
+                      if (ref.isEmpty || amount == null || amount <= 0) {
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(content: Text(tr(ctx, 'يرجى إدخال المبلغ ورقم مرجع العملية', 'Enter the amount and transfer reference.'))),
@@ -212,7 +213,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                       try {
                         final msg = await PortalApiClient.instance.submitPaymentNotice(
                           invoiceId: int.parse(inv['id'].toString()),
-                          amount: amountCtrl.text.trim(),
+                          amount: amountText,
                           referenceNo: ref,
                           receiptImageBase64: receiptBase64,
                         );
@@ -590,7 +591,8 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                     ..._notices.map((n) {
                       final st = n['status']?.toString() ?? 'pending';
                       final statusLabel = switch (st) {
-                        'approved' => tr(context, 'تم الاعتماد والمطابقة', 'Approved and matched'),
+                        'approved' when n['match_confirmed'] == true => tr(context, 'تم تأكيد المطابقة', 'Match confirmed'),
+                        'approved' => tr(context, 'اعتماد سابق، المطابقة غير مؤكدة', 'Previously approved; match unverified'),
                         'rejected' => tr(context, 'مرفوض من المحاسب', 'Rejected by accountant'),
                         _ => tr(context, 'قيد المراجعة والمطابقة', 'Awaiting review'),
                       };
