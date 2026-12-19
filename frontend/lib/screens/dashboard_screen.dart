@@ -195,6 +195,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  Future<void> _openFiscalLockScreen() async {
+    final assigned = ApiClient.instance.activeBranchId;
+    final choices = _branches.where((branch) => assigned == null || int.tryParse(branch['id'].toString()) == assigned).toList();
+    if (choices.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر التحقق من الفرع. لم يُفتح قفل الفترة.')));
+      return;
+    }
+    final branch = assigned != null
+        ? choices.first
+        : await showDialog<Map<String, dynamic>>(
+            context: context,
+            builder: (ctx) => SimpleDialog(
+              title: const Text('اختر الفرع المراد قفل فترته'),
+              children: [
+                for (final candidate in choices)
+                  SimpleDialogOption(onPressed: () => Navigator.pop(ctx, candidate), child: Text(candidate['name'].toString())),
+              ],
+            ),
+          );
+    if (branch == null || !mounted) return;
+    final id = int.tryParse(branch['id'].toString());
+    if (id == null) return;
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => FiscalClosingScreen(branchId: id, branchName: branch['name'].toString()),
+    ));
+  }
+
   int get _effectiveBranchId =>
       _selectedBranchId ??
       ApiClient.instance.activeBranchId ??
@@ -219,7 +246,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         api.hasPermission('invoices.manage') ||
         api.hasPermission('payments.reconcile') ||
         api.hasPermission('fees.manage') ||
-        api.hasPermission('fiscal.close');
+        (api.hasPermission('fiscal.close') && ['finance_manager', 'super_admin'].contains(api.currentUser?['role']));
 
     final hasAcademicModule = api.hasPermission('students.view') ||
         api.hasPermission('students.admit') ||
@@ -567,13 +594,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               MaterialPageRoute(builder: (_) => BankReconciliationScreen(branchId: _effectiveBranchId)),
                             ),
                           ),
-                        if (api.hasPermission('fiscal.close'))
+                        if ((api.hasPermission('fiscal.close') && ['finance_manager', 'super_admin'].contains(api.currentUser?['role'])))
                           ActionChip(
                             avatar: const Icon(Icons.lock_clock_outlined, size: 18, color: AppTheme.financeFg),
-                            label: const Text('إغلاق السنة وترحيل الأرصدة'),
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute(builder: (_) => FiscalClosingScreen(branchId: _effectiveBranchId)),
-                            ),
+                            label: const Text('قفل فترة الترحيل'),
+                            onPressed: _openFiscalLockScreen,
                           ),
                         if (api.hasPermission('attendance.manage'))
                           ActionChip(

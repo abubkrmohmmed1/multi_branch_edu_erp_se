@@ -323,7 +323,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('إجمالي المفوتر: ${financial['total_billed']} • المحصل: ${financial['total_collected']} • المتبقي: ${financial['total_outstanding']}'),
+                              Text('إجمالي المفوتر: ${financial['total_billed']} • المخصص للفواتير: ${financial['total_collected']} • المتبقي: ${financial['total_outstanding']}'),
                               const SizedBox(height: 6),
                               Text(
                                 'حالة الفواتير — مدفوعة: ${financial['invoices_status']?['paid'] ?? 0} | جزئية: ${financial['invoices_status']?['partial'] ?? 0} | غير مدفوعة: ${financial['invoices_status']?['unpaid'] ?? 0}',
@@ -338,6 +338,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           ),
                         ),
                       ),
+                      for (final credit in financial['student_credit_available_by_currency'] as List? ?? [])
+                        Text('رصيد طلاب غير مخصص: ${credit['unallocated_credit']} ${credit['currency_code']}'),
+                      for (final receipt in financial['payments_by_channel'] as List? ?? [])
+                        Text('إجمالي السندات (${receipt['payment_channel']}): ${receipt['total']} ${receipt['currency_code']}'),
                       if ((financial['branch_breakdown'] as List? ?? []).isNotEmpty) ...[
                         const SizedBox(height: 8),
                         ...List<Map<String, dynamic>>.from(financial['branch_breakdown'] as List).map((b) => Card(
