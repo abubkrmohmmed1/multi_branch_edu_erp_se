@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Services\Accounting\BankPaymentService;
+use App\Services\Accounting\InvoiceRegister;
 use App\Services\Accounting\AnnualInvoiceService;
 use App\Services\Accounting\PaymentAmount;
 use App\Services\Accounting\StudentCreditService;
@@ -21,31 +22,47 @@ class InvoiceController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $query = DB::table('invoices')
-            ->join('students', 'invoices.student_id', '=', 'students.id')
-            ->join('branches', 'invoices.branch_id', '=', 'branches.id')
-            ->select(
-                'invoices.*',
-                'students.full_name as student_name',
-                'students.academic_code',
-                'branches.name as branch_name'
-            );
-
-        $branchId = $this->resolveScopedBranchId($request);
-        if ($branchId !== null) {
-            $query->where('invoices.branch_id', $branchId);
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'min:2', 'max:100'], 'status' => ['nullable', 'in:'.implode(',', InvoiceRegister::STATES)],
+            'page' => ['nullable', 'integer', 'min:1', 'max:200'], 'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'branch_id' => ['nullable', 'integer', 'min:1'],
+            'pagination' => ['nullable', 'in:cursor'], 'cursor' => ['nullable', 'string', 'max:180'],
+        ]);
+        $actor = $request->attributes->get('erp_user');
+        abort_unless($actor['branch_id'] !== null || in_array($actor['role'], ['finance_manager', 'super_admin'], true), 403);
+        $scope = $actor['branch_id'] ?? $this->resolveScopedBranchId($request);
+        $query = InvoiceRegister::filter(InvoiceRegister::query($scope), $scope, trim($filters['q'] ?? ''), $filters['status'] ?? '');
+        if (($filters['pagination'] ?? null) === 'cursor') {
+            $query->select('invoices.id', 'invoices.invoice_number', 'invoices.branch_id', 'invoices.state', 'invoices.status',
+                'invoices.net_amount', 'invoices.paid_amount', 'invoices.currency_code', 'students.full_name as student_name', 'branches.name as branch_name');
+            $page = InvoiceRegister::cursorPage($query, min($filters['per_page'] ?? 25, 50), 'cursor', $filters['cursor'] ?? null);
+            $data = collect($page->items());
+            $meta = ['next_cursor' => $page->nextCursor()?->encode(), 'previous_cursor' => $page->previousCursor()?->encode()];
+        } else {
+            // Preserve the response contract for existing installed clients using numbered pages.
+            $page = $query->orderByDesc('invoices.id')->paginate($filters['per_page'] ?? 50);
+            $data = InvoicePrintMetadata::attach(collect($page->items()));
+            $meta = ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total()];
         }
 
-        $perPage = min(max((int) $request->input('per_page', 50), 1), 100);
-        $paginated = $query->orderByDesc('invoices.id')->paginate($perPage);
-
         return response()->json([
-            'data' => InvoicePrintMetadata::attach(collect($paginated->items())),
-            'meta' => [
-                'current_page' => $paginated->currentPage(),
-                'total' => $paginated->total(),
-            ],
+            'data' => $data->each(function ($inv) {
+                $inv->display_state = InvoiceRegister::state($inv);
+                unset($inv->register_id);
+            }),
+            'meta' => $meta,
         ]);
+    }
+
+    public function show(Request $request, int $id): JsonResponse
+    {
+        $request->validate(['branch_id' => ['nullable', 'integer', 'min:1']]);
+        $actor = $request->attributes->get('erp_user');
+        abort_unless($actor['branch_id'] !== null || in_array($actor['role'], ['finance_manager', 'super_admin'], true), 403);
+        $scope = $actor['branch_id'] ?? $this->resolveScopedBranchId($request);
+        $invoice = InvoiceRegister::query($scope)->where('invoices.id', $id)->firstOrFail();
+
+        return response()->json((array) InvoiceRegister::detail($invoice, $actor['role'], $actor['permissions'], $scope !== null));
     }
 
     public function store(Request $request, AnnualInvoiceService $annual): JsonResponse
