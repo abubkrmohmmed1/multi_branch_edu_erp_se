@@ -89,7 +89,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              tr(context, 'المساعد يجيب فقط عن محتوى هذا الدرس (بحد أقصى 250 حرفاً).', 'The assistant answers only about this lesson (up to 250 characters).'),
+              tr(context, 'اسأل عن هذا الدرس فقط. اكتب حتى 250 حرفاً.', 'The assistant answers only about this lesson (up to 250 characters).'),
               style: TextStyle(fontSize: 12, color: ReviewPalette.of(ctx).navySecondary),
             ),
             const SizedBox(height: 10),
@@ -97,7 +97,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
               controller: ctrl,
               maxLength: 250,
               maxLines: 3,
-              decoration: InputDecoration(labelText: tr(context, 'اكتب سؤالك حول الدرس', 'Your question about this lesson')),
+              decoration: InputDecoration(labelText: tr(context, 'اكتب سؤالك عن الدرس', 'Your question about this lesson')),
             ),
           ],
         ),
@@ -194,7 +194,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(tr(context, 'إجابة المعلم الذكي:', 'Study assistant answer'), style: TextStyle(fontWeight: FontWeight.bold, color: palette.financeFg)),
+            Text(tr(context, 'إجابة مساعد المذاكرة:', 'Study assistant answer'), style: TextStyle(fontWeight: FontWeight.bold, color: palette.financeFg)),
             const SizedBox(height: 4),
             Text(result['answer']?.toString() ?? ''),
             if ((result['tip']?.toString() ?? '').isNotEmpty) ...[
@@ -279,7 +279,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
       context: viewContext,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(tr(context, 'رفع حل الواجب — ${assignment['title'] ?? ''}', 'Submit assignment: ${assignment['title'] ?? ''}')),
+          title: Text(tr(context, 'إرسال حل الواجب — ${assignment['title'] ?? ''}', 'Submit assignment: ${assignment['title'] ?? ''}')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -289,8 +289,8 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                   controller: notesCtrl,
                   maxLines: 3,
                   decoration: InputDecoration(
-                    labelText: tr(context, 'ملاحظات أو إجابة نصية', 'Your answer'),
-                    hintText: tr(context, 'اكتب ملاحظاتك للمعلم (اختياري عند إرفاق ملف)', 'Notes for your teacher (optional when attaching a file)'),
+                    labelText: tr(context, 'اكتب إجابتك', 'Your answer'),
+                    hintText: tr(context, 'يمكنك ترك خانة الإجابة فارغة إذا أرسلت ملفاً.', 'Notes for your teacher (optional when attaching a file)'),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -311,7 +311,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                           });
                         },
                   icon: const Icon(Icons.upload_file, size: 18),
-                  label: Text(tr(context, 'اختيار ملف الحل (PDF أو صورة)', 'Choose a file (PDF or image)')),
+                  label: Text(tr(context, 'إضافة ملف PDF أو صورة للحل', 'Choose a file (PDF or image)')),
                 ),
                 if (pickedFileName != null && pickedFileBytes != null) ...[
                   const SizedBox(height: 8),
@@ -339,7 +339,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                 ] else if ((existing?['file_name']?.toString() ?? '').isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
-                    tr(context, 'الملف المرفوع حالياً: ${existing?['file_name']}', 'Current attachment: ${existing?['file_name']}'),
+                    tr(context, 'الملف الحالي: ${existing?['file_name']}', 'Current attachment: ${existing?['file_name']}'),
                     style: TextStyle(fontSize: 12, color: ReviewPalette.of(ctx).navySecondary),
                   ),
                 ],
@@ -354,7 +354,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                   : () async {
                       if (notesCtrl.text.trim().isEmpty && pickedFileBytes == null) {
                         ScaffoldMessenger.of(ctx).showSnackBar(
-                          SnackBar(content: Text(tr(context, 'يرجى كتابة ملاحظات أو اختيار ملف للحل.', 'Write an answer or attach a file.'))),
+                          SnackBar(content: Text(tr(context, 'اكتب إجابتك أو أضف ملفاً.', 'Write an answer or attach a file.'))),
                         );
                         return;
                       }
@@ -376,7 +376,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                         }
                       }
                     },
-              child: Text(submitting ? tr(context, 'جارٍ الرفع...', 'Uploading…') : tr(context, 'إرسال الحل', 'Submit answer')),
+              child: Text(submitting ? tr(context, 'جارٍ إرسال الحل...', 'Uploading…') : tr(context, 'إرسال الحل', 'Submit answer')),
             ),
           ],
         ),
@@ -398,7 +398,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
         };
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(result['message']?.toString() ?? tr(context, 'تم رفع حل الواجب بنجاح', 'Assignment submitted.'))),
+        SnackBar(content: Text(result['message']?.toString() ?? tr(context, 'تم إرسال حل الواجب', 'Assignment submitted.'))),
       );
     }
   }
@@ -482,8 +482,8 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
           isScrollable: true,
           tabs: [
             Tab(text: tr(context, 'الدروس (${lessons.length})', 'Lessons (${lessons.length})')),
-            Tab(text: tr(context, 'المذكرات PDF (${materials.length})', 'PDF notes (${materials.length})')),
-            Tab(text: tr(context, 'البطاقات (${flashcards.length})', 'Flashcards (${flashcards.length})')),
+            Tab(text: tr(context, 'الملفات (${materials.length})', 'PDF notes (${materials.length})')),
+            Tab(text: tr(context, 'بطاقات المذاكرة (${flashcards.length})', 'Flashcards (${flashcards.length})')),
             Tab(text: tr(context, 'الواجبات (${assignments.length})', 'Assignments (${assignments.length})')),
           ],
         ),
@@ -500,8 +500,8 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                   color: palette.financeBg,
                   child: ListTile(
                     leading: Icon(Icons.auto_awesome_outlined, color: palette.financeFg),
-                    title: Text(tr(context, 'مساعد المذاكرة الذكي المحدود بالدروس', 'Study assistant (lesson content only)')),
-                    subtitle: Text(tr(context, 'متاح الشرح المبسط والتدريب والسؤال في نطاق الدرس • رصيدك اليوم: $remainingToday / $dailyLimit', 'Ask for an explanation, practice or a lesson answer. Today: $remainingToday / $dailyLimit left.')),
+                    title: Text(tr(context, 'مساعد المذاكرة الذكي', 'Study assistant (lesson content only)')),
+                    subtitle: Text(tr(context, 'اطلب شرحاً أو تدريباً أو اسأل عن الدرس. باقي لك اليوم $remainingToday من $dailyLimit.', 'Ask for an explanation, practice or a lesson answer. Today: $remainingToday / $dailyLimit left.')),
                   ),
                 ),
               ...courseVisuals
@@ -512,7 +512,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                       )),
               const SizedBox(height: 10),
               if (lessons.isEmpty)
-                Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(tr(context, 'لا توجد دروس مضافة لهذه المادة بعد.', 'No lessons for this course yet.'))))
+                Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(tr(context, 'لا توجد دروس لهذه المادة بعد.', 'No lessons for this course yet.'))))
               else
                 ...byUnit.entries.map((entry) => Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -557,7 +557,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                                         color: palette.academicBg,
                                         borderRadius: BorderRadius.circular(8),
                                       ),
-                                      child: Text(tr(context, 'ملخص المعلم المعتمد:\n$aiSum', 'Teacher-approved summary:\n$aiSum'), style: const TextStyle(fontSize: 13)),
+                                      child: Text(tr(context, 'ملخص راجعه المعلم:\n$aiSum', 'Teacher-approved summary:\n$aiSum'), style: const TextStyle(fontSize: 13)),
                                     ),
                                   ],
                                   ...[
@@ -611,7 +611,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
 
           // Tab 2: Course PDFs
           materials.isEmpty
-              ? Center(child: Text(tr(context, 'لا توجد مذكرات أو ملفات PDF مرفوعة لهذه المادة بعد.', 'No PDF notes for this course yet.')))
+              ? Center(child: Text(tr(context, 'لا توجد ملفات لهذه المادة بعد.', 'No PDF notes for this course yet.')))
               : ListView.separated(
                   padding: const EdgeInsets.all(20),
                   itemCount: materials.length,
@@ -643,7 +643,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
 
           // Tab 3: Flashcards
           flashcards.isEmpty
-              ? Center(child: Text(tr(context, 'لا توجد بطاقات مذاكرة معتمدة لهذه المادة بعد.', 'No approved flashcards yet.')))
+              ? Center(child: Text(tr(context, 'لا توجد بطاقات جاهزة للمذاكرة بعد.', 'No approved flashcards yet.')))
               : ListView.separated(
                   padding: const EdgeInsets.all(20),
                   itemCount: flashcards.length,
@@ -657,7 +657,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                       child: ListTile(
                         leading: Icon(isBack ? Icons.lightbulb_outline : Icons.style_outlined, color: palette.navyPrimary),
                         title: Text(isBack ? (f['back_text']?.toString() ?? '') : (f['front_text']?.toString() ?? '')),
-                        subtitle: Text(isBack ? tr(context, 'الإجابة (اضغط للرجوع للسؤال)', 'Answer (tap for question)') : tr(context, 'السؤال / المفهوم (اضغط لإظهار الإجابة)', 'Question (tap for answer)')),
+                        subtitle: Text(isBack ? tr(context, 'اضغط للرجوع إلى السؤال', 'Answer (tap for question)') : tr(context, 'اضغط لرؤية الإجابة', 'Question (tap for answer)')),
                         onTap: () => setState(() {
                           if (isBack) {
                             _flippedCards.remove(fid);
@@ -672,7 +672,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
 
           // Tab 4: Assignments
           assignments.isEmpty
-              ? Center(child: Text(tr(context, 'لا توجد واجبات منزلية لهذه المادة حالياً.', 'No assignments for this course.')))
+              ? Center(child: Text(tr(context, 'لا توجد واجبات الآن.', 'No assignments for this course.')))
               : ListView.separated(
                   padding: const EdgeInsets.all(20),
                   itemCount: assignments.length,
@@ -756,7 +756,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                                 FilledButton.icon(
                                                                     onPressed: () => _showSubmitAssignmentDialog(context, i, a),
                                   icon: const Icon(Icons.upload_file, size: 16),
-                                  label: Text(isSubmitted ? tr(context, 'تحديث حل الواجب', 'Update submission') : tr(context, 'رفع حل الواجب', 'Submit assignment')),
+                                  label: Text(isSubmitted ? tr(context, 'تعديل حل الواجب', 'Update submission') : tr(context, 'إرسال حل الواجب', 'Submit assignment')),
                                 ),
                               ],
                             ),

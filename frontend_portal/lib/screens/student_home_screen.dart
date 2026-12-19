@@ -136,9 +136,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         selectedIndex: _tabIndex,
         onDestinationSelected: (i) => setState(() => _tabIndex = i),
         destinations: [
-          NavigationDestination(icon: const Icon(Icons.menu_book_outlined), label: tr(context, 'المواد والدروس', 'Courses')),
-          NavigationDestination(icon: const Icon(Icons.schedule_outlined), label: tr(context, 'الجدول والحضور', 'Schedule')),
-          NavigationDestination(icon: const Icon(Icons.workspace_premium_outlined), label: tr(context, 'الاختبارات والنتائج', 'Results')),
+          NavigationDestination(icon: const Icon(Icons.menu_book_outlined), label: tr(context, 'المواد', 'Courses')),
+          NavigationDestination(icon: const Icon(Icons.schedule_outlined), label: tr(context, 'الحصص والحضور', 'Schedule')),
+          NavigationDestination(icon: const Icon(Icons.workspace_premium_outlined), label: tr(context, 'الامتحانات والنتائج', 'Results')),
         ],
       ),
       body: _loading
@@ -192,7 +192,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                     : (_feeStatus!['status'] == 'partial' ? palette.hrFg : palette.errorFg),
                               ),
                             ),
-                            title: Text(tr(context, 'وضع سداد الرسوم الدراسية', 'School fee status')),
+                            title: Text(tr(context, 'حالة الرسوم', 'School fee status')),
                             subtitle: Text(tr(context, _feeStatus!['label_ar']?.toString() ?? '', switch (_feeStatus!['status']) {
                               'no_invoices' => 'No fees due right now.',
                               'paid' => 'Fees paid in full.',
@@ -212,18 +212,18 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                             color: palette.financeBg,
                             child: ListTile(
                               leading: Icon(Icons.auto_awesome_outlined, color: palette.financeFg),
-                              title: Text(tr(context, 'المساعد الذكي للمذاكرة (محدود بالدروس)', 'Study assistant (lesson content only)')),
+                              title: Text(tr(context, 'مساعد المذاكرة الذكي', 'Study assistant (lesson content only)')),
                               subtitle: Text(
-                                tr(context, 'رصيدك اليومي: متبقي ${_aiQuota['remaining_today'] ?? 0} من ${_aiQuota['daily_limit'] ?? 5} • اضغط على أي مادة لفتح الدروس والبطاقات', 'Daily allowance: ${_aiQuota['remaining_today'] ?? 0} of ${_aiQuota['daily_limit'] ?? 5} left. Open a course for lessons and cards.'),
+                                tr(context, 'باقي لك اليوم ${_aiQuota['remaining_today'] ?? 0} من ${_aiQuota['daily_limit'] ?? 5} استخدامات. اختر مادة لفتح دروسها وبطاقاتها.', 'Daily allowance: ${_aiQuota['remaining_today'] ?? 0} of ${_aiQuota['daily_limit'] ?? 5} left. Open a course for lessons and cards.'),
                               ),
                             ),
                           ),
                           const SizedBox(height: 12),
                         ],
-                        Text(tr(context, 'المواد والمقررات (${_courses.length})', 'Courses (${_courses.length})'), style: Theme.of(context).textTheme.titleMedium),
+                        Text(tr(context, 'المواد (${_courses.length})', 'Courses (${_courses.length})'), style: Theme.of(context).textTheme.titleMedium),
                         const SizedBox(height: 10),
                         if (_courses.isEmpty)
-                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'لا توجد مواد مسجلة لصفك بعد.', 'No courses are listed for your grade yet.'))))
+                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'لم تُضف مواد لصفك بعد.', 'No courses are listed for your grade yet.'))))
                         else
                           ..._courses.map((c) {
                             final token = c['color_token']?.toString();
@@ -296,7 +296,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                         Text(tr(context, 'الجدول الأسبوعي (${_timetable.length} حصص)', 'Weekly schedule (${_timetable.length})'), style: Theme.of(context).textTheme.titleMedium),
                         const SizedBox(height: 8),
                         if (_timetable.isEmpty)
-                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'لم يُضاف الجدول الأسبوعي بعد.', 'No weekly schedule yet.'))))
+                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'الجدول الأسبوعي غير جاهز بعد.', 'No weekly schedule yet.'))))
                         else
                           ..._dayLabels.entries.map((dayEntry) {
                             final daySlots = _timetable.where((t) => t['day_of_week'] == dayEntry.key).toList();
@@ -327,10 +327,10 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                             );
                           }),
                         const SizedBox(height: 16),
-                        Text(tr(context, 'سجل الحضور الأخير (${_attendances.length})', 'Recent attendance (${_attendances.length})'), style: Theme.of(context).textTheme.titleMedium),
+                        Text(tr(context, 'آخر أيام الحضور (${_attendances.length})', 'Recent attendance (${_attendances.length})'), style: Theme.of(context).textTheme.titleMedium),
                         const SizedBox(height: 8),
                         if (_attendances.isEmpty)
-                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'لا توجد سجلات حضور مسجلة بعد.', 'No attendance records yet.'))))
+                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'لم يُسجّل الحضور بعد.', 'No attendance records yet.'))))
                         else
                           ..._attendances.map((a) {
                             final st = a['status']?.toString() ?? 'present';
@@ -351,10 +351,10 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
                       // TAB 2: Exams, Results & Positive Conduct
                       if (_tabIndex == 2) ...[
-                        Text(tr(context, 'الامتحانات المجدولة (${_exams.length})', 'Upcoming exams (${_exams.length})'), style: Theme.of(context).textTheme.titleMedium),
+                        Text(tr(context, 'الامتحانات القادمة (${_exams.length})', 'Upcoming exams (${_exams.length})'), style: Theme.of(context).textTheme.titleMedium),
                         const SizedBox(height: 8),
                         if (_exams.isEmpty)
-                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'لا توجد امتحانات مجدولة حالياً.', 'No exams scheduled.'))))
+                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'لا توجد امتحانات قادمة.', 'No exams scheduled.'))))
                         else
                           ..._exams.map((ex) => Card(
                                 child: ListTile(
@@ -363,14 +363,14 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                     child: Icon(Icons.assignment_turned_in_outlined, color: palette.financeFg),
                                   ),
                                   title: Text('${ex['title']}'),
-                                  subtitle: Text(tr(context, '${ex['subject_name'] ?? ''} • الدرجة العظمى: ${ex['max_score']} • الزمن: ${ex['duration_minutes']} د', '${ex['subject_name'] ?? ''} • Max: ${ex['max_score']} • ${ex['duration_minutes']} min')),
+                                  subtitle: Text(tr(context, '${ex['subject_name'] ?? ''} • أعلى درجة: ${ex['max_score']} • الزمن: ${ex['duration_minutes']} د', '${ex['subject_name'] ?? ''} • Max: ${ex['max_score']} • ${ex['duration_minutes']} min')),
                                 ),
                               )),
                         const SizedBox(height: 16),
                         Text(tr(context, 'الدرجات والنتائج (${_grades.length})', 'Grades (${_grades.length})'), style: Theme.of(context).textTheme.titleMedium),
                         const SizedBox(height: 8),
                         if (_grades.isEmpty)
-                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'لم ترصد درجات بعد.', 'No grades recorded yet.'))))
+                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'لم تُضف درجات بعد.', 'No grades recorded yet.'))))
                         else
                           ..._grades.map((g) => Card(
                                 child: ListTile(
@@ -384,7 +384,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                               )),
                         if (_behaviors.isNotEmpty) ...[
                           const SizedBox(height: 16),
-                          Text(tr(context, 'الملاحظات السلوكية (${_behaviors.length})', 'Behavior notes (${_behaviors.length})'), style: Theme.of(context).textTheme.titleMedium),
+                          Text(tr(context, 'ملاحظات المعلمين (${_behaviors.length})', 'Behavior notes (${_behaviors.length})'), style: Theme.of(context).textTheme.titleMedium),
                           const SizedBox(height: 8),
                           ..._behaviors.map((b) => Card(
                                 child: ListTile(
