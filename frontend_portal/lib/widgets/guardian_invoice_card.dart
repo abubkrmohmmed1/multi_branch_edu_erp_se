@@ -13,11 +13,13 @@ class GuardianInvoiceCard extends StatelessWidget {
     required this.invoice,
     required this.showCurrency,
     required this.onBankakNotice,
+    this.printAction,
   });
 
   final Map<String, dynamic> invoice;
   final bool showCurrency;
   final VoidCallback onBankakNotice;
+  final Widget? printAction;
 
   static String _format(BuildContext context, int? units) => units == null
       ? tr(context, 'غير متاح', 'Unavailable')
@@ -149,6 +151,10 @@ class GuardianInvoiceCard extends StatelessWidget {
                 ),
                 label: Text(tr(context, 'إشعار بنكك', 'Bankak notice')),
               ),
+            ],
+            if (printAction != null) ...[
+              const SizedBox(height: 8),
+              printAction!,
             ],
           ],
         ),

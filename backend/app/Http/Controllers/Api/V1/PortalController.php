@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\Accounting\BankPaymentService;
 use App\Services\Accounting\PaymentAmount;
 use App\Services\Ai\GeminiProxyService;
+use App\Services\InvoicePrintMetadata;
 use App\Services\PermissionCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -50,7 +51,7 @@ class PortalController extends Controller
                 ->orderByDesc('id')
                 ->get(['id', 'branch_id', 'student_id', 'invoice_number', 'academic_year', 'gross_amount',
                     'discount_amount', 'net_amount', 'paid_amount', 'currency_code', 'status', 'state', 'due_date',
-                    'billing_kind', 'created_at', 'updated_at']);
+                    'billing_kind', 'issued_by_name', 'created_at', 'updated_at']);
 
             $attendances = empty($studentIds) ? collect() : DB::table('attendances')
                 ->whereIn('student_id', $studentIds)
@@ -91,7 +92,7 @@ class PortalController extends Controller
             return response()->json([
                 'role' => 'guardian',
                 'students' => $students,
-                'invoices' => $invoices,
+                'invoices' => InvoicePrintMetadata::attach($invoices),
                 'attendances' => $attendances,
                 'grades' => $grades,
                 'behaviors' => $behaviors,

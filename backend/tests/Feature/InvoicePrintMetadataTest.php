@@ -1,0 +1,148 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\InvoicePrintMetadata;
+use Database\Seeders\InitialErpSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+final class InvoicePrintMetadataTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const CONTACT = '/admin/institution/invoice-print-contact';
+
+    private function user(string $role): object
+    {
+        return DB::table('users')->where('email', $role.'@madar.edu')->first();
+    }
+
+    private function token(string $role): string
+    {
+        return $this->postJson('/api/v1/auth/login', [
+            'email' => $role.'@madar.edu',
+            'password' => 'password123',
+        ])->assertOk()->json('token');
+    }
+
+    private function invoiceRow(string $number, int $branchId, int $studentId): int
+    {
+        return DB::table('invoices')->insertGetId([
+            'invoice_number' => $number, 'branch_id' => $branchId, 'student_id' => $studentId,
+            'academic_year' => '2026-2027', 'currency_code' => 'SDG',
+            'gross_amount' => '20.25', 'net_amount' => '20.25', 'paid_amount' => '0.10',
+            'status' => 'partial', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    public function test_only_a_scoped_super_admin_can_manage_profiles(): void
+    {
+        $this->seed(InitialErpSeeder::class);
+        $this->get(self::CONTACT)->assertRedirect('/admin/login');
+        $this->post(self::CONTACT, ['print_branch_id' => 1])->assertRedirect('/admin/login');
+        $this->withSession(['admin_user_id' => $this->user('accountant')->id]);
+        $this->get(self::CONTACT)->assertForbidden();
+        $this->post(self::CONTACT, ['print_branch_id' => 1])->assertForbidden();
+        $admin = $this->user('admin');
+        $this->withSession(['admin_user_id' => $admin->id]);
+        $this->get('/admin/institution')->assertOk()->assertSee(self::CONTACT, false);
+        $this->get(self::CONTACT)->assertOk()->assertSee('بيانات المدرسة الافتراضية');
+        $this->post(self::CONTACT, ['print_branch_id' => 1, 'phones' => 'Test abc'])
+            ->assertSessionHasErrors('phones');
+        $this->post(self::CONTACT, ['print_branch_id' => 1, 'social_links' => 'http://example.invalid/'])
+            ->assertSessionHasErrors('social_links');
+        $this->post(self::CONTACT, ['address' => 'wrong scope'])->assertSessionHasErrors('print_branch_id');
+        $this->assertDatabaseCount('invoice_print_contacts', 0);
+
+        DB::table('users')->where('id', $admin->id)->update(['branch_id' => 1]);
+        $this->get(self::CONTACT)->assertOk()->assertDontSee('بيانات المدرسة الافتراضية');
+        $this->get(self::CONTACT.'?print_branch_id=2')->assertForbidden();
+        $this->post(self::CONTACT, ['print_branch_id' => 2])->assertForbidden();
+        $this->post(self::CONTACT, ['print_branch_id' => ''])->assertForbidden();
+        $this->post(self::CONTACT, ['print_branch_id' => 1, 'address' => 'Authorized branch address'])
+            ->assertRedirect(self::CONTACT.'?print_branch_id=1');
+        $this->assertDatabaseHas('invoice_print_contacts', ['scope' => 'branch:1', 'branch_id' => 1]);
+
+        $log = DB::table('audit_logs')->where('action', 'invoice_print_contact_updated')->first();
+        $this->assertSame($admin->id, $log->user_id);
+        $this->assertSame(1, $log->branch_id);
+        $this->assertSame(['scope' => 'branch:1'], json_decode($log->payload, true));
+    }
+
+    public function test_invoice_lists_get_print_profile_by_invoice_branch_and_do_not_leak_other_households(): void
+    {
+        $this->seed(InitialErpSeeder::class);
+        $this->withSession(['admin_user_id' => $this->user('admin')->id]);
+        $this->post(self::CONTACT, [
+            'print_branch_id' => '', 'address' => 'School address QA',
+            'phones' => "+249 000 001\n+249 000 002", 'social_links' => 'https://example.invalid/school',
+        ])->assertRedirect(self::CONTACT);
+        $this->post(self::CONTACT, [
+            'print_branch_id' => 1, 'address' => 'Branch one address QA',
+            'phones' => '', 'social_links' => "https://example.invalid/branch-one\nhttps://example.invalid/branch-one",
+        ])->assertRedirect(self::CONTACT.'?print_branch_id=1');
+        $this->post(self::CONTACT, [
+            'print_branch_id' => 2, 'address' => 'Branch two secret marker QA',
+        ])->assertRedirect(self::CONTACT.'?print_branch_id=2');
+        $this->get(self::CONTACT.'?print_branch_id=1')->assertOk()
+            ->assertSee('Branch one address QA')->assertDontSee('Branch two secret marker QA');
+
+        $id = $this->invoiceRow('QA-LEGACY-1', 1, 1);
+        $otherStudent = DB::table('students')->insertGetId([
+            'branch_id' => 2, 'academic_code' => 'QA-OTHER-HOUSEHOLD',
+            'full_name' => 'Unrelated student', 'grade_level' => 'الثالث الثانوي',
+        ]);
+        $this->invoiceRow('QA-OTHER-2', 2, $otherStudent);
+        $expected = [
+            'address' => 'Branch one address QA',
+            'phones' => ['+249 000 001', '+249 000 002'],
+            'social_links' => ['https://example.invalid/branch-one'],
+        ];
+        $this->withToken($this->token('accountant'))->getJson('/api/v1/invoices')->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $id)
+            ->assertJsonPath('data.0.issued_by_name', null)->assertJsonPath('data.0.print_contact', $expected)
+            ->assertDontSee('Branch two secret marker QA');
+        $this->withToken($this->token('guardian'))->getJson('/api/v1/portal/overview')->assertOk()
+            ->assertJsonCount(1, 'invoices')->assertJsonPath('invoices.0.id', $id)
+            ->assertJsonPath('invoices.0.issued_by_name', null)->assertJsonPath('invoices.0.print_contact', $expected)
+            ->assertDontSee('QA-OTHER-2')->assertDontSee('Branch two secret marker QA');
+
+        // Clearing all branch fields inherits the three school defaults.
+        $this->post(self::CONTACT, ['print_branch_id' => 1])->assertRedirect(self::CONTACT.'?print_branch_id=1');
+        $legacy = InvoicePrintMetadata::attach(collect([DB::table('invoices')->find($id)]))->first();
+        $this->assertSame('School address QA', $legacy->print_contact['address']);
+        $this->assertSame(['https://example.invalid/school'], $legacy->print_contact['social_links']);
+        $this->assertNull($legacy->issued_by_name);
+    }
+
+    public function test_standard_and_extra_fee_invoices_snapshot_the_authenticated_issuer(): void
+    {
+        $this->seed(InitialErpSeeder::class);
+        $accountant = $this->user('accountant');
+        $standard = $this->withToken($this->token('accountant'))->postJson('/api/v1/invoices', [
+            'student_id' => 1, 'issued_by_name' => 'Not the authenticated issuer',
+        ])->assertCreated()->json('id');
+        DB::table('users')->where('id', $accountant->id)->update(['name' => 'Renamed later']);
+        $this->assertDatabaseHas('invoices', ['id' => $standard, 'issued_by_name' => $accountant->name]);
+
+        $finance = $this->user('finance');
+        $input = [
+            'amount' => '20.10', 'academic_year' => '2026-2027', 'currency_code' => 'SDG',
+            'reason' => 'Extra fee QA', 'request_key' => (string) Str::uuid(), 'issued_by_name' => 'Not the authenticated issuer',
+        ];
+        $this->withToken($this->token('finance'))->withHeader('X-Branch-Id', '1')
+            ->postJson('/api/v1/students/1/additional-fee-invoices', $input)->assertCreated()
+            ->assertJsonPath('data.issued_by_name', $finance->name);
+        DB::table('users')->where('id', $finance->id)->update(['name' => 'Finance renamed later']);
+        $this->postJson('/api/v1/students/1/additional-fee-invoices', $input)->assertOk()
+            ->assertJsonPath('data.issued_by_name', $finance->name);
+        $this->assertDatabaseCount('invoices', 2);
+        $this->assertDatabaseCount('payments', 0);
+        $this->withToken($this->token('guardian'))->getJson('/api/v1/portal/overview')->assertOk()
+            ->assertJsonPath('invoices.0.issued_by_name', $finance->name)
+            ->assertJsonPath('invoices.1.issued_by_name', $accountant->name);
+    }
+}

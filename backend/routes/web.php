@@ -50,5 +50,7 @@ Route::prefix('admin')->middleware('audit.mutation')->group(function () {
     Route::get('/audit-logs', [AdminDashboardController::class, 'auditLogs']);
 
     Route::get('/institution', [AdminDashboardController::class, 'institution']);
+    Route::get('/institution/invoice-print-contact', [AdminDashboardController::class, 'invoicePrintContact'])->name('admin.invoice-print-contact');
+    Route::post('/institution/invoice-print-contact', [AdminDashboardController::class, 'updateInvoicePrintContact'])->name('admin.invoice-print-contact.store');
     Route::post('/roles/{code}', [AdminDashboardController::class, 'updateRole']);
 });

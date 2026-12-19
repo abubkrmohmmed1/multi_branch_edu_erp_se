@@ -8,6 +8,7 @@ use App\Services\Accounting\JournalPostingService;
 use App\Services\Accounting\PaymentAmount;
 use App\Services\Accounting\StudentCreditService;
 use App\Services\FinancialSettingService;
+use App\Services\InvoicePrintMetadata;
 use App\Traits\EnforcesBranchIsolation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -39,7 +40,7 @@ class InvoiceController extends Controller
         $paginated = $query->orderByDesc('invoices.id')->paginate($perPage);
 
         return response()->json([
-            'data' => $paginated->items(),
+            'data' => InvoicePrintMetadata::attach(collect($paginated->items())),
             'meta' => [
                 'current_page' => $paginated->currentPage(),
                 'total' => $paginated->total(),
@@ -98,12 +99,15 @@ class InvoiceController extends Controller
 
         $currencyCode = $fee->currency_code ?? $settings['default_currency'] ?? $branch->currency_code ?? 'SDG';
 
-        $id = DB::transaction(function () use ($student, $invoiceNumber, $academicYear, $gross, $taxAmount, $discountAmount, $netAmount, $currencyCode, $validated, $dueDays, $ledger) {
+        $issuer = InvoicePrintMetadata::cleanText($request->attributes->get('erp_user')['name'] ?? null);
+
+        $id = DB::transaction(function () use ($student, $invoiceNumber, $academicYear, $gross, $taxAmount, $discountAmount, $netAmount, $currencyCode, $validated, $dueDays, $ledger, $issuer) {
             DB::table('branches')->where('id', $student->branch_id)->lockForUpdate()->first();
             $id = DB::table('invoices')->insertGetId([
                 'branch_id' => $student->branch_id,
                 'student_id' => $student->id,
                 'invoice_number' => $invoiceNumber,
+                'issued_by_name' => $issuer,
                 'academic_year' => $academicYear,
                 'gross_amount' => $gross + $taxAmount,
                 'discount_amount' => $discountAmount,

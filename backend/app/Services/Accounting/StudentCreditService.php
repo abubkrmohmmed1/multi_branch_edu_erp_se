@@ -2,6 +2,7 @@
 
 namespace App\Services\Accounting;
 
+use App\Services\InvoicePrintMetadata;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -36,6 +37,7 @@ final class StudentCreditService
             $move = $this->ledger->postInvoiceMove($branch, $decimal, now()->toDateString(), $currency, $number, $studentId);
             $id = DB::table('invoices')->insertGetId([
                 'branch_id' => $branch, 'student_id' => $studentId, 'invoice_number' => $number,
+                'issued_by_name' => InvoicePrintMetadata::cleanText(DB::table('users')->where('id', $approver)->value('name')),
                 'academic_year' => $input['academic_year'], 'gross_amount' => $decimal, 'net_amount' => $decimal,
                 'discount_amount' => 0, 'paid_amount' => 0, 'currency_code' => $currency, 'status' => 'unpaid',
                 'state' => 'posted', 'move_id' => $move, 'billing_kind' => 'additional_fee',

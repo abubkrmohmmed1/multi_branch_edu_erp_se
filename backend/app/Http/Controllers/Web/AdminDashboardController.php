@@ -8,6 +8,7 @@ use App\Services\Accounting\PaymentAmount;
 use App\Services\Accounting\PaymentReceiptReviewService;
 use App\Services\Ai\GeminiProxyService;
 use App\Services\AuditLogger;
+use App\Services\InvoicePrintMetadata;
 use App\Services\PermissionCatalog;
 use App\Services\SudaneseVisualPackService;
 use Illuminate\Http\RedirectResponse;
@@ -858,6 +859,69 @@ class AdminDashboardController extends Controller
             'allPermissions' => PermissionCatalog::ALL_PERMISSIONS,
             'coreFeatures' => PermissionCatalog::CORE_FEATURES,
         ]));
+    }
+
+    public function invoicePrintContact(Request $request): View|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        $branchId = $this->invoicePrintBranch($request, $user);
+        $profile = InvoicePrintMetadata::decode(DB::table('invoice_print_contacts')
+            ->where('scope', InvoicePrintMetadata::scope($branchId))->value('profile'));
+
+        return view('admin.invoice-print-contact', $this->viewData($request, $user, 'institution', [
+            'printBranchId' => $branchId,
+            'profile' => $profile,
+        ]));
+    }
+
+    public function updateInvoicePrintContact(Request $request): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        $branchId = $this->invoicePrintBranch($request, $user, saving: true);
+        $fields = $request->validate([
+            'address' => ['nullable', 'string', 'max:255'],
+            'phones' => ['nullable', 'string', 'max:160'],
+            'social_links' => ['nullable', 'string', 'max:670'],
+        ]);
+        $profile = InvoicePrintMetadata::fromForm($fields);
+        DB::table('invoice_print_contacts')->upsert([[
+            'scope' => InvoicePrintMetadata::scope($branchId),
+            'branch_id' => $branchId,
+            'profile' => json_encode($profile, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            'updated_at' => now(),
+        ]], ['scope'], ['profile', 'updated_at']);
+        AuditLogger::logAction($request, 'invoice_print_contact_updated', 'invoice_print_contact', $branchId,
+            ['scope' => InvoicePrintMetadata::scope($branchId)], $branchId,
+            ['id' => $user->id, 'name' => $user->name, 'role' => $user->role, 'branch_id' => $user->branch_id]);
+
+        return redirect()->route('admin.invoice-print-contact', ['print_branch_id' => $branchId])
+            ->with('status_msg', 'تم حفظ بيانات التواصل التي تظهر على الفواتير.');
+    }
+
+    private function invoicePrintBranch(Request $request, object $user, bool $saving = false): ?int
+    {
+        abort_unless($user->role === 'super_admin', 403);
+        $values = $request->validate([
+            'print_branch_id' => [$saving ? 'present' : 'sometimes', 'nullable', 'integer', 'exists:branches,id'],
+        ]);
+        $selected = $values['print_branch_id'] ?? null;
+        if (! $request->has('print_branch_id') && ! $saving) {
+            $selected = $user->branch_id;
+        }
+        if ($selected === null) {
+            abort_unless($this->isGlobalScope($user), 403);
+
+            return null;
+        }
+        $this->assertBranchAccess($user, (int) $selected);
+
+        return (int) $selected;
     }
 
     public function updateRole(Request $request, string $code): RedirectResponse

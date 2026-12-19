@@ -22,6 +22,9 @@
                 <tr><th>الحد الشهري لرموز AI</th><td>{{ number_format((int) ($institution->ai_monthly_token_limit ?? 250000)) }}</td></tr>
             </tbody>
         </table>
+        @if($adminUser->role === 'super_admin')
+            <a href="{{ route('admin.invoice-print-contact') }}" class="btn btn-outline" style="margin-top:12px;">بيانات التواصل على الفواتير</a>
+        @endif
     </div>
 
     <div class="card">

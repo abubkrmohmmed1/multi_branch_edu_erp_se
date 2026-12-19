@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:madar_invoice/madar_invoice.dart';
 import 'package:madar_ui/madar_ui.dart';
 import '../main.dart';
 import '../services/api_client.dart';
@@ -349,6 +350,9 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                               Text(inv['branch_name'].toString()),
                           ],
                           actions: [
+                            InvoicePrintButton(invoice: InvoicePrintData.fromInvoice(inv,
+                              institution: ApiClient.instance.institution?['name']?.toString(),
+                              logoSource: ApiClient.instance.institution?['logo_url']?.toString())),
                             if (isPaid) Chip(label: Text(tr(context, 'مدفوعة', 'Paid'))),
                             if (!isPaid && canSubmitNotice)
                               OutlinedButton(onPressed: () => _showStaffNoticeDialog(inv),
