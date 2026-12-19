@@ -62,6 +62,31 @@ final class InvoicePrintMetadataTest extends TestCase
         $this->assertDatabaseHas('invoice_print_contacts', ['scope' => 'branch:1', 'branch_id' => 1]);
     }
 
+    public function test_social_links_are_optional_and_bare_domains_are_saved_as_https(): void
+    {
+        $this->seed(InitialErpSeeder::class);
+        $this->withSession(['admin_user_id' => $this->user('admin')->id]);
+        $form = ['print_branch_id' => '', 'address' => 'School QA address', 'phones' => '+249 000 001'];
+        $this->post(self::CONTACT, $form)->assertRedirect(self::CONTACT)->assertSessionHasNoErrors();
+        $this->assertSame([], json_decode(DB::table('invoice_print_contacts')->where('scope', 'school')->value('profile'), true)['social_links']);
+
+        $this->post(self::CONTACT, [...$form, 'social_links' => implode("\r\n", [
+            'tiktok.com/@example-school', 'www.example.com/school', 'HTTPS://example.invalid/links',
+        ])])->assertRedirect(self::CONTACT)->assertSessionHasNoErrors();
+        $stored = DB::table('invoice_print_contacts')->where('scope', 'school')->value('profile');
+        $this->assertSame([
+            'https://tiktok.com/@example-school', 'https://www.example.com/school', 'https://example.invalid/links',
+        ], json_decode($stored, true)['social_links']);
+
+        foreach (['http://example.invalid/account', '@example-school', 'www.', 'https://user:pw@example.invalid/account',
+            'example.invalid/'.str_repeat('a', 137), 'example.invalid/a other.invalid/b'] as $invalid) {
+            $this->post(self::CONTACT, [...$form, 'social_links' => $invalid])->assertSessionHasErrors('social_links');
+        }
+        $this->post(self::CONTACT, [...$form, 'social_links' => implode("\n", array_map(fn ($i) => 'example.invalid/'.$i, range(1, 5)))])
+            ->assertSessionHasErrors('print_contact');
+        $this->assertSame($stored, DB::table('invoice_print_contacts')->where('scope', 'school')->value('profile'));
+    }
+
     public function test_only_a_scoped_super_admin_can_manage_profiles(): void
     {
         $this->seed(InitialErpSeeder::class);

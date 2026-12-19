@@ -43,8 +43,9 @@
             <textarea id="print-phones" name="phones" dir="ltr" rows="4" maxlength="160">{{ old('phones', implode("\n", $profile['phones'])) }}</textarea>
         </div>
         <div class="field" style="margin-bottom:12px;">
-            <label for="print-social">روابط التواصل الاجتماعي (حتى 4 روابط HTTPS، رابط في كل سطر)</label>
-            <textarea id="print-social" name="social_links" dir="ltr" rows="4" maxlength="670">{{ old('social_links', implode("\n", $profile['social_links'])) }}</textarea>
+            <label for="print-social">روابط التواصل الاجتماعي (اختياري، حتى 4 روابط، رابط في كل سطر)</label>
+            <textarea id="print-social" name="social_links" dir="ltr" rows="4" maxlength="670" aria-describedby="print-social-hint" placeholder="www.example.com/school">{{ old('social_links', implode("\n", $profile['social_links'])) }}</textarea>
+            <p id="print-social-hint">يمكنك لصق الرابط بدون HTTPS، ويضيفه النظام تلقائياً. الحد 160 حرفاً للرابط الكامل.</p>
         </div>
         <button type="submit" class="btn">حفظ بيانات الطباعة</button>
     </form>
