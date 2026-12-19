@@ -33,7 +33,7 @@ class FinanceAndReconciliationTest extends TestCase
             'amount' => 700000,
             'payment_channel' => 'bankak',
             'reference_no' => 'BNK-994021',
-        ])->assertStatus(201)->assertJsonPath('status', 'partial');
+        ])->assertStatus(201)->assertJsonPath('status', 'pending_match');
 
         // Duplicate reference_no rejected
         $this->withToken($accToken)->postJson("/api/v1/invoices/{$invId}/payments", [
@@ -68,13 +68,25 @@ class FinanceAndReconciliationTest extends TestCase
 
         $this->withToken($accToken)->getJson('/api/v1/payment-notices')->assertJsonCount(2, 'data');
 
-        $this->withToken($accToken)->postJson("/api/v1/payment-notices/{$n1}/approve")
-            ->assertStatus(200)
-            ->assertJsonPath('invoice_status', 'partial');
+        $this->withToken($accToken)->postJson("/api/v1/payment-notices/{$n1}/approve", ['statement_id' => 999])
+            ->assertUnprocessable()->assertJsonPath('match_status', 'review');
+        $this->assertDatabaseCount('payments', 0);
 
-        $this->withToken($accToken)->postJson("/api/v1/payment-notices/{$n2}/approve")
-            ->assertStatus(200)
-            ->assertJsonPath('invoice_status', 'paid');
+        $this->withToken($accToken)->postJson('/api/v1/bank-reconciliations/import', [
+            'branch_id' => 1, 'bank_name' => 'بنكك', 'bank_account_ref' => 'MAIN-SDG', 'currency_code' => 'SDG',
+            'entries' => [
+                ['reference_no' => 'BNK-GUARD-01', 'amount' => 500000, 'transaction_date' => '2026-11-30'],
+                ['reference_no' => 'BNK-STAFF-02', 'amount' => 750000, 'transaction_date' => '2026-11-30'],
+            ],
+        ])->assertCreated()->assertJsonPath('summary.ready', 2)->assertJsonPath('summary.matched', 0);
+        foreach ([[$n1, 'BNK-GUARD-01', 'partial'], [$n2, 'BNK-STAFF-02', 'paid']] as [$id, $ref, $status]) {
+            $statement = DB::table('bank_statements')->where('reference_no', $ref)->value('id');
+            $receipt = $this->withToken($accToken)->postJson("/api/v1/payment-notices/{$id}/approve", ['statement_id' => $statement])
+                ->assertOk()->assertJsonPath('invoice_status', $status)->json('receipt_number');
+            $this->assertDatabaseHas('account_moves', ['ref' => $receipt]);
+        }
+        $this->assertDatabaseCount('payments', 2);
+        $this->assertDatabaseCount('bank_reconciliation_matches', 2);
     }
 
     public function test_bank_statement_import_and_fiscal_year_closing(): void
@@ -91,12 +103,17 @@ class FinanceAndReconciliationTest extends TestCase
 
         $this->withToken($finToken)->postJson('/api/v1/bank-reconciliations/import', [
             'branch_id' => 1,
-            'bank_name' => 'بنك الخرطوم - بنكك',
+            'bank_name' => 'بنك الخرطوم - بنكك', 'bank_account_ref' => 'MAIN-SDG', 'currency_code' => 'SDG',
             'entries' => [
                 ['reference_no' => 'BNK-771001', 'amount' => 500000, 'transaction_date' => '2026-11-30'],
                 ['reference_no' => 'BNK-999888', 'amount' => 300000, 'transaction_date' => '2026-11-30'],
             ],
-        ])->assertStatus(201)->assertJsonPath('summary.matched', 1)->assertJsonPath('summary.unmatched', 1);
+        ])->assertStatus(201)->assertJsonPath('summary.ready', 1)->assertJsonPath('summary.unmatched', 1);
+
+        $draft = DB::table('pending_bank_payments')->where('reference_no', 'BNK-771001')->value('id');
+        $statement = DB::table('bank_statements')->where('reference_no', 'BNK-771001')->value('id');
+        $this->withToken($finToken)->postJson("/api/v1/bank-payments/{$draft}/confirm", ['statement_id' => $statement])
+            ->assertOk()->assertJsonPath('match_status', 'matched');
 
         $this->withToken($finToken)->postJson('/api/v1/fiscal-closings/close-year', [
             'branch_id' => 1,

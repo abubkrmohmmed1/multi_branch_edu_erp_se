@@ -17,6 +17,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
   late final TabController _tabCtrl;
   List<Map<String, dynamic>> _notices = [];
   List<Map<String, dynamic>> _rows = [];
+  List<Map<String, dynamic>> _pendingPayments = [];
   Map<String, dynamic> _summary = {'matched': 0, 'unmatched': 0, 'amount_mismatch': 0};
   bool _loading = true;
   String? _error;
@@ -24,7 +25,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 2, vsync: this);
+    _tabCtrl = TabController(length: 3, vsync: this);
     _load();
   }
 
@@ -45,6 +46,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
       if (mounted) {
         setState(() {
           _rows = List<Map<String, dynamic>>.from(recData['data'] as List);
+          _pendingPayments = List<Map<String, dynamic>>.from(recData['pending_payments'] as List? ?? []);
           _summary = Map<String, dynamic>.from(recData['summary'] as Map);
           _notices = notices;
         });
@@ -56,14 +58,31 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
     }
   }
 
-  Future<void> _approve(int id) async {
+  Future<void> _confirmMatch(Map<String, dynamic> statement, {int? noticeId}) async {
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تأكيد المطابقة والترحيل'),
+        content: Text('${_statementDetails(statement)}\n'
+            'الفاتورة: ${_ltr(statement['candidate_invoice_number'])}\n'
+            'أكد بعد مراجعة الحساب والمرجع والمبلغ في كشف البنك.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تأكيد المطابقة')),
+        ],
+      ),
+    );
+    if (agreed != true || !mounted) return;
     try {
-      final res = await ApiClient.instance.approvePaymentNotice(id);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${res['message']} (${res['receipt_number']})')),
-        );
-      }
+      final api = ApiClient.instance;
+      final statementId = int.parse(statement['id'].toString());
+      final res = noticeId != null
+          ? await api.approvePaymentNotice(noticeId, statementId)
+          : await api.confirmBankPayment(int.parse(statement['pending_payment_id'].toString()), statementId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${res['message']} (${res['receipt_number']})')),
+      );
       _load();
     } catch (e) {
       if (mounted) {
@@ -72,6 +91,20 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
         );
       }
     }
+  }
+
+  String _ltr(Object? value) => '\u2066${value ?? ''}\u2069';
+
+  String _statementDetails(Map<String, dynamic> row) =>
+      '${row['bank_name']} • الحساب: ${_ltr(row['bank_account_ref'] ?? 'غير مذكور')}\n'
+      'المرجع: ${_ltr(row['reference_no'])}\n'
+      'المبلغ: ${_ltr("${row['amount']} ${row['currency_code'] ?? ''}")}\n'
+      'تاريخ الكشف: ${_ltr(row['transaction_date'])}';
+
+  Map<String, dynamic>? _noticeCandidate(Map<String, dynamic> notice) {
+    final evidence = notice['statement_candidate'];
+    if (evidence is! Map<String, dynamic>) return null;
+    return {...evidence, 'candidate_invoice_number': notice['invoice_number']};
   }
 
   Future<void> _reject(int id) async {
@@ -88,6 +121,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
   Future<void> _showReceiptPreviewDialog(Map<String, dynamic> notice) async {
     final noticeId = int.parse(notice['id'].toString());
     final status = notice['status']?.toString() ?? 'pending';
+    final candidate = _noticeCandidate(notice);
     final futureBytes = ApiClient.instance.fetchPaymentNoticeReceiptBytes(noticeId);
 
     await showDialog(
@@ -163,14 +197,15 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
               },
               child: const Text('رفض'),
             ),
-            FilledButton.icon(
-              onPressed: () async {
-                Navigator.pop(ctx);
-                await _approve(noticeId);
-              },
-              icon: const Icon(Icons.check_circle_outline, size: 18),
-              label: const Text('اعتماد وإصدار سند قبض'),
-            ),
+            if (candidate != null)
+              FilledButton.icon(
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  await _confirmMatch(candidate, noticeId: noticeId);
+                },
+                icon: const Icon(Icons.check_circle_outline, size: 18),
+                label: const Text('مراجعة المطابقة'),
+              ),
           ],
         ],
       ),
@@ -201,7 +236,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
     int selectedInvoiceId = int.parse(openInvoices.first['id'].toString());
     final firstInv = openInvoices.first;
     final initialRem = (num.parse(firstInv['net_amount'].toString()) - num.parse(firstInv['paid_amount'].toString())).toDouble();
-    final amountCtrl = TextEditingController(text: initialRem.toStringAsFixed(0));
+    final amountCtrl = TextEditingController(text: initialRem.toStringAsFixed(2));
     final refCtrl = TextEditingController();
     Uint8List? receiptBytes;
     String? receiptBase64;
@@ -235,14 +270,14 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                           final rem = (num.parse(inv['net_amount'].toString()) - num.parse(inv['paid_amount'].toString())).toDouble();
                           setDialogState(() {
                             selectedInvoiceId = v;
-                            amountCtrl.text = rem.toStringAsFixed(0);
+                            amountCtrl.text = rem.toStringAsFixed(2);
                           });
                         },
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: amountCtrl,
-                  keyboardType: TextInputType.number,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(labelText: 'المبلغ المحوّل'),
                 ),
                 const SizedBox(height: 10),
@@ -305,7 +340,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                       try {
                         final res = await ApiClient.instance.submitStaffPaymentNotice(
                           invoiceId: selectedInvoiceId,
-                          amount: double.tryParse(amountCtrl.text) ?? 0,
+                          amount: amountCtrl.text.trim(),
                           referenceNo: refCtrl.text.trim(),
                           receiptImageBase64: receiptBase64,
                         );
@@ -341,59 +376,78 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
     final refCtrl = TextEditingController();
     final amountCtrl = TextEditingController();
     final bankCtrl = TextEditingController(text: 'بنك الخرطوم - بنكك');
+    final accountCtrl = TextEditingController();
+    final currencyCtrl = TextEditingController();
+    final dateCtrl = TextEditingController();
+    bool submitting = false;
 
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('استيراد بند كشف حساب بنكي للمطابقة'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: bankCtrl, decoration: const InputDecoration(labelText: 'اسم البنك')),
-              const SizedBox(height: 10),
-              TextField(controller: refCtrl, decoration: const InputDecoration(labelText: 'رقم المرجع البنكي')),
-              const SizedBox(height: 10),
-              TextField(controller: amountCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'المبلغ')),
-            ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => AlertDialog(
+          title: const Text('استيراد بند من كشف البنك للمراجعة'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: bankCtrl, decoration: const InputDecoration(labelText: 'اسم البنك')),
+                TextField(controller: accountCtrl, decoration: const InputDecoration(labelText: 'رمز الحساب في الكشف')),
+                TextField(controller: refCtrl, decoration: const InputDecoration(labelText: 'رقم المرجع البنكي')),
+                TextField(controller: amountCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'المبلغ')),
+                TextField(controller: currencyCtrl, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'رمز العملة، مثال SDG')),
+                TextField(controller: dateCtrl, keyboardType: TextInputType.datetime, decoration: const InputDecoration(labelText: 'التاريخ في الكشف (YYYY-MM-DD)')),
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-          FilledButton(
-            onPressed: () async {
-              try {
-                await ApiClient.instance.importBankStatement({
-                  'branch_id': widget.branchId,
-                  'bank_name': bankCtrl.text.trim(),
-                  'entries': [
-                    {
-                      'reference_no': refCtrl.text.trim(),
-                      'amount': double.tryParse(amountCtrl.text) ?? 0,
-                      'transaction_date': DateTime.now().toIso8601String().split('T').first,
-                    },
-                  ],
-                });
-                if (ctx.mounted) Navigator.pop(ctx, true);
-              } catch (e) {
-                if (ctx.mounted) {
-                  ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(e.toString())));
+          actions: [
+            TextButton(onPressed: submitting ? null : () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: submitting ? null : () async {
+                update(() => submitting = true);
+                try {
+                  final result = await ApiClient.instance.importBankStatement({
+                    'branch_id': widget.branchId,
+                    'bank_name': bankCtrl.text.trim(),
+                    'bank_account_ref': accountCtrl.text.trim(),
+                    'currency_code': currencyCtrl.text.trim().toUpperCase(),
+                    'entries': [
+                      {
+                        'reference_no': refCtrl.text.trim(),
+                        'amount': amountCtrl.text.trim(),
+                        'transaction_date': dateCtrl.text.trim(),
+                      },
+                    ],
+                  });
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(result['message'].toString())),
+                    );
+                  }
+                } catch (e) {
+                  if (ctx.mounted) {
+                    update(() => submitting = false);
+                    ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(e.toString())));
+                  }
                 }
-              }
-            },
-            child: const Text('مطابقة الآن'),
-          ),
-        ],
+              },
+              child: const Text('استيراد للمراجعة'),
+            ),
+          ],
+        ),
       ),
     );
-    if (ok == true) _load();
+    for (final controller in [refCtrl, amountCtrl, bankCtrl, accountCtrl, currencyCtrl, dateCtrl]) {
+      controller.dispose();
+    }
+    if (ok == true && mounted) _load();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('المطابقة البنكية واعتماد التحويلات'),
+        title: const Text('المطابقة البنكية'),
         actions: [
           IconButton(
             tooltip: 'رفع إشعار تحويل بنكي',
@@ -403,12 +457,14 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
         ],
         bottom: TabBar(
           controller: _tabCtrl,
+          isScrollable: true,
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white70,
           indicatorColor: Colors.white,
           tabs: [
             Tab(text: 'إشعارات التحويل (${_notices.where((n) => n['status'] == 'pending').length})'),
-            const Tab(text: 'مطابقة كشوف البنك'),
+            const Tab(text: 'كشوف البنك'),
+            Tab(text: 'سداد معلّق (${_pendingPayments.length})'),
           ],
         ),
       ),
@@ -417,7 +473,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
         foregroundColor: Colors.white,
         onPressed: _showImportDialog,
         icon: const Icon(Icons.upload_file_outlined),
-        label: const Text('استيراد ومطابقة بند'),
+        label: const Text('استيراد بند للمراجعة'),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -435,14 +491,16 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                             itemBuilder: (context, i) {
                               final n = _notices[i];
                               final status = n['status']?.toString() ?? 'pending';
+                              final candidate = _noticeCandidate(n);
                               return Card(
                                 child: Padding(
                                   padding: const EdgeInsets.all(16),
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Row(
-                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      Wrap(
+                                        spacing: 8,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
                                         children: [
                                           Text('${n['student_name']} • ${n['invoice_number']}',
                                               style: Theme.of(context).textTheme.titleMedium),
@@ -466,14 +524,16 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                                       ],
                                       if (status == 'pending') ...[
                                         const SizedBox(height: 12),
-                                        Row(
+                                        if (candidate == null) const Text('لا يوجد بند كشف مؤهل للتأكيد.'),
+                                        Wrap(
+                                          spacing: 10,
                                           children: [
-                                            FilledButton.icon(
-                                              onPressed: () => _approve(int.parse(n['id'].toString())),
-                                              icon: const Icon(Icons.check_circle_outline, size: 18),
-                                              label: const Text('اعتماد وإصدار سند قبض'),
-                                            ),
-                                            const SizedBox(width: 10),
+                                            if (candidate != null)
+                                              FilledButton.icon(
+                                                onPressed: () => _confirmMatch(candidate, noticeId: int.parse(n['id'].toString())),
+                                                icon: const Icon(Icons.check_circle_outline, size: 18),
+                                                label: const Text('مراجعة المطابقة'),
+                                              ),
                                             OutlinedButton(
                                               onPressed: () => _reject(int.parse(n['id'].toString())),
                                               child: const Text('رفض'),
@@ -497,7 +557,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                               const SizedBox(width: 12),
                               Expanded(child: _statCard('غير مسجل', _summary['unmatched'].toString(), AppTheme.hrBg, AppTheme.hrFg)),
                               const SizedBox(width: 12),
-                              Expanded(child: _statCard('فرق مبلغ', _summary['amount_mismatch'].toString(), AppTheme.inventoryBg, AppTheme.inventoryFg)),
+                              Expanded(child: _statCard('للمراجعة', ((_summary['review'] as int? ?? 0) + (_summary['ready'] as int? ?? 0) + (_summary['amount_mismatch'] as int? ?? 0)).toString(), AppTheme.inventoryBg, AppTheme.inventoryFg)),
                             ],
                           ),
                           const SizedBox(height: 16),
@@ -510,13 +570,24 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                                     itemBuilder: (context, i) {
                                       final r = _rows[i];
                                       final status = r['match_status']?.toString() ?? 'unmatched';
+                                      final label = switch (status) {
+                                        'matched' => 'مطابق مؤكد',
+                                        'ready' => 'بانتظار التأكيد',
+                                        'amount_mismatch' => 'فرق مبلغ',
+                                        'review' => 'للمراجعة',
+                                        _ => 'غير مسجل',
+                                      };
                                       return Card(
                                         child: ListTile(
-                                          title: Text('${r['bank_name']} • مرجع: ${r['reference_no']}'),
-                                          subtitle: Text('المبلغ: ${r['amount']} • التاريخ: ${r['transaction_date']}'),
-                                          trailing: Chip(
-                                            label: Text(status == 'matched' ? 'مطابق' : (status == 'amount_mismatch' ? 'فرق مبلغ' : 'غير مسجل')),
-                                          ),
+                                          title: Text(label),
+                                          subtitle: Text(_statementDetails(r)),
+                                          trailing: status == 'ready' && r['pending_payment_id'] != null
+                                              ? IconButton(
+                                                  tooltip: 'مراجعة المطابقة',
+                                                  icon: const Icon(Icons.fact_check_outlined),
+                                                  onPressed: () => _confirmMatch(r),
+                                                )
+                                              : null,
                                         ),
                                       );
                                     },
@@ -525,6 +596,19 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                         ],
                       ),
                     ),
+                    _pendingPayments.isEmpty
+                        ? const Center(child: Text('لا توجد دفعات مباشرة معلّقة.'))
+                        : ListView.builder(
+                            padding: const EdgeInsets.all(16),
+                            itemCount: _pendingPayments.length,
+                            itemBuilder: (context, i) {
+                              final payment = _pendingPayments[i];
+                              return Card(child: ListTile(
+                                title: Text('فاتورة ${payment['invoice_number']} • ${payment['amount']} ${payment['currency_code']}'),
+                                subtitle: Text('المرجع: ${payment['reference_no']}\nبانتظار المطابقة في تبويب كشوف البنك. لم يرحّل السداد.'),
+                              ));
+                            },
+                          ),
                   ],
                 ),
     );

@@ -332,7 +332,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                                 'إشعارات بنكك — معلقة: ${financial['notices']?['pending'] ?? 0} | معتمدة: ${financial['notices']?['approved'] ?? 0} | مرفوضة: ${financial['notices']?['rejected'] ?? 0}',
                               ),
                               Text(
-                                'مطابقة البنك — متطابقة: ${financial['reconciliations']?['matched'] ?? 0} | غير مطابقة: ${financial['reconciliations']?['unmatched'] ?? 0} | فرق مبلغ: ${financial['reconciliations']?['amount_mismatch'] ?? 0}',
+                                'مطابقة البنك: مؤكدة ${financial['reconciliations']?['matched'] ?? 0} | غير مطابقة: ${financial['reconciliations']?['unmatched'] ?? 0} | فرق مبلغ: ${financial['reconciliations']?['amount_mismatch'] ?? 0} | بانتظار التأكيد: ${financial['reconciliations']?['ready'] ?? 0} | للمراجعة: ${financial['reconciliations']?['review'] ?? 0}',
                               ),
                             ],
                           ),

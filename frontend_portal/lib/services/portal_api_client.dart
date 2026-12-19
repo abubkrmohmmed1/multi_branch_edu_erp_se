@@ -79,7 +79,7 @@ class PortalApiClient {
 
   Future<String> submitPaymentNotice({
     required int invoiceId,
-    required double amount,
+    required String amount,
     required String referenceNo,
     String bankName = 'بنك الخرطوم - بنكك',
     String? receiptImageBase64,
