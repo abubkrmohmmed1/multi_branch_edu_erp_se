@@ -27,6 +27,8 @@ final class PeriodLockService
                 ->whereDate('created_at', '<=', $date)->whereNull('payment_id')->whereNull('cancelled_at')->count();
             $pending += DB::table('payment_notices')->where('branch_id', $branch)
                 ->whereDate('created_at', '<=', $date)->where('status', 'pending')->count();
+            $pending += BankPaymentService::unlinkedManualNotices()->where('notices.branch_id', $branch)
+                ->whereDate('notices.reviewed_at', '<=', $date)->count();
             if ($pending > 0) {
                 throw ValidationException::withMessages(['locked_through' => 'توجد مطابقة أو دفعات معلّقة قبل نهاية الفترة. راجعها قبل القفل.']);
             }
