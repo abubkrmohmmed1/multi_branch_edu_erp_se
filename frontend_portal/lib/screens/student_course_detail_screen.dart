@@ -418,7 +418,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Theme(data: AppTheme.light, child: InteractiveVisualWidget.fromAsset(
+        InteractiveVisualWidget.fromAsset(
           asset,
           loadImageBytes: (kind == 'raster' && assetId != null && lessonId > 0)
               ? () => PortalApiClient.instance.fetchLessonVisualBytes(lessonId, assetId)
@@ -430,7 +430,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
               SnackBar(content: Text(tr(context, 'تم حفظ الصورة: $saved', 'Saved image: $saved'))),
             );
           },
-        )),
+        ),
         Align(
           alignment: AlignmentDirectional.centerEnd,
           child: TextButton.icon(
@@ -623,8 +623,8 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                     return Card(
                       child: ListTile(
                         leading: CircleAvatar(
-                          backgroundColor: const Color(0xFFFEE2E2),
-                          child: Icon(Icons.picture_as_pdf_outlined, color: palette.error),
+                          backgroundColor: ReviewPalette.of(context).errorBg,
+                          child: Icon(Icons.picture_as_pdf_outlined, color: palette.errorFg),
                         ),
                         title: Text(m['title']?.toString() ?? ''),
                         subtitle: Text('$fileName (${((num.tryParse(m['file_size'].toString()) ?? 0) / 1024).toStringAsFixed(0)} KB)'),
