@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'screens/login_screen.dart';
 import 'theme/app_theme.dart';
 
-final ValueNotifier<Locale> staffAppLocale = ValueNotifier(const Locale('ar'));
+final staffUiPreferences = UiPreferences('staff');
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await staffUiPreferences.restore();
   runApp(const MadarErpApp());
 }
 
@@ -14,9 +17,10 @@ class MadarErpApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<Locale>(
-      valueListenable: staffAppLocale,
-      builder: (context, locale, _) {
+    return ListenableBuilder(
+      listenable: staffUiPreferences,
+      builder: (context, _) {
+        final locale = staffUiPreferences.locale;
         return MaterialApp(
           title: locale.languageCode == 'ar'
               ? 'مدار الأفرع — نظام إدارة المؤسسات التعليمية'
