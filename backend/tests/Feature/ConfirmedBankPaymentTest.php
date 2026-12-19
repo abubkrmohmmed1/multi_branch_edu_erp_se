@@ -171,7 +171,10 @@ class ConfirmedBankPaymentTest extends TestCase
     public function test_a_second_invoice_cannot_claim_same_pending_reference_and_approved_notice_cannot_be_rejected(): void
     {
         $first = $this->setupInvoice();
-        $second = $this->postJson('/api/v1/invoices', ['student_id' => 1])->assertCreated()->json('id');
+        $student = (array) DB::table('students')->find(1);
+        unset($student['id']);
+        $student['academic_code'] = 'STU-SECOND-BANK-TEST';
+        $second = $this->postJson('/api/v1/invoices', ['student_id' => DB::table('students')->insertGetId($student)])->assertCreated()->json('id');
         $this->signIn('guardian@madar.edu');
         $notice = $this->postJson('/api/v1/portal/payment-notices', [
             'invoice_id' => $first, 'amount' => '7.10', 'reference_no' => 'TX-01',

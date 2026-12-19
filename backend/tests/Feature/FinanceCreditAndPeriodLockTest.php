@@ -29,10 +29,18 @@ class FinanceCreditAndPeriodLockTest extends TestCase
 
     private function additionalFee(string $amount, string $year = '2026-2027'): int
     {
+        $number = 'EXF-LEGACY-'.Str::random(12);
+        $move = app(JournalPostingService::class)->postInvoiceMove(1, $amount, now()->toDateString(), 'SDG', $number, 1);
         $data = ['amount' => $amount, 'academic_year' => $year, 'currency_code' => 'SDG', 'reason' => 'Verified additional fee', 'request_key' => (string) Str::uuid()];
-        $id = $this->postJson('/api/v1/students/1/additional-fee-invoices', $data)->assertCreated()->json('data.id');
+        $id = DB::table('invoices')->insertGetId([
+            'branch_id' => 1, 'student_id' => 1, 'invoice_number' => $number, 'academic_year' => $year,
+            'gross_amount' => $amount, 'net_amount' => $amount, 'discount_amount' => 0, 'paid_amount' => 0,
+            'currency_code' => 'SDG', 'status' => 'unpaid', 'state' => 'posted', 'move_id' => $move,
+            'billing_kind' => 'additional_fee', 'billing_reason' => $data['reason'], 'billing_request_key' => $data['request_key'],
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
         $this->postJson('/api/v1/students/1/additional-fee-invoices', $data)->assertOk()->assertJsonPath('data.id', $id);
-
+        $this->postJson('/api/v1/students/1/additional-fee-invoices', array_replace($data, ['request_key' => (string) Str::uuid()]))->assertUnprocessable();
         return $id;
     }
 
@@ -48,7 +56,6 @@ class FinanceCreditAndPeriodLockTest extends TestCase
         $this->seed(InitialErpSeeder::class);
         $this->login();
         $invoice = $this->invoice();
-        $ordinarySameYear = $this->invoice();
         $draft = $this->postJson("/api/v1/invoices/{$invoice}/payments", [
             'amount' => '1250050.15', 'payment_channel' => 'bankak', 'reference_no' => 'CREDIT-001',
         ])->assertCreated()->json('pending_payment_id');
@@ -72,10 +79,13 @@ class FinanceCreditAndPeriodLockTest extends TestCase
         $this->assertMoveLine($credit->move_id, '1200', 0, 1250000);
         $this->assertMoveLine($credit->move_id, '2300', 0, 50.15);
 
+        $this->postJson("/api/v1/invoices/{$invoice}/annual-items", [
+            'label' => 'Books', 'amount' => '2.35', 'request_key' => (string) Str::uuid(), 'reason' => 'Verified annual addition',
+        ])->assertCreated();
         $extra = $this->additionalFee('20.10');
         $this->assertDatabaseHas('invoices', ['id' => $extra, 'billing_kind' => 'additional_fee', 'paid_amount' => 0]);
         $this->postJson("/api/v1/student-credits/{$credit->id}/allocate", [
-            'invoice_id' => $ordinarySameYear, 'amount' => '1.00', 'request_key' => (string) Str::uuid(), 'reason' => 'Wrong year',
+            'invoice_id' => $invoice, 'amount' => '1.00', 'request_key' => (string) Str::uuid(), 'reason' => 'Wrong year',
         ])->assertUnprocessable();
         $allocation = ['invoice_id' => $extra, 'amount' => '20.10', 'request_key' => (string) Str::uuid(), 'reason' => 'Selected fee'];
         $move = $this->postJson("/api/v1/student-credits/{$credit->id}/allocate", $allocation)->assertCreated()->json('data.move_id');
@@ -176,7 +186,12 @@ class FinanceCreditAndPeriodLockTest extends TestCase
         $this->postJson('/api/v1/fiscal-closings/lock-period', $input)->assertCreated()->assertJsonPath('locked_through', $date);
         $this->postJson('/api/v1/fiscal-closings/lock-period', $input)->assertUnprocessable();
         $this->assertDatabaseCount('account_moves', 1);
-        $this->postJson('/api/v1/invoices', ['student_id' => 1])->assertUnprocessable()->assertJsonValidationErrors('posting_date');
+        $this->postJson('/api/v1/invoices', ['student_id' => 1])->assertOk()->assertJsonPath('id', $invoice);
+        $secondStudent = (array) DB::table('students')->find(1);
+        unset($secondStudent['id']);
+        $secondStudent['academic_code'] = 'STU-LOCK-TEST';
+        $otherId = DB::table('students')->insertGetId($secondStudent);
+        $this->postJson('/api/v1/invoices', ['student_id' => $otherId])->assertUnprocessable()->assertJsonValidationErrors('posting_date');
         $this->postJson("/api/v1/invoices/{$invoice}/payments", ['amount' => '10.10', 'payment_channel' => 'cash'])
             ->assertUnprocessable()->assertJsonValidationErrors('posting_date');
         $this->postJson("/api/v1/invoices/{$invoice}/credit-note", ['amount' => '1.00', 'request_key' => (string) Str::uuid(), 'reason' => 'Locked'])

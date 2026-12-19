@@ -161,8 +161,12 @@ class Odoo17AccountingTest extends TestCase
         $this->assertLedgerBalanced($ctx['branch_id']);
 
         // 4. Credit note reversal on a fresh unpaid invoice
+        $secondStudent = (array) DB::table('students')->find($ctx['student_id']);
+        unset($secondStudent['id']);
+        $secondStudent['academic_code'] = 'STU-SECOND-CREDIT-TEST';
+        $secondId = DB::table('students')->insertGetId($secondStudent);
         $inv2Res = $this->withHeaders($ctx['headers'])->postJson('/api/v1/invoices', [
-            'student_id' => $ctx['student_id'],
+            'student_id' => $secondId,
             'fee_structure_id' => $ctx['fee_id'],
             'academic_year' => '2026-2027',
         ]);
