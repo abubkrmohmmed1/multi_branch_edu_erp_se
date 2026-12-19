@@ -56,6 +56,11 @@
                         <td>
                             @if($n->has_receipt_image)
                                 <a href="/admin/payment-notices/{{ $n->id }}/receipt" target="_blank" class="btn btn-outline btn-sm">فتح الإيصال</a>
+                                <form method="POST" action="/admin/payment-notices/{{ $n->id }}/analyze-receipt" style="margin:5px 0;">
+                                    @csrf
+                                    <button type="submit" class="btn btn-outline btn-sm">قراءة بيانات الإيصال</button>
+                                </form>
+                                @if($n->receipt_reference_missing)<small>رقم العملية غير ظاهر في الصورة.</small>@endif
                                 <img src="/admin/payment-notices/{{ $n->id }}/receipt" alt="إيصال {{ $n->reference_no }}" class="receipt-thumb" />
                             @else
                                 <span style="font-size:12px;color:var(--text-muted);">لا توجد صورة مرفقة</span>

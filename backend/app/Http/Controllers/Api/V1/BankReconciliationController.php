@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Services\Accounting\BankPaymentService;
 use App\Services\Accounting\PaymentAmount;
+use App\Services\Accounting\PaymentReceiptReviewService;
 use App\Traits\EnforcesBranchIsolation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -242,6 +243,14 @@ class BankReconciliationController extends Controller
         }
 
         return response()->json(['message' => 'تم رفض إشعار الدفع.']);
+    }
+
+    public function analyzeReceipt(Request $request, int $id, PaymentReceiptReviewService $reader): JsonResponse
+    {
+        $result = $reader->analyze((int) $request->attributes->get('bank_branch_id'), $id);
+
+        return response()->json(isset($result['error']) ? ['message' => $result['error']] : $result,
+            $result['code'] ?? 200, ['Cache-Control' => 'private, no-store']);
     }
 
     public function receiptImage(Request $request, int $id): JsonResponse|Response

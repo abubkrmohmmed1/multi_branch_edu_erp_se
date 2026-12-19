@@ -208,8 +208,11 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${result['message']}$receipt')));
       await _load();
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -224,6 +227,56 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
       }
     }
+  }
+
+  Future<void> _showReceiptAnalysis(Map<String, dynamic> notice) async {
+    final analysis = ApiClient.instance.analyzePaymentNoticeReceipt(int.parse(notice['id'].toString()), branchId: widget.branchId);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('قراءة بيانات الإيصال'),
+        content: FutureBuilder<Map<String, dynamic>>(
+          future: analysis,
+          builder: (ctx, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const SizedBox(height: 64, child: Center(child: CircularProgressIndicator()));
+            }
+            if (snapshot.hasError) return Text(snapshot.error.toString().replaceFirst('Exception: ', ''));
+            final result = snapshot.data!;
+            if (result['supported'] != true) return const Text('تعذرت قراءة هذا الشكل. راجع الصورة يدوياً.');
+            final fields = result['fields'] as Map<String, dynamic>;
+            final declared = result['declared'] as Map<String, dynamic>;
+            final uncertain = result['uncertain_fields'] as List;
+            const titles = <String, String>{
+              'reference_no': 'رقم العملية', 'date_time': 'التاريخ والوقت', 'from_account': 'من حساب',
+              'to_account': 'إلى حساب', 'recipient': 'اسم المستلم', 'amount': 'المبلغ', 'comment': 'التعليق',
+            };
+            return SingleChildScrollView(child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('اقتراح قراءة فقط. لا يثبت التحويل ولا يرحّل سداداً.'),
+                if (result['transaction_number_missing'] == true)
+                  const Text('رقم العملية غير ظاهر. اطلب صورة الإيصال كاملة أو تحقق من الرقم يدوياً.'),
+                if (result['transaction_number_unverified'] == true && result['transaction_number_missing'] != true)
+                  const Text('لم يتم التحقق من قراءة رقم العملية. قارنه بالصورة الأصلية.'),
+                const SizedBox(height: 8),
+                for (final field in titles.entries) ...[
+                  Text('${field.value}: ${_ltr(fields[field.key] ?? "غير مقروء / غير ظاهر")}'),
+                  if (declared[field.key] != null) Text('المسجل: ${_ltr(declared[field.key])}'),
+                  if ((field.key == 'reference_no' && result['reference_mismatch'] == true) ||
+                      (field.key == 'amount' && result['amount_mismatch'] == true))
+                    Text('غير مطابق. راجع الصورة.', style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+                  if (uncertain.contains(field.key)) const Text('القراءة غير مؤكدة، راجع الصورة.'),
+                  const SizedBox(height: 5),
+                ],
+              ],
+            ));
+          },
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق'))],
+      ),
+    );
   }
 
   Future<void> _showReceiptPreviewDialog(Map<String, dynamic> notice) async {
@@ -662,9 +715,16 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                                           icon: const Icon(Icons.receipt_long_outlined, size: 18),
                                           label: const Text('عرض الإيصال'),
                                         ),
+                                        TextButton.icon(
+                                          onPressed: () async { await _showReceiptAnalysis(n); if (mounted) _load(); },
+                                          icon: const Icon(Icons.document_scanner_outlined),
+                                          label: const Text('قراءة بيانات الإيصال'),
+                                        ),
                                       ],
                                       if (status == 'pending') ...[
                                         const SizedBox(height: 12),
+                                        if (n['receipt_reference_missing'] == true)
+                                          const Text('رقم العملية غير ظاهر في الإيصال المرفق.'),
                                         if (candidate == null) const Text('لا يوجد بند كشف مؤهل للتأكيد.'),
                                         Wrap(
                                           spacing: 10,
