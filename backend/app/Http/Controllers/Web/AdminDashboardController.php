@@ -3,7 +3,10 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Services\Accounting\AnnualInvoiceService;
 use App\Services\Accounting\BankPaymentService;
+use App\Services\Accounting\InvoiceRegister;
+use App\Services\Accounting\StudentCreditService;
 use App\Services\Accounting\PaymentAmount;
 use App\Services\Accounting\PaymentReceiptReviewService;
 use App\Services\Ai\GeminiProxyService;
@@ -346,23 +349,20 @@ class AdminDashboardController extends Controller
         }
 
         $branchId = $this->resolveEffectiveBranchId($request, $user);
-        $invoiceStatus = (string) $request->input('invoice_status', '');
-        $noticeStatus = (string) $request->input('notice_status', '');
-
-        $invoices = DB::table('invoices')
-            ->join('students', 'invoices.student_id', '=', 'students.id')
-            ->join('branches', 'invoices.branch_id', '=', 'branches.id')
-            ->when($branchId !== null, fn ($q) => $q->where('invoices.branch_id', $branchId))
-            ->when($invoiceStatus !== '', fn ($q) => $q->where('invoices.status', $invoiceStatus))
-            ->select(
-                'invoices.*',
-                'students.full_name as student_name',
-                'students.academic_code',
-                'branches.name as branch_name'
-            )
-            ->orderByDesc('invoices.id')
-            ->limit(50)
-            ->get();
+        $filters = $request->validate([
+            'invoice_q' => ['nullable', 'string', 'min:2', 'max:100'],
+            'invoice_cursor' => ['nullable', 'string', 'max:180'],
+            'invoice_status' => ['nullable', 'in:'.implode(',', InvoiceRegister::STATES)],
+            'notice_status' => ['nullable', 'in:pending,approved,rejected'],
+        ]);
+        $invoiceStatus = $filters['invoice_status'] ?? '';
+        $invoiceSearch = trim($filters['invoice_q'] ?? '');
+        $noticeStatus = $filters['notice_status'] ?? '';
+        $canViewInvoices = $this->canViewInvoices($user);
+        $invoices = $canViewInvoices ? InvoiceRegister::cursorPage(
+            InvoiceRegister::filter(InvoiceRegister::query($branchId), $branchId, $invoiceSearch, $invoiceStatus),
+            25, 'invoice_cursor', $filters['invoice_cursor'] ?? null,
+        )->withPath(route('admin.invoices.index'))->withQueryString()->fragment('invoice-register') : null;
 
         $notices = DB::table('payment_notices')
             ->join('invoices', 'payment_notices.invoice_id', '=', 'invoices.id')
@@ -393,15 +393,120 @@ class AdminDashboardController extends Controller
 
         return view('admin.finance', $this->viewData($request, $user, 'finance', [
             'invoices' => $invoices,
+            'canViewInvoices' => $canViewInvoices,
             'notices' => $payments->withNoticeEvidence($notices),
             'canConfirmManually' => in_array($user->role, ['finance_manager', 'super_admin'], true) && $this->canReconcile($user),
             'bankBranchMissing' => $branchId === null,
             'canReconcile' => $this->canReconcile($user),
             'filters' => [
                 'invoice_status' => $invoiceStatus,
+                'invoice_q' => $invoiceSearch,
                 'notice_status' => $noticeStatus,
             ],
         ]));
+    }
+
+    public function invoiceRegister(Request $request): View|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        abort_unless($this->canViewInvoices($user), 403);
+        $branch = $this->resolveEffectiveBranchId($request, $user);
+        $filters = $request->validate([
+            'invoice_q' => ['nullable', 'string', 'min:2', 'max:100'],
+            'invoice_status' => ['nullable', 'in:'.implode(',', InvoiceRegister::STATES)],
+            'invoice_cursor' => ['nullable', 'string', 'max:180'],
+            'notice_status' => ['nullable', 'in:pending,approved,rejected'],
+        ]);
+        $filters = array_replace(['invoice_q' => '', 'invoice_status' => '', 'notice_status' => ''], array_filter($filters, fn ($value) => $value !== null));
+        $page = InvoiceRegister::cursorPage(
+            InvoiceRegister::filter(InvoiceRegister::query($branch), $branch, trim($filters['invoice_q']), $filters['invoice_status']),
+            25, 'invoice_cursor', $filters['invoice_cursor'] ?? null,
+        )->withQueryString()->fragment('invoice-register');
+
+        return view('admin.invoice-register-page', $this->viewData($request, $user, 'finance', [
+            'filters' => $filters, 'invoices' => $page,
+        ]));
+    }
+
+    public function showInvoice(Request $request, int $id): View|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        abort_unless($this->canViewInvoices($user), 403);
+        $invoice = $this->invoiceForAdmin($request, $user, $id);
+        return view('admin.invoice-detail', $this->viewData($request, $user, 'finance', ['invoice' => $invoice]));
+    }
+
+    public function actOnInvoice(Request $request, int $id, string $action, AnnualInvoiceService $annual,
+        StudentCreditService $credits, BankPaymentService $payments): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        abort_unless($this->canViewInvoices($user), 403);
+        $invoice = $this->invoiceForAdmin($request, $user, $id);
+        abort_unless(in_array($action, ['draft', 'post', 'append', 'credit', 'payment'], true) && $invoice->actions[$action],
+            403, 'هذا الإجراء غير متاح لحالة الفاتورة أو صلاحيات الفرع أو الفترة الحالية.');
+        $branch = (int) $invoice->branch_id;
+        $actor = (int) $user->id;
+        $return = redirect()->route('admin.invoices.show', ['id' => $id]);
+        if ($action === 'draft') {
+            $raw = $request->validate(['items' => ['nullable', 'array', 'max:24']])['items'] ?? [];
+            $request->merge(['items' => array_values(array_filter($raw, fn ($item) => ! is_array($item) || filled($item['label'] ?? null) || filled($item['amount'] ?? null)))]);
+            $input = $request->validate(AnnualInvoiceService::itemRules());
+            $annual->replaceDraftItems($branch, $id, $actor, $input['items']);
+            return $return->with('status_msg', 'تم حفظ بنود المسودة.');
+        }
+        if ($action === 'post') {
+            $annual->postDraft($branch, $id, $actor, $user->name);
+            return $return->with('status_msg', 'تم ترحيل الفاتورة.');
+        }
+        if ($action === 'payment') {
+            $input = $request->validate([
+                'amount' => ['bail', 'required', PaymentAmount::positiveRule()],
+                'payment_channel' => ['required', 'in:cash,bankak,bank_transfer,cheque'],
+                'reference_no' => ['nullable', 'required_unless:payment_channel,cash', 'string', 'max:64'],
+                'request_key' => ['required', 'uuid'],
+            ]);
+            if ($input['payment_channel'] === 'cash') {
+                $input['reference_no'] = 'WEB-CASH-'.$input['request_key'];
+            }
+            $result = $payments->recordDirect($branch, $id, $input, $actor);
+            if (isset($result['error'])) {
+                return $return->with('error_msg', $result['error']);
+            }
+            return $return->with('status_msg', $result['message'] ?? ('تم إصدار سند القبض '.$result['receipt_number']));
+        }
+        $input = $request->validate([
+            'amount' => ['bail', 'required', PaymentAmount::positiveRule()],
+            'reason' => ['required', 'string', 'max:255'], 'request_key' => ['required', 'uuid'],
+            ...($action === 'append' ? ['label' => ['required', 'string', 'max:100']] : []),
+        ]);
+        if ($action === 'append') {
+            $annual->append($branch, $id, $actor, $input);
+            return $return->with('status_msg', 'تم ترحيل البند الإضافي على نفس الفاتورة.');
+        }
+        $credits->issueNote($branch, $id, $input, $actor);
+        return $return->with('status_msg', 'تم إصدار الإشعار الدائن؛ لم تُصرف أموال.');
+    }
+
+    private function canViewInvoices(object $user): bool
+    {
+        return ($user->branch_id !== null || $this->isGlobalScope($user))
+            && ($user->role === 'super_admin' || in_array('invoices.view', PermissionCatalog::permissionsForRole($user->role), true));
+    }
+
+    private function invoiceForAdmin(Request $request, object $user, int $id): object
+    {
+        $scope = $this->resolveEffectiveBranchId($request, $user);
+        $invoice = InvoiceRegister::query($scope)->where('invoices.id', $id)->firstOrFail();
+        return InvoiceRegister::detail($invoice, $user->role, PermissionCatalog::permissionsForRole($user->role), $scope !== null);
     }
 
     public function analyzePaymentNoticeReceipt(Request $request, int $id, PaymentReceiptReviewService $reader): Response|RedirectResponse

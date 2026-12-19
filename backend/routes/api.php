@@ -117,6 +117,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/invoices', [InvoiceController::class, 'index'])->middleware('permission:invoices.view');
         Route::post('/invoices', [InvoiceController::class, 'store'])->middleware('permission:invoices.manage');
         Route::get('/invoices/annual-duplicates', [InvoiceController::class, 'annualDuplicates'])->middleware('permission:invoices.view');
+        Route::get('/invoices/{id}', [InvoiceController::class, 'show'])->whereNumber('id')->middleware('permission:invoices.view');
         Route::put('/invoices/{id}/draft-items', [InvoiceController::class, 'replaceDraftItems'])->middleware('permission:invoices.manage');
         Route::post('/invoices/{id}/post-draft', [InvoiceController::class, 'postDraft'])->middleware('permission:invoices.manage');
         Route::post('/invoices/{id}/annual-items', [InvoiceController::class, 'appendAnnualItem'])

@@ -339,15 +339,32 @@ class ApiClient {
 
   // Invoices, Payments & Transfer Notices
   Future<List<Map<String, dynamic>>> fetchInvoices({int? branchId}) async {
-    final uri = branchId != null
-        ? Uri.parse('$baseUrl/invoices?branch_id=$branchId')
-        : Uri.parse('$baseUrl/invoices');
-    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 6));
-    if (res.statusCode == 200) {
-      final decoded = jsonDecode(res.body) as Map<String, dynamic>;
-      return List<Map<String, dynamic>>.from(decoded['data'] as List);
-    }
-    throw Exception('تعذر جلب الفواتير');
+    final uri = Uri.parse('$baseUrl/invoices').replace(queryParameters: {
+      if (branchId != null) 'branch_id': '$branchId',
+    });
+    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 8));
+    final page = _invoiceResponse(res);
+    return List<Map<String, dynamic>>.from(page['data'] as List);
+  }
+
+  Future<Map<String, dynamic>> fetchInvoicePage({int? branchId, String query = '', String status = '', String? cursor}) async {
+    final uri = Uri.parse('$baseUrl/invoices').replace(queryParameters: {
+      if (branchId != null) 'branch_id': '$branchId',
+      if (query.trim().isNotEmpty) 'q': query.trim(),
+      if (status.isNotEmpty) 'status': status,
+      'pagination': 'cursor',
+      if (cursor != null) 'cursor': cursor,
+    });
+    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 8));
+    return _invoiceResponse(res);
+  }
+
+  Future<Map<String, dynamic>> fetchInvoiceDetail(int id, {int? branchId}) async {
+    final uri = Uri.parse('$baseUrl/invoices/$id').replace(queryParameters: {
+      if (branchId != null) 'branch_id': '$branchId',
+    });
+    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 8));
+    return _invoiceResponse(res);
   }
 
   Future<Map<String, dynamic>> createInvoice(int studentId, {

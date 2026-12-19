@@ -19,6 +19,12 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
   List<Map<String, dynamic>> _invoices = [];
   bool _loading = true;
   String? _error;
+  final _query = TextEditingController();
+  String _status = '', _submittedQuery = '';
+  String? _cursor, _nextCursor, _previousCursor;
+  int _requestOrder = 0;
+  int? _detailId, _detailBranch;
+  Map<String, dynamic>? _detail;
 
   @override
   void initState() {
@@ -26,21 +32,82 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
+    final request = ++_requestOrder;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final list =
-          await ApiClient.instance.fetchInvoices(branchId: widget.branchId);
-      if (mounted) setState(() => _invoices = list);
+      final client = ApiClient.instance;
+      if (_detailId case final id?) {
+        final item = await client.fetchInvoiceDetail(
+          id,
+          branchId: _detailBranch ?? widget.branchId,
+        );
+        if (mounted && request == _requestOrder) setState(() => _detail = item);
+      } else {
+        final response = await client.fetchInvoicePage(
+          branchId: widget.branchId,
+          query: _submittedQuery,
+          status: _status,
+          cursor: _cursor,
+        );
+        if (mounted && request == _requestOrder) {
+          setState(() {
+            _invoices = List<Map<String, dynamic>>.from(
+              response['data'] as List,
+            );
+            final meta = response['meta'] as Map?;
+            _previousCursor = meta?['previous_cursor']?.toString();
+            _nextCursor = meta?['next_cursor']?.toString();
+          });
+        }
+      }
     } catch (e) {
-      if (mounted)
-        setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      if (mounted && request == _requestOrder) {
+        setState(() => _error = _message(e));
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && request == _requestOrder) setState(() => _loading = false);
     }
+  }
+
+  void _search() {
+    if (_loading) return;
+    final query = _query.text.trim();
+    if (query.isNotEmpty && query.runes.length < 2) {
+      _notify('أدخل حرفين على الأقل للبحث.');
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    _submittedQuery = query;
+    _cursor = null;
+    _load();
+  }
+
+  void _openInvoice(int id) {
+    setState(() {
+      _detailId = id;
+      _detail = null;
+      _detailBranch = null;
+    });
+    _load();
+  }
+
+  void _closeInvoice() {
+    setState(() {
+      _detailId = null;
+      _detail = null;
+      _detailBranch = null;
+    });
+    _load();
   }
 
   Future<void> _showPaymentDialog(Map<String, dynamic> inv) async {
@@ -228,6 +295,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
     bool includeTransport = false, draft = true, busy = false;
     String requestKey = _requestKey();
     String? error;
+    int? openedInvoice;
 
     final ok = await showDialog<bool>(
       context: context,
@@ -355,7 +423,8 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                             draft: draft,
                             requestKey: requestKey,
                           );
-                          if (ctx.mounted) Navigator.pop(ctx, true);
+                          openedInvoice = _id(invoice['id']);
+                    if (ctx.mounted) Navigator.pop(ctx, true);
                           if (invoice['created'] == false)
                             _notify(
                                 'توجد فاتورة سنوية بالفعل: ${invoice['invoice_number']}');
@@ -378,7 +447,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
         },
       ),
     );
-    if (ok == true && mounted) _load();
+    if (ok == true && mounted && openedInvoice != null) _openInvoice(openedInvoice!);
   }
 
   int _id(Object? value) => int.parse(value.toString());
@@ -735,125 +804,329 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
         child: Builder(builder: _buildInvoices),
       );
 
+  static const _statuses = {
+    '': 'كل الحالات',
+    'draft': 'مسودة',
+    'unpaid': 'غير مدفوعة',
+    'partial': 'مدفوعة جزئياً',
+    'paid': 'مدفوعة',
+    'cancel': 'ملغاة',
+  };
+
   Widget _buildInvoices(BuildContext context) {
     final palette = ReviewPalette.of(context);
-    final canCollect = ApiClient.instance.hasPermission('invoices.manage');
+    final client = ApiClient.instance;
+    final canCollect = client.hasPermission('invoices.manage');
     final canApprove = canCollect &&
-        const {'finance_manager', 'super_admin'}
-            .contains(ApiClient.instance.currentUser?['role']);
-    final canSubmitNotice = ApiClient.instance.hasPermission('notices.submit');
-
+        const {
+          'finance_manager',
+          'super_admin',
+        }.contains(client.currentUser?['role']);
+    if (_detailId != null) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _closeInvoice();
+        },
+        child: Scaffold(
+          appBar: AppBar(
+            leading: BackButton(onPressed: _closeInvoice),
+            title: const Text('تفاصيل الفاتورة'),
+          ),
+          body: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _error != null
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_error!),
+                          TextButton(
+                            onPressed: _load,
+                            child: const Text('إعادة المحاولة'),
+                          ),
+                        ],
+                      ),
+                    )
+                  : _invoiceDetail(context, _detail!),
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
-          title: Text(tr(context, 'الفواتير والتحصيل', 'Invoices')),
-          actions: [
-            if (canCollect)
-              IconButton(
-                  tooltip: 'مراجعة الفواتير المكررة',
-                  onPressed: () => _reviewDuplicates(canApprove),
-                  icon: const Icon(Icons.fact_check_outlined)),
-          ]),
-      floatingActionButton: canCollect
-          ? FloatingActionButton.extended(
-              backgroundColor: palette.scheme.primary,
-              foregroundColor: palette.scheme.onPrimary,
-              onPressed: _showCreateInvoiceDialog,
-              icon: const Icon(Icons.post_add_outlined),
-              label: Text(tr(context, 'إصدار فاتورة', 'Issue invoice')),
-            )
-          : null,
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? Center(child: Text(_error!))
-              : _invoices.isEmpty
-                  ? Center(
-                      child: Text(tr(
-                          context,
-                          'لا توجد فواتير مسجلة لهذا النطاق بعد.',
-                          'No invoices in this scope yet.')))
-                  : ListView.separated(
-                      padding: const EdgeInsets.all(20),
-                      itemCount: _invoices.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 12),
-                      itemBuilder: (context, i) {
-                        final inv = _invoices[i];
-                        final status = inv['status']?.toString() ?? 'unpaid';
-                        final draft = inv['state'] == 'draft';
-                        final canceled = inv['state'] == 'cancel';
-                        final standard = inv['billing_kind'] == 'standard' ||
-                            inv['billing_kind'] == null;
-                        final isPaid = status == 'paid' && !draft && !canceled;
-                        final isOpen = !isPaid && !draft && !canceled;
-                        return ActionCard(
-                          icon: CircleAvatar(
-                            backgroundColor:
-                                isPaid ? palette.academicBg : palette.financeBg,
-                            child: Icon(Icons.receipt_long_outlined,
-                                color: isPaid
-                                    ? palette.academicFg
-                                    : palette.financeFg),
-                          ),
-                          title: Text(inv['student_name']?.toString() ?? ''),
-                          details: [
-                            LtrLabel(inv['invoice_number']?.toString() ?? ''),
-                            Text(tr(
-                                context,
-                                'الصافي: ${inv['net_amount']} ${inv['currency_code']} • المدفوع: ${inv['paid_amount']}',
-                                'Net: ${inv['net_amount']} ${inv['currency_code']} • Paid: ${inv['paid_amount']}')),
-                            if (inv['academic_year'] != null)
-                              LtrLabel(inv['academic_year'].toString()),
-                            if ((inv['branch_name']?.toString() ?? '')
-                                .isNotEmpty)
-                              Text(inv['branch_name'].toString()),
-                          ],
-                          actions: [
-                            InvoicePrintButton(
-                                invoice: InvoicePrintData.fromInvoice(inv,
-                                    institution: ApiClient
-                                        .instance.institution?['name']
-                                        ?.toString(),
-                                    logoSource: ApiClient
-                                        .instance.institution?['logo_url']
-                                        ?.toString())),
-                            if (draft) const Chip(label: Text('مسودة')),
-                            if (canceled) const Chip(label: Text('ملغاة')),
-                            if (draft && canCollect) ...[
-                              OutlinedButton(
-                                  onPressed: () =>
-                                      _invoiceAction(inv, action: 'draft'),
-                                  child: const Text('تعديل البنود')),
-                              FilledButton(
-                                  onPressed: () =>
-                                      _invoiceAction(inv, action: 'post'),
-                                  child: const Text('ترحيل المسودة')),
-                            ],
-                            if (!draft && !canceled && canApprove && standard)
-                              OutlinedButton(
-                                  onPressed: () =>
-                                      _invoiceAction(inv, action: 'append'),
-                                  child: const Text('إضافة بند')),
-                            if (!draft && !canceled && canApprove)
-                              OutlinedButton(
-                                  onPressed: () =>
-                                      _invoiceAction(inv, action: 'credit'),
-                                  child: const Text('إشعار دائن')),
-                            if (isPaid)
-                              Chip(label: Text(tr(context, 'مدفوعة', 'Paid'))),
-                            if (isOpen && canSubmitNotice)
-                              OutlinedButton(
-                                  onPressed: () => _showStaffNoticeDialog(inv),
-                                  child: Text(
-                                      tr(context, 'رفع إشعار', 'Send notice'))),
-                            if (isOpen && canCollect)
-                              FilledButton(
-                                  onPressed: () => _showPaymentDialog(inv),
-                                  child: Text(
-                                      tr(context, 'تحصيل', 'Record payment'))),
-                          ],
-                        );
-                      },
+        title: Text(tr(context, 'الفواتير والتحصيل', 'Invoices')),
+        actions: [
+          if (canCollect)
+            IconButton(
+                tooltip: tr(context, 'إصدار فاتورة', 'Issue invoice'),
+                onPressed: _showCreateInvoiceDialog,
+                icon: const Icon(Icons.post_add_outlined)),
+          if (canCollect)
+            IconButton(
+              tooltip: 'مراجعة الفواتير المكررة',
+              onPressed: () => _reviewDuplicates(canApprove),
+              icon: const Icon(Icons.fact_check_outlined),
+            ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _query,
+                      maxLength: 100,
+                      textInputAction: TextInputAction.search,
+                      textDirection: RegExp(r'^\s*[A-Za-z0-9]').hasMatch(_query.text) ? TextDirection.ltr : TextDirection.rtl,
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: (_) => _search(),
+                      decoration: const InputDecoration(
+                        labelText: 'رقم الفاتورة أو الطالب',
+                        counterText: '',
+                      ),
                     ),
+                  ),
+                  IconButton(
+                    tooltip: 'بحث',
+                    icon: const Icon(Icons.search),
+                    onPressed: _loading ? null : _search,
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _status,
+                decoration: const InputDecoration(labelText: 'حالة الفاتورة'),
+                items: [
+                  for (final state in _statuses.entries)
+                    DropdownMenuItem(
+                      value: state.key,
+                      child: Text(state.value),
+                    ),
+                ],
+                onChanged: _loading ? null : (value) {
+                  _status = value ?? '';
+                  _cursor = null;
+                  _load();
+                },
+              ),
+            ),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                      ? Center(child: Text(_error!))
+                      : _invoices.isEmpty
+                          ? const Center(
+                              child:
+                                  Text('لا توجد فواتير مطابقة في هذا النطاق.'),
+                            )
+                          : ListView.separated(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                              itemCount: _invoices.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 10),
+                              itemBuilder: (context, index) {
+                                final inv = _invoices[index];
+                                final state =
+                                    inv['display_state'] ?? inv['status'];
+                                return ActionCard(
+                                  icon: Icon(
+                                    Icons.receipt_long_outlined,
+                                    color: palette.financeFg,
+                                  ),
+                                  title: Text(
+                                      inv['student_name']?.toString() ?? ''),
+                                  details: [
+                                    LtrLabel(
+                                        inv['invoice_number']?.toString() ??
+                                            ''),
+                                    Text(
+                                      '${_statuses[state] ?? state} · ${inv['branch_name'] ?? ''}',
+                                    ),
+                                    Text(
+                                      'الصافي: ${inv['net_amount']} ${inv['currency_code']} • المدفوع: ${inv['paid_amount']}',
+                                    ),
+                                  ],
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          _openInvoice(_id(inv['id'])),
+                                      child: const Text('فتح الفاتورة'),
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+            ),
+            if (!_loading && _error == null && (_nextCursor != null || _previousCursor != null))
+              Padding(padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8), child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  TextButton(onPressed: _previousCursor == null ? null : () { _cursor = _previousCursor; _load(); }, child: const Text('النتائج الأحدث')),
+                  TextButton(onPressed: _nextCursor == null ? null : () { _cursor = _nextCursor; _load(); }, child: const Text('النتائج الأقدم')),
+                ],
+              )),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _invoiceDetail(BuildContext context, Map<String, dynamic> inv) {
+    final client = ApiClient.instance;
+    final actions = inv['actions'] as Map? ?? const {};
+    final document = InvoicePrintData.fromInvoice(
+      inv,
+      institution: client.institution?['name']?.toString(),
+      logoSource: client.institution?['logo_url']?.toString(),
+    );
+    final state = inv['display_state'];
+    final items =
+        (inv['print_adjustments'] as List? ?? const []).whereType<Map>();
+    final receipts = (inv['receipts'] as List? ?? const []).whereType<Map>();
+    String money(Object? value) => '$value ${inv['currency_code']}';
+    Widget withValue(String label, Object? value) => Wrap(spacing: 5, children: [Text(label), LtrLabel(value.toString())]);
+    Widget total(String key, String label) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface,
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant), borderRadius: BorderRadius.circular(8)),
+      child: withValue(label, money(inv[key])),
+    );
+    final date = inv['print_issued_on'] ??
+        (state == 'draft'
+            ? null
+            : inv['created_at']?.toString().split('T').first.split(' ').first);
+    final titles = {
+      'tuition': 'الرسوم الدراسية',
+      'transport': 'الترحيل',
+      'vat': 'ضريبة القيمة المضافة',
+      'additional_fee': 'رسوم إضافية',
+    };
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(
+          inv['student_name']?.toString() ?? '',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        LtrLabel(inv['invoice_number'].toString()),
+        Wrap(spacing: 6, children: [Text(inv['branch_name']?.toString() ?? ''), if (inv['academic_year'] != null) LtrLabel(inv['academic_year'].toString()), Text(_statuses[state] ?? state.toString())]),
+        if (date != null) withValue('تاريخ الإصدار:', date),
+        if (inv['due_date'] != null) withValue('الاستحقاق:', inv['due_date']),
+        const Divider(),
+        Wrap(spacing: 8, runSpacing: 6, children: [total('net_amount', 'الصافي:'), total('paid_amount', 'المدفوع:'), total('remaining', 'المتبقي:')]),
+        const SizedBox(height: 10),
+        Text(
+          'الإجراءات المتاحة',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        if ((inv['payment_reviews_pending'] as num? ?? 0) > 0)
+          Text('عمليات سداد قيد المراجعة: ${inv['payment_reviews_pending']}. لا تُحتسب ضمن المدفوع حتى اعتمادها.'),
+        if (inv['locked_through'] != null)
+          Text(
+            'الفترة مقفلة حتى ${inv['locked_through']}. لا يمكن ترحيل قيود فيها.',
+          ),
+        if (inv['duplicate_review'] == true)
+          const Text(
+            'تحتاج الفاتورة إلى مراجعة التكرار قبل التحصيل أو إضافة بنود.',
+          ),
+        if (inv['branch_required'] == true && state != 'cancel')
+          OutlinedButton(
+            onPressed: () {
+              _detailBranch = _id(inv['branch_id']);
+              _load();
+            },
+            child: Text('اختيار ${inv['branch_name']} لتنفيذ الإجراءات'),
+          ),
+        if (!actions.values.contains(true))
+          const Text(
+            'لا توجد إجراءات تعديل متاحة حسب الحالة وصلاحياتك الحالية.',
+          ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            InvoicePrintButton(invoice: document),
+            for (final action in {
+              'draft': 'تعديل البنود',
+              'post': 'ترحيل المسودة',
+              'append': 'إضافة بند',
+              'credit': 'إشعار دائن',
+            }.entries)
+              if (actions[action.key] == true)
+                OutlinedButton(
+                  onPressed: () => _invoiceAction(inv, action: action.key),
+                  child: Text(action.value),
+                ),
+            if (actions['notice'] == true)
+              OutlinedButton(
+                onPressed: () => _showStaffNoticeDialog(inv),
+                child: const Text('رفع إشعار'),
+              ),
+            if (actions['payment'] == true)
+              FilledButton(
+                onPressed: () => _showPaymentDialog(inv),
+                child: const Text('تحصيل'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'البنود والتعديلات',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        for (final line in document.lines)
+          ListTile(
+            dense: true,
+            title: Text(titles[line.kind] ?? line.kind),
+            trailing: LtrLabel(money((line.amount / 100).toStringAsFixed(2))),
+          ),
+        if (document.lines.isEmpty)
+          ListTile(
+            dense: true,
+            title: const Text('إجمالي البنود الأساسية'),
+            trailing: LtrLabel(
+              money(inv['print_base_gross'] ?? inv['gross_amount']),
+            ),
+          ),
+        for (final item in items)
+          ListTile(
+            dense: true,
+            title: Text(
+              '${item['kind'] == 'credit' ? 'إشعار دائن: ' : item['kind'] == 'addition' ? 'إضافة: ' : ''}${item['label']}',
+            ),
+            subtitle:
+                item['date'] == null ? null : LtrLabel(item['date'].toString()),
+            trailing: LtrLabel(money(item['amount'])),
+          ),
+        if ((document.discount ?? 0) > 0)
+          ListTile(
+            dense: true,
+            title: const Text('الخصم'),
+            trailing: LtrLabel(
+              money((-(document.discount!) / 100).toStringAsFixed(2)),
+            ),
+          ),
+        const Divider(),
+        Text('سندات القبض', style: Theme.of(context).textTheme.titleMedium),
+        if (receipts.isEmpty) const Text('لا توجد سندات قبض على الفاتورة.'),
+        for (final receipt in receipts)
+          ListTile(
+            dense: true,
+            title: LtrLabel(receipt['receipt_number'].toString()),
+            subtitle: withValue('المخصّص:', money(receipt['applied_amount'] ?? receipt['amount'])),
+            trailing: LtrLabel(money(receipt['amount'])),
+          ),
+        const Divider(),
+      ],
     );
   }
 }

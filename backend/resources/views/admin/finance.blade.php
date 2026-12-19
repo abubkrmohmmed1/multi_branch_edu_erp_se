@@ -13,7 +13,7 @@
 
 <nav class="page-jumps" aria-label="أقسام المالية">
     <a href="#bank-notices" class="btn btn-outline">إشعارات بنكك</a>
-    <a href="#invoice-register" class="btn btn-outline">سجل الفواتير</a>
+    @if($canViewInvoices)<a href="#invoice-register" class="btn btn-outline">سجل الفواتير</a>@endif
     @if(!empty($navVisibility['reports']))
         <a href="/admin/reports#currency-report" class="btn btn-outline">التقرير المالي</a>
     @endif
@@ -26,6 +26,7 @@
             @if($filters['invoice_status'] !== '')
                 <input type="hidden" name="invoice_status" value="{{ $filters['invoice_status'] }}" />
             @endif
+            @if($filters['invoice_q'] !== '')<input type="hidden" name="invoice_q" value="{{ $filters['invoice_q'] }}" />@endif
             <select name="notice_status" aria-label="حالة إشعار التحويل" onchange="this.form.submit()">
                 <option value="">كل الإشعارات</option>
                 <option value="pending" {{ $filters['notice_status'] === 'pending' ? 'selected' : '' }}>المعلقة فقط</option>
@@ -172,59 +173,7 @@
     </div>
 </section>
 
-<section id="invoice-register" class="card finance-card" aria-labelledby="invoice-register-title">
-    <div class="finance-head">
-        <div><h2 id="invoice-register-title">سجل الفواتير</h2><p>عرض الصافي والمدفوع والمتبقي لكل فاتورة.</p></div>
-        <form method="GET" action="/admin/finance" style="display:flex;gap:8px;">
-            @if($filters['notice_status'] !== '')
-                <input type="hidden" name="notice_status" value="{{ $filters['notice_status'] }}" />
-            @endif
-            <select name="invoice_status" aria-label="حالة الفاتورة" onchange="this.form.submit()">
-                <option value="">كل الحالات</option>
-                <option value="unpaid" {{ $filters['invoice_status'] === 'unpaid' ? 'selected' : '' }}>غير مدفوعة</option>
-                <option value="partial" {{ $filters['invoice_status'] === 'partial' ? 'selected' : '' }}>مدفوعة جزئياً</option>
-                <option value="paid" {{ $filters['invoice_status'] === 'paid' ? 'selected' : '' }}>مدفوعة بالكامل</option>
-            </select>
-        </form>
-    </div>
-    <div class="table-wrap">
-        <table class="finance-table" role="table">
-            <thead role="rowgroup">
-                <tr role="row">
-                    <th scope="col" role="columnheader">رقم الفاتورة</th>
-                    <th scope="col" role="columnheader">الطالب</th>
-                    <th scope="col" role="columnheader">الفرع</th>
-                    <th scope="col" role="columnheader">الصافي</th>
-                    <th scope="col" role="columnheader">المدفوع</th>
-                    <th scope="col" role="columnheader">المتبقي</th>
-                    <th scope="col" role="columnheader">الحالة</th>
-                </tr>
-            </thead>
-            <tbody role="rowgroup">
-                @forelse($invoices as $inv)
-                    @php
-                        $rem = max(0, round((float) $inv->net_amount - (float) $inv->paid_amount, 2));
-                    @endphp
-                    <tr role="row">
-                        <td role="cell" data-label="رقم الفاتورة"><div><code>{{ $inv->invoice_number }}</code></div></td>
-                        <td role="cell" data-label="الطالب"><div>{{ $inv->student_name }}</div></td>
-                        <td role="cell" data-label="الفرع"><div>{{ $inv->branch_name }}</div></td>
-                        <td role="cell" data-label="الصافي"><div>{{ number_format((float) $inv->net_amount, 2) }} {{ $inv->currency_code }}</div></td>
-                        <td role="cell" data-label="المدفوع"><div>{{ number_format((float) $inv->paid_amount, 2) }} {{ $inv->currency_code }}</div></td>
-                        <td role="cell" data-label="المتبقي"><div>{{ number_format($rem, 2) }} {{ $inv->currency_code }}</div></td>
-                        <td role="cell" data-label="الحالة"><div>
-                            <span class="pill {{ $inv->status === 'paid' ? 'pill-green' : ($inv->status === 'partial' ? 'pill-gold' : 'pill-danger') }}">
-                                {{ ['paid'=>'مدفوعة', 'partial'=>'مدفوعة جزئياً', 'unpaid'=>'غير مدفوعة'][$inv->status] ?? $inv->status }}
-                            </span>
-                        </div></td>
-                    </tr>
-                @empty
-                    <tr role="row">
-                        <td colspan="7" style="text-align:center;color:var(--text-muted);">لا توجد فواتير مسجلة.</td>
-                    </tr>
-                @endforelse
-            </tbody>
-        </table>
-    </div>
-</section>
+@if($canViewInvoices)
+    @include('admin.invoice-register')
+@endif
 @endsection
