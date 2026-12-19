@@ -432,10 +432,10 @@ class ApiClient {
     );
   }
 
-  Future<Uint8List> fetchPaymentNoticeReceiptBytes(int noticeId) async {
+  Future<Uint8List> fetchPaymentNoticeReceiptBytes(int noticeId, {required int branchId}) async {
     final res = await http
         .get(
-          Uri.parse('$baseUrl/payment-notices/$noticeId/receipt'),
+          Uri.parse('$baseUrl/payment-notices/$noticeId/receipt?branch_id=$branchId'),
           headers: {
             if (token != null) 'Authorization': 'Bearer $token',
           },
@@ -457,22 +457,43 @@ class ApiClient {
     throw Exception('تعذر جلب إشعارات الدفع');
   }
 
-  Future<Map<String, dynamic>> approvePaymentNotice(int noticeId, int statementId, {String? studentCredit}) =>
-      _confirmBankMatch('payment-notices/$noticeId/approve', statementId, studentCredit);
+  Future<Map<String, dynamic>> approvePaymentNotice(int noticeId, int statementId, {required int branchId, String? studentCredit}) =>
+      _confirmBankMatch('payment-notices/$noticeId/approve', statementId, branchId, studentCredit);
 
-  Future<Map<String, dynamic>> confirmBankPayment(int draftId, int statementId, {String? studentCredit}) =>
-      _confirmBankMatch('bank-payments/$draftId/confirm', statementId, studentCredit);
+  Future<Map<String, dynamic>> confirmBankPayment(int draftId, int statementId, {required int branchId, String? studentCredit}) =>
+      _confirmBankMatch('bank-payments/$draftId/confirm', statementId, branchId, studentCredit);
 
-  Future<Map<String, dynamic>> _confirmBankMatch(String path, int statementId, String? studentCredit) async {
+  Future<Map<String, dynamic>> _confirmBankMatch(String path, int statementId, int branchId, String? studentCredit) async {
     final res = await http.post(Uri.parse('$baseUrl/$path'), headers: _headers,
-        body: jsonEncode({'statement_id': statementId, if (studentCredit != null) 'expected_student_credit': studentCredit})).timeout(const Duration(seconds: 6));
+        body: jsonEncode({'branch_id': branchId, 'statement_id': statementId, if (studentCredit != null) 'expected_student_credit': studentCredit})).timeout(const Duration(seconds: 6));
     final decoded = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode == 200) return decoded;
     throw Exception(decoded['message'] ?? 'تعذر تأكيد المطابقة');
   }
 
-  Future<void> rejectPaymentNotice(int noticeId) async {
-    final res = await http.post(Uri.parse('$baseUrl/payment-notices/$noticeId/reject'), headers: _headers).timeout(const Duration(seconds: 6));
+  Future<Map<String, dynamic>> confirmPaymentNoticeManually(int noticeId,
+      {required int branchId, required String evidence, required String reason, String? accountRef, String? studentCredit}) =>
+      _sendReconciliationAction('payment-notices/$noticeId/confirm-manually', {
+        'branch_id': branchId,
+        'evidence_source': evidence,
+        'reason': reason,
+        if (accountRef != null) 'bank_account_ref': accountRef,
+        if (studentCredit != null) 'expected_student_credit': studentCredit,
+      });
+
+  Future<Map<String, dynamic>> linkManualBankPayment(int statementId, int paymentId, {required int branchId}) =>
+      _sendReconciliationAction('bank-reconciliations/$statementId/link-payment', {'branch_id': branchId, 'payment_id': paymentId});
+
+  Future<Map<String, dynamic>> _sendReconciliationAction(String path, Map<String, dynamic> payload) async {
+    final res = await http.post(Uri.parse('$baseUrl/$path'), headers: _headers,
+        body: jsonEncode(payload)).timeout(const Duration(seconds: 6));
+    final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode == 200) return decoded;
+    throw Exception(decoded['message'] ?? 'تعذر إكمال الإجراء');
+  }
+
+  Future<void> rejectPaymentNotice(int noticeId, {required int branchId}) async {
+    final res = await http.post(Uri.parse('$baseUrl/payment-notices/$noticeId/reject?branch_id=$branchId'), headers: _headers).timeout(const Duration(seconds: 6));
     if (res.statusCode != 200) throw Exception('تعذر رفض الإشعار');
   }
 
