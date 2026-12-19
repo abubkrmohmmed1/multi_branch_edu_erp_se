@@ -378,7 +378,7 @@ final class BankPaymentService
         foreach ($available->groupBy('branch_id') as $branch => $branchRows) {
             foreach ($branchRows->groupBy(fn ($row) => $this->refKey($row->reference_no))->chunk(250) as $chunk) {
                 $byRef = fn (string $table) => DB::table($table)->where('branch_id', $branch)
-                    ->whereIn(DB::raw('UPPER(TRIM(reference_no))'), $chunk->keys());
+                    ->whereIn(DB::raw('UPPER(TRIM(reference_no))'), $chunk->keys()->map(fn ($reference) => (string) $reference)->all());
                 $group = fn ($row) => $this->refKey($row->reference_no);
                 $statements = $byRef('bank_statements')->whereNull('excluded_at')->get()->groupBy($group);
                 $posted = $byRef('payments')->get(['reference_no'])->groupBy($group);
