@@ -77,7 +77,7 @@
 @endif
 
 <div class="card" style="margin-bottom:18px;">
-    <h2 class="card-title">التقرير المالي حسب العملة</h2>
+    <h2 id="currency-report" class="card-title">التقرير المالي حسب العملة</h2>
     <div class="table-wrap">
         <table>
             <thead>

@@ -193,12 +193,97 @@
             .sidebar { width: 100%; border-left: none; border-bottom: 1px solid var(--border); }
             .nav { flex-direction: row; flex-wrap: wrap; }
         }
+        /* Private design prototype. No permission or route changes. */
+        :root { --bg-cream:#F5F4ED; --border:#E2E3D8; --text:#202B25; --text-muted:#4C5E53; }
+        .sidebar { width:248px; padding:24px 18px; gap:22px; }
+        .brand { padding-bottom:18px; min-width:0; }
+        .brand-logo { border-radius:12px; }
+        .brand-title { overflow-wrap:anywhere; }
+        .nav { gap:18px; }
+        .nav-group { display:grid; gap:3px; min-width:0; }
+        .nav-label { margin:0 0 3px; padding-inline:12px; color:var(--text-muted); font-size:11px; font-weight:700; }
+        .nav a { padding:9px 12px; min-height:40px; border-radius:8px; }
+        .nav a.active { background:var(--green-soft); color:var(--green-dark); border-color:transparent; border-inline-start:3px solid var(--green); }
+        .mobile-menu { display:none; }
+        :focus-visible { outline:3px solid #976621; outline-offset:3px; }
+        .topbar { padding:14px clamp(16px,2.5vw,36px); gap:12px; }
+        .topbar-right,.topbar-left { gap:10px; }
+        .scope { display:inline-flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:13px; }
+        .scope strong { color:var(--green); }
+        .account-label { color:var(--text-muted); font-size:12px; }
+        .account-name { font-size:13px; font-weight:700; }
+        .content { padding:28px clamp(16px,2.5vw,36px); }
+        .section-tag { margin:0 0 5px; color:var(--green); font-weight:700; font-size:12px; }
+        .page-head { margin-bottom:20px; }
+        .page-head h1 { font-size:clamp(22px,2.5vw,32px); line-height:1.38; }
+        .page-head p { color:var(--text-muted); font-size:14px; }
+        .grid { gap:14px; }
+        .grid-4 { grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr)); }
+        .grid-3 { grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr)); }
+        .grid-2 { grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr)); }
+        .card { min-width:0; box-shadow:0 1px 2px #2235280a; }
+        .card-title { flex-wrap:wrap; }
+        .kpi-accent { border-top:1px solid var(--border); }
+        .kpi-label { font-size:13px; }
+        .kpi-value { font-size:30px; font-variant-numeric:tabular-nums; }
+        .kpi-sub a { text-decoration:underline; text-underline-offset:3px; }
+        .section-heading { margin:0 0 9px; font-size:16px; color:var(--green); }
+        .overview-shortcuts { margin-block:18px; border-inline-start:3px solid var(--green); }
+        .overview-shortcuts .card-title { margin-bottom:8px; }
+        .action-row, .page-jumps { display:flex; gap:8px; flex-wrap:wrap; }
+        .page-jumps { margin-bottom:14px; }
+        .page-jumps a { min-height:42px; }
+        .finance-card { scroll-margin-top:14px; padding:0; overflow:hidden; }
+        .finance-head { display:flex; gap:10px; align-items:flex-start; justify-content:space-between; padding:16px 18px 12px; flex-wrap:wrap; }
+        .finance-head h2 { margin:0; font-size:17px; color:var(--green); }
+        .finance-head p { margin:3px 0 0; color:var(--text-muted); font-size:12px; }
+        .finance-head select { min-height:40px; max-width:100%; }
+        .finance-table td:last-child { min-width:100px; }
+        .state-label { display:inline-flex; width:fit-content; }
+        .finance-table .display-amount { white-space:nowrap; }
+        @media (max-width:900px) {
+            .sidebar { width:100%; padding:10px 16px; gap:0; }
+            .brand { border:0; padding:0; }
+            .brand-logo { height:36px;width:36px; }
+            .brand-sub { display:none; }
+            .side-title { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+            .mobile-menu { display:inline-flex; white-space:nowrap; min-height:44px; }
+            .nav { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,144px),1fr)); padding-block:12px 4px; gap:12px; }
+            .nav[hidden] { display:none; }
+            .nav-label { padding-inline:8px; }
+            .nav a { padding:8px; min-height:44px; }
+            .topbar { padding-block:9px; }
+            .content { padding-top:20px; }
+            .account-label { display:none; }
+        }
+        @media (max-width:560px) {
+            .topbar { align-items:flex-start; }
+            .topbar-right { display:grid; gap:2px; }
+            .topbar-left .btn { min-height:38px; }
+            .page-head { margin-bottom:13px; }
+            .page-jumps .btn { font-size:12px; padding-inline:9px; }
+            .finance-head { padding:12px 14px 10px; }
+            .finance-head form, .finance-head select { width:100%; }
+            .finance-table,.finance-table tbody { display:block; }
+            .finance-table thead { position:absolute; height:1px; width:1px; overflow:hidden; clip-path:inset(50%); }
+            .finance-table tr { display:block; padding:9px 14px 12px; border-top:1px solid var(--border); }
+            .finance-table td { display:grid; grid-template-columns:minmax(0, .9fr) minmax(0, 1.15fr); gap:8px; padding:6px 0; border:0; min-width:0; overflow-wrap:anywhere; }
+            .finance-table td::before { content:attr(data-label); color:var(--text-muted); font-weight:700; font-size:11px; }
+            .finance-table td > div { min-width:0; }
+            .finance-table td:last-child { display:block; padding-top:8px; border-top:1px solid var(--border); }
+            .finance-table td:last-child::before { display:block; margin-bottom:4px; }
+            .finance-table td[colspan] { display:block; border:0; text-align:start!important; }
+            .finance-table td[colspan]::before { display:none; }
+            .finance-table .display-amount { white-space:normal; }
+            .finance-table .notice-action { padding-top:8px; }
+        }
     </style>
 </head>
 <body>
 <div class="shell">
     <aside class="sidebar">
-        <div class="brand">
+        <div class="side-title">
+            <div class="brand">
             <div class="brand-logo">
                 @php
                     $logoUrl = trim((string) ($institution->logo_url ?? ''));
@@ -216,38 +301,50 @@
             </div>
         </div>
 
-        <nav class="nav">
-            <a href="/admin" class="{{ $activeNav === 'overview' ? 'active' : '' }}">نظرة عامة (KPIs)</a>
-            @if(!empty($navVisibility['branches']))
-                <a href="/admin/branches" class="{{ $activeNav === 'branches' ? 'active' : '' }}">الأفرع والقبول والطلاب</a>
-            @endif
-            @if(!empty($navVisibility['finance']))
-                <a href="/admin/finance" class="{{ $activeNav === 'finance' ? 'active' : '' }}">المالية وإشعارات بنكك</a>
-            @endif
-            @if(!empty($navVisibility['hr']))
-                <a href="/admin/hr" class="{{ $activeNav === 'hr' ? 'active' : '' }}">الموارد البشرية والباركود</a>
-            @endif
-            @if(!empty($navVisibility['courses']))
-                <a href="/admin/courses" class="{{ $activeNav === 'courses' ? 'active' : '' }}">المقررات والمرئيات و AI</a>
-            @endif
-            @if(!empty($navVisibility['reports']))
-                <a href="/admin/reports" class="{{ $activeNav === 'reports' ? 'active' : '' }}">التقارير والمستشار الذكي</a>
-            @endif
-            @if(!empty($navVisibility['audit_logs']))
-                <a href="/admin/audit-logs" class="{{ $activeNav === 'audit_logs' ? 'active' : '' }}">سجل المراجعة والتدقيق</a>
-            @endif
-            @if(!empty($navVisibility['institution']))
-                <a href="/admin/institution" class="{{ $activeNav === 'institution' ? 'active' : '' }}">المؤسسة والأدوار</a>
-            @endif
+        <button type="button" class="btn btn-outline mobile-menu" aria-controls="admin-nav" aria-expanded="true" id="admin-menu-toggle">القائمة</button>
+        </div>
+        <nav class="nav" id="admin-nav" aria-label="أقسام لوحة الإدارة">
+            @php
+                $groups = [
+                    'البداية' => ['overview' => ['/admin', 'نظرة عامة']],
+                    'شؤون المدرسة' => [
+                        'branches' => ['/admin/branches', 'الأفرع والطلاب'],
+                        'courses' => ['/admin/courses', 'المقررات والمحتوى'],
+                        'hr' => ['/admin/hr', 'الموارد البشرية'],
+                    ],
+                    'المالية والتقارير' => [
+                        'finance' => ['/admin/finance', 'المالية وبنكك'],
+                        'reports' => ['/admin/reports', 'التقارير'],
+                    ],
+                    'إدارة النظام' => [
+                        'institution' => ['/admin/institution', 'المؤسسة والأدوار'],
+                        'audit_logs' => ['/admin/audit-logs', 'سجل التدقيق'],
+                    ],
+                ];
+            @endphp
+            @foreach($groups as $group => $links)
+                @php($visibleLinks = array_filter($links, fn ($key) => $key === 'overview' || !empty($navVisibility[$key]), ARRAY_FILTER_USE_KEY))
+                @if(count($visibleLinks))
+                    <section class="nav-group" aria-label="{{ $group }}">
+                        <p class="nav-label">{{ $group }}</p>
+                        @foreach($visibleLinks as $key => [$path, $label])
+                            <a href="{{ $path }}" @if($activeNav === $key) class="active" aria-current="page" @endif>{{ $label }}</a>
+                        @endforeach
+                    </section>
+                @endif
+            @endforeach
         </nav>
     </aside>
 
     <div class="main">
         <header class="topbar">
             <div class="topbar-right">
-                <span class="pill pill-green">{{ $adminUser->name }}</span>
-                <span class="pill pill-gold">{{ $adminUser->role }}</span>
-                <span class="pill">النطاق: {{ $selectedBranchName }}</span>
+                <span class="scope"><strong>نطاق العمل:</strong> {{ $selectedBranchName }}</span>
+                <span class="account-name">{{ $adminUser->name }}</span>
+                <span class="account-label">{{ [
+                    'super_admin'=>'مدير النظام', 'branch_director'=>'مدير الفرع', 'vice_principal'=>'الوكيل',
+                    'finance_manager'=>'المدير المالي', 'accountant'=>'المحاسب', 'teacher'=>'المعلم',
+                ][$adminUser->role] ?? $adminUser->role }}</span>
                 @if(request()->attributes->get('is_demo_workspace'))
                     <span class="pill pill-gold">وضع الديمو المستقل (حد: فرعين / 30 طالب)</span>
                 @endif
@@ -299,5 +396,19 @@
         </main>
     </div>
 </div>
+<script>
+    (() => {
+        const menu = document.getElementById('admin-nav');
+        const control = document.getElementById('admin-menu-toggle');
+        const mobile = window.matchMedia('(max-width: 900px)');
+        const setOpen = (open) => { menu.hidden = !open; control.setAttribute('aria-expanded', String(open)); };
+        const sync = () => setOpen(!mobile.matches);
+        sync(); mobile.addEventListener('change', sync);
+        control.addEventListener('click', () => setOpen(menu.hidden));
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && mobile.matches && !menu.hidden) { setOpen(false); control.focus(); }
+        });
+    })();
+</script>
 </body>
 </html>
