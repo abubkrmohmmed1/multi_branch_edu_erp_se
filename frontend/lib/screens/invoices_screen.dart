@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:madar_ui/madar_ui.dart';
+import '../main.dart';
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 
@@ -291,19 +293,25 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ReviewTheme(
+    preferences: staffUiPreferences, lightTheme: AppTheme.light,
+    child: Builder(builder: _buildInvoices),
+  );
+
+  Widget _buildInvoices(BuildContext context) {
+    final palette = ReviewPalette.of(context);
     final canCollect = ApiClient.instance.hasPermission('invoices.manage');
     final canSubmitNotice = ApiClient.instance.hasPermission('notices.submit');
 
     return Scaffold(
-      appBar: AppBar(title: const Text('الفواتير والتحصيل والأقساط')),
+      appBar: AppBar(title: Text(tr(context, 'الفواتير والتحصيل', 'Invoices'))),
       floatingActionButton: canCollect
           ? FloatingActionButton.extended(
-              backgroundColor: AppTheme.skyPrimary,
-              foregroundColor: Colors.white,
+              backgroundColor: palette.scheme.primary,
+              foregroundColor: palette.scheme.onPrimary,
               onPressed: _showCreateInvoiceDialog,
               icon: const Icon(Icons.post_add_outlined),
-              label: const Text('إصدار فاتورة'),
+              label: Text(tr(context, 'إصدار فاتورة', 'Issue invoice')),
             )
           : null,
       body: _loading
@@ -311,7 +319,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
           : _error != null
               ? Center(child: Text(_error!))
               : _invoices.isEmpty
-                  ? const Center(child: Text('لا توجد فواتير مسجلة لهذا النطاق بعد.'))
+                  ? Center(child: Text(tr(context, 'لا توجد فواتير مسجلة لهذا النطاق بعد.', 'No invoices in this scope yet.')))
                   : ListView.separated(
                       padding: const EdgeInsets.all(20),
                       itemCount: _invoices.length,
@@ -320,37 +328,30 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                         final inv = _invoices[i];
                         final status = inv['status']?.toString() ?? 'unpaid';
                         final isPaid = status == 'paid';
-                        return Card(
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: isPaid ? AppTheme.academicBg : AppTheme.financeBg,
-                              child: Icon(
-                                Icons.receipt_long_outlined,
-                                color: isPaid ? AppTheme.academicFg : AppTheme.financeFg,
-                              ),
-                            ),
-                            title: Text('${inv['student_name']} (${inv['invoice_number']})'),
-                            subtitle: Text(
-                              'الصافي: ${inv['net_amount']} ${inv['currency_code']} • المدفوع: ${inv['paid_amount']} • ${inv['branch_name']}',
-                            ),
-                            trailing: isPaid
-                                ? const Chip(label: Text('مدفوعة'))
-                                : Wrap(
-                                    spacing: 8,
-                                    children: [
-                                      if (canSubmitNotice)
-                                        OutlinedButton(
-                                          onPressed: () => _showStaffNoticeDialog(inv),
-                                          child: const Text('رفع إشعار'),
-                                        ),
-                                      if (canCollect)
-                                        FilledButton(
-                                          onPressed: () => _showPaymentDialog(inv),
-                                          child: const Text('تحصيل'),
-                                        ),
-                                    ],
-                                  ),
+                        return ActionCard(
+                          icon: CircleAvatar(
+                            backgroundColor: isPaid ? palette.academicBg : palette.financeBg,
+                            child: Icon(Icons.receipt_long_outlined,
+                              color: isPaid ? palette.academicFg : palette.financeFg),
                           ),
+                          title: Text(inv['student_name']?.toString() ?? ''),
+                          details: [
+                            LtrLabel(inv['invoice_number']?.toString() ?? ''),
+                            Text(tr(context,
+                              'الصافي: ${inv['net_amount']} ${inv['currency_code']} • المدفوع: ${inv['paid_amount']}',
+                              'Net: ${inv['net_amount']} ${inv['currency_code']} • Paid: ${inv['paid_amount']}')),
+                            if ((inv['branch_name']?.toString() ?? '').isNotEmpty)
+                              Text(inv['branch_name'].toString()),
+                          ],
+                          actions: [
+                            if (isPaid) Chip(label: Text(tr(context, 'مدفوعة', 'Paid'))),
+                            if (!isPaid && canSubmitNotice)
+                              OutlinedButton(onPressed: () => _showStaffNoticeDialog(inv),
+                                child: Text(tr(context, 'رفع إشعار', 'Send notice'))),
+                            if (!isPaid && canCollect)
+                              FilledButton(onPressed: () => _showPaymentDialog(inv),
+                                child: Text(tr(context, 'تحصيل', 'Record payment'))),
+                          ],
                         );
                       },
                     ),

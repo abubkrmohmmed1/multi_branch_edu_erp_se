@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:madar_ui/madar_ui.dart';
+import '../main.dart';
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 import '../utils/file_saver.dart';
@@ -56,18 +58,18 @@ class _CoursesScreenState extends State<CoursesScreen> {
     }
   }
 
-  Color _bgFor(String? token) => switch (token) {
-        'finance' => AppTheme.financeBg,
-        'hr' => AppTheme.hrBg,
-        'inventory' => AppTheme.inventoryBg,
-        _ => AppTheme.academicBg,
+  Color _bgFor(String? token, ReviewPalette palette) => switch (token) {
+        'finance' => palette.financeBg,
+        'hr' => palette.hrBg,
+        'inventory' => palette.inventoryBg,
+        _ => palette.academicBg,
       };
 
-  Color _fgFor(String? token) => switch (token) {
-        'finance' => AppTheme.financeFg,
-        'hr' => AppTheme.hrFg,
-        'inventory' => AppTheme.inventoryFg,
-        _ => AppTheme.academicFg,
+  Color _fgFor(String? token, ReviewPalette palette) => switch (token) {
+        'finance' => palette.financeFg,
+        'hr' => palette.hrFg,
+        'inventory' => palette.inventoryFg,
+        _ => palette.academicFg,
       };
 
   Future<void> _showAddCourseDialog() async {
@@ -514,24 +516,30 @@ class _CoursesScreenState extends State<CoursesScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ReviewTheme(
+    preferences: staffUiPreferences, lightTheme: AppTheme.light,
+    child: Builder(builder: _buildCourses),
+  );
+
+  Widget _buildCourses(BuildContext context) {
+    final palette = ReviewPalette.of(context);
     final canAi = ApiClient.instance.hasAddonFeature('ai_assistant') && ApiClient.instance.hasPermission('ai.use');
 
     return Scaffold(
-      appBar: AppBar(title: const Text('المواد والمقررات والدروس والواجبات')),
+      appBar: AppBar(title: Text(tr(context, 'المقررات والواجبات', 'Courses and assignments'))),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppTheme.skyPrimary,
-        foregroundColor: Colors.white,
+        backgroundColor: palette.scheme.primary,
+        foregroundColor: palette.scheme.onPrimary,
         onPressed: _showAddCourseDialog,
         icon: const Icon(Icons.menu_book_outlined),
-        label: const Text('إضافة مادة'),
+        label: Text(tr(context, 'إضافة مادة', 'Add course')),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
               ? Center(child: Text(_error!))
               : _courses.isEmpty
-                  ? const Center(child: Text('لا توجد مواد مضافة لهذا الفرع بعد.'))
+                  ? Center(child: Text(tr(context, 'لا توجد مواد مضافة لهذا الفرع بعد.', 'No courses in this branch yet.')))
                   : ListView.separated(
                       padding: const EdgeInsets.all(20),
                       itemCount: _courses.length,
@@ -547,9 +555,9 @@ class _CoursesScreenState extends State<CoursesScreen> {
                         return Container(
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
-                            color: _bgFor(token),
+                            color: _bgFor(token, palette),
                             borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: _fgFor(token).withValues(alpha: 0.35)),
+                            border: Border.all(color: _fgFor(token, palette).withValues(alpha: 0.35)),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -562,22 +570,22 @@ class _CoursesScreenState extends State<CoursesScreen> {
                                 children: [
                                   Text(
                                     c['subject_name']?.toString() ?? '',
-                                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: _fgFor(token)),
+                                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: _fgFor(token, palette)),
                                   ),
                                   TextButton.icon(
                                     onPressed: () => _showAddLessonDialog(courseId, c['subject_name'].toString()),
                                     icon: const Icon(Icons.add, size: 18),
-                                    label: const Text('درس'),
+                                    label: Text(tr(context, 'درس', 'Lesson')),
                                   ),
                                   TextButton.icon(
                                     onPressed: () => _uploadPdfForCourse(courseId, c['subject_name'].toString()),
                                     icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                                    label: const Text('رفع PDF'),
+                                    label: Text(tr(context, 'رفع PDF', 'Upload PDF')),
                                   ),
                                   TextButton.icon(
                                     onPressed: () => _showAddAssignmentDialog(courseId, c['subject_name'].toString()),
                                     icon: const Icon(Icons.assignment_add, size: 18),
-                                    label: const Text('واجب'),
+                                    label: Text(tr(context, 'واجب', 'Assignment')),
                                   ),
                                   if (canAi) ...[
                                     TextButton.icon(
@@ -593,7 +601,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
                                         if (applied) _load();
                                       },
                                       icon: const Icon(Icons.account_tree_outlined, size: 18),
-                                      label: const Text('تقسيم بالـ AI'),
+                                      label: Text(tr(context, 'تقسيم بالـ AI', 'Split with AI')),
                                     ),
                                     TextButton.icon(
                                       onPressed: () async {
@@ -608,7 +616,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
                                         _load();
                                       },
                                       icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                                      label: const Text('سجل AI'),
+                                      label: Text(tr(context, 'سجل AI', 'AI history')),
                                     ),
                                   ],
                                 ],
@@ -619,7 +627,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
                               ...materials.map((m) => Card(
                                     child: ListTile(
                                       dense: true,
-                                      leading: const Icon(Icons.picture_as_pdf_outlined, color: AppTheme.error),
+                                      leading: Icon(Icons.picture_as_pdf_outlined, color: palette.error),
                                       title: Text('PDF: ${m['title']}'),
                                       subtitle: Text('${m['file_name']} (${((num.tryParse(m['file_size'].toString()) ?? 0) / 1024).toStringAsFixed(0)} KB)'),
                                       trailing: Wrap(
@@ -634,7 +642,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
                                               ),
                                             ),
                                             icon: const Icon(Icons.download_outlined, size: 16),
-                                            label: const Text('تنزيل'),
+                                            label: Text(tr(context, 'تنزيل', 'Download')),
                                           ),
                                           if (canAi)
                                             TextButton.icon(
@@ -651,7 +659,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
                                                 _load();
                                               },
                                               icon: const Icon(Icons.auto_awesome_outlined, size: 16),
-                                              label: const Text('تشغيل AI'),
+                                              label: Text(tr(context, 'تشغيل AI', 'Open AI tools')),
                                             ),
                                         ],
                                       ),
@@ -665,26 +673,26 @@ class _CoursesScreenState extends State<CoursesScreen> {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.stretch,
                                     children: [
-                                      InteractiveVisualWidget.fromAsset(
+                                      Theme(data: AppTheme.light, child: InteractiveVisualWidget.fromAsset(
                                         v,
                                         loadImageBytes: (kind == 'raster' && visualId != null)
                                             ? () => ApiClient.instance.fetchCourseVisualImageBytes(courseId, visualId)
                                             : null,
                                         onExportPng: (filename, bytes) async {
                                           final saved = await saveBytesFile(filename, bytes);
-                                          if (!mounted) return;
+                                          if (!context.mounted) return;
                                           ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(content: Text('تم حفظ الصورة: $saved')),
+                                            SnackBar(content: Text(tr(context, 'تم حفظ الصورة: $saved', 'Saved image: $saved'))),
                                           );
                                         },
-                                      ),
+                                      )),
                                       if (kind == 'raster')
                                         Align(
                                           alignment: AlignmentDirectional.centerEnd,
                                           child: TextButton.icon(
                                             onPressed: () => _downloadVisualAsset(courseId, v),
                                             icon: const Icon(Icons.download_outlined, size: 16),
-                                            label: const Text('تنزيل الصورة'),
+                                            label: Text(tr(context, 'تنزيل الصورة', 'Download image')),
                                           ),
                                         ),
                                     ],
@@ -697,18 +705,18 @@ class _CoursesScreenState extends State<CoursesScreen> {
                                     return Card(
                                       child: ListTile(
                                         dense: true,
-                                        leading: Icon(Icons.play_lesson_outlined, color: _fgFor(token)),
+                                        leading: Icon(Icons.play_lesson_outlined, color: _fgFor(token, palette)),
                                         title: Text(l['title']?.toString() ?? ''),
                                         subtitle: Text(
-                                          '${l['unit_name'] ?? ''}${hasAiSum ? ' • ملخص ذكي معتمد ✅' : ''}',
+                                          '${l['unit_name'] ?? ''}${hasAiSum ? tr(context, ' • ملخص ذكي معتمد ✅', ' • Approved AI summary') : ''}',
                                         ),
                                         trailing: canAi
                                             ? Wrap(
                                                 spacing: 2,
                                                 children: [
                                                   IconButton(
-                                                    tooltip: 'تلخيص الدرس بالـ AI وحفظه للطالب',
-                                                    icon: const Icon(Icons.summarize_outlined, size: 18, color: AppTheme.skyPrimary),
+                                                    tooltip: tr(context, 'تلخيص الدرس بالـ AI وحفظه للطالب', 'Summarize lesson for students'),
+                                                    icon: Icon(Icons.summarize_outlined, size: 18, color: palette.skyPrimary),
                                                     onPressed: () async {
                                                       final ok = await showAiQuickReflectDialog(
                                                         context,
@@ -722,8 +730,8 @@ class _CoursesScreenState extends State<CoursesScreen> {
                                                     },
                                                   ),
                                                   IconButton(
-                                                    tooltip: 'توليد بطاقات مذاكرة لهذا الدرس بالـ AI',
-                                                    icon: const Icon(Icons.style_outlined, size: 18, color: AppTheme.academicFg),
+                                                    tooltip: tr(context, 'توليد بطاقات مذاكرة لهذا الدرس بالـ AI', 'Generate study cards'),
+                                                    icon: Icon(Icons.style_outlined, size: 18, color: palette.academicFg),
                                                     onPressed: () async {
                                                       final ok = await showAiQuickReflectDialog(
                                                         context,
@@ -747,32 +755,28 @@ class _CoursesScreenState extends State<CoursesScreen> {
                                     final hasAttachment = a['has_attachment'] == true;
                                     final attachmentName = a['attachment_name']?.toString() ?? 'assignment_$aid';
                                     final subCount = a['submission_count'] ?? 0;
-                                    return Card(
-                                      child: ListTile(
-                                        dense: true,
-                                        leading: const Icon(Icons.assignment_outlined, color: AppTheme.hrFg),
-                                        title: Text('واجب: ${a['title']}'),
-                                        subtitle: Text('التسليم: ${a['due_date']}${hasAttachment ? ' • مرفق: $attachmentName' : ''}'),
-                                        trailing: Wrap(
-                                          spacing: 4,
-                                          children: [
-                                            if (hasAttachment)
-                                              TextButton.icon(
-                                                onPressed: () => _downloadBytesAndNotify(
-                                                  attachmentName,
-                                                  () => ApiClient.instance.downloadAssignmentAttachmentBytes(courseId, aid),
-                                                ),
-                                                icon: const Icon(Icons.download_outlined, size: 16),
-                                                label: const Text('المرفق'),
-                                              ),
-                                            TextButton.icon(
-                                              onPressed: () => _showSubmissionsDialog(courseId, aid, a['title']?.toString() ?? ''),
-                                              icon: const Icon(Icons.assignment_turned_in_outlined, size: 16),
-                                              label: Text('تسليمات الطلاب ($subCount)'),
-                                            ),
-                                          ],
+                                    return ActionCard(
+                                      icon: Icon(Icons.assignment_outlined, color: palette.hrFg),
+                                      title: Text(tr(context, 'واجب: ${a['title']}', 'Assignment: ${a['title']}')),
+                                      details: [
+                                        if (a['due_date'] != null)
+                                          Text(tr(context, 'التسليم: ${a['due_date']}', 'Due: ${a['due_date']}')),
+                                        if (hasAttachment) LtrLabel(attachmentName),
+                                      ],
+                                      actions: [
+                                        if (hasAttachment)
+                                          TextButton.icon(
+                                            onPressed: () => _downloadBytesAndNotify(attachmentName,
+                                              () => ApiClient.instance.downloadAssignmentAttachmentBytes(courseId, aid)),
+                                            icon: const Icon(Icons.download_outlined, size: 16),
+                                            label: Text(tr(context, 'المرفق', 'Attachment')),
+                                          ),
+                                        TextButton.icon(
+                                          onPressed: () => _showSubmissionsDialog(courseId, aid, a['title']?.toString() ?? ''),
+                                          icon: const Icon(Icons.assignment_turned_in_outlined, size: 16),
+                                          label: Text(tr(context, 'تسليمات الطلاب ($subCount)', 'Submissions ($subCount)')),
                                         ),
-                                      ),
+                                      ],
                                     );
                                   }),
                             ],
