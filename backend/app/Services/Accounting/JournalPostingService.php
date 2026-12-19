@@ -3,6 +3,7 @@
 namespace App\Services\Accounting;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
 class JournalPostingService
@@ -12,6 +13,7 @@ class JournalPostingService
         ['code' => '1020', 'name' => 'Bank Account', 'account_type' => 'asset_cash', 'reconcile' => false],
         ['code' => '1200', 'name' => 'Accounts Receivable', 'account_type' => 'asset_receivable', 'reconcile' => true],
         ['code' => '2100', 'name' => 'Accounts Payable', 'account_type' => 'liability_payable', 'reconcile' => true],
+        ['code' => '2300', 'name' => 'Student Credit Liability', 'account_type' => 'liability_payable', 'reconcile' => true],
         ['code' => '2200', 'name' => 'Salaries & Wages Payable', 'account_type' => 'liability_payable', 'reconcile' => false],
         ['code' => '3100', 'name' => 'Retained Earnings', 'account_type' => 'equity', 'reconcile' => false],
         ['code' => '4000', 'name' => 'Tuition & Fee Income', 'account_type' => 'income', 'reconcile' => false],
@@ -93,7 +95,7 @@ class JournalPostingService
     /**
      * Post a balanced double-entry journal move inside a database transaction.
      *
-     * @param  array<int, array{account_id?: int, account_code?: string, name?: string, debit?: float|int, credit?: float|int, partner_id?: int|null, amount_currency?: float|int, reconciled?: bool}>  $lines
+     * @param  array<int, array{account_id?: int, account_code?: string, name?: string, debit?: float|int|string, credit?: float|int|string, partner_id?: int|null, amount_currency?: float|int|string, reconciled?: bool}>  $lines
      */
     public function postMove(
         int $branchId,
@@ -123,6 +125,8 @@ class JournalPostingService
             $partnerId,
             $reversedEntryId
         ) {
+            DB::table('branches')->where('id', $branchId)->lockForUpdate()->first();
+            app(PeriodLockService::class)->assertPostingOpen($branchId, $date);
             $setup = $this->ensureBranchSetup($branchId, $currency);
 
             $journalId = $setup['journals'][$journalCode]
@@ -135,13 +139,13 @@ class JournalPostingService
                 throw new InvalidArgumentException("Journal [{$journalCode}] not found for branch [{$branchId}].");
             }
 
-            $totalDebit = 0.0;
-            $totalCredit = 0.0;
+            $totalDebit = 0;
+            $totalCredit = 0;
             $preparedLines = [];
 
             foreach ($lines as $line) {
-                $debit = round((float) ($line['debit'] ?? 0), 2);
-                $credit = round((float) ($line['credit'] ?? 0), 2);
+                $debit = self::ledgerCents($line['debit'] ?? 0);
+                $credit = self::ledgerCents($line['credit'] ?? 0);
 
                 if ($debit < 0 || $credit < 0) {
                     throw new InvalidArgumentException('Debit and credit amounts must be non-negative.');
@@ -160,30 +164,33 @@ class JournalPostingService
                     throw new InvalidArgumentException('Each move line must specify a valid account_id or account_code.');
                 }
 
+                if (($line['account_code'] ?? null) === '2300' && ! DB::table('account_accounts')->where([
+                    'id' => $accountId, 'branch_id' => $branchId, 'account_type' => 'liability_payable', 'reconcile' => true,
+                ])->exists()) {
+                    throw ValidationException::withMessages(['account' => 'الحساب 2300 ليس معرفاً كالتزام قابل للتسوية. راجع دليل الحسابات.']);
+                }
+
                 $totalDebit += $debit;
                 $totalCredit += $credit;
 
-                $balance = round($debit - $credit, 2);
+                $balance = self::ledgerDecimal($debit - $credit);
                 $preparedLines[] = [
                     'branch_id' => $branchId,
                     'account_id' => (int) $accountId,
                     'partner_id' => $line['partner_id'] ?? $partnerId,
                     'name' => substr((string) ($line['name'] ?? $ref ?? $moveType), 0, 180),
-                    'debit' => $debit,
-                    'credit' => $credit,
+                    'debit' => self::ledgerDecimal($debit),
+                    'credit' => self::ledgerDecimal($credit),
                     'balance' => $balance,
                     'currency_code' => $currency,
-                    'amount_currency' => round((float) ($line['amount_currency'] ?? $balance), 2),
+                    'amount_currency' => self::ledgerDecimal(self::ledgerCents($line['amount_currency'] ?? $balance)),
                     'reconciled' => (bool) ($line['reconciled'] ?? false),
                 ];
             }
 
-            if (round($totalDebit, 2) !== round($totalCredit, 2)) {
-                throw new InvalidArgumentException(sprintf(
-                    'Unbalanced journal move: debit (%.2f) !== credit (%.2f).',
-                    round($totalDebit, 2),
-                    round($totalCredit, 2)
-                ));
+            if ($totalDebit !== $totalCredit) {
+                throw new InvalidArgumentException('Unbalanced journal move: debit '.self::ledgerDecimal($totalDebit)
+                    .' differs from credit '.self::ledgerDecimal($totalCredit).'.');
             }
 
             $year = substr($date, 0, 4) ?: date('Y');
@@ -225,9 +232,26 @@ class JournalPostingService
         });
     }
 
+    private static function ledgerCents(float|int|string $value): int
+    {
+        // New flows send decimal strings. Existing payroll/invoice calculations are rounded once.
+        $raw = is_float($value) ? number_format($value, 2, '.', '') : (string) $value;
+        if (! preg_match('/\A(-?)([0-9]{1,12})(?:\.([0-9]{1,2}))?\z/', $raw, $parts)) {
+            throw new InvalidArgumentException('Invalid ledger amount or scale.');
+        }
+        $amount = (int) $parts[2] * 100 + (int) str_pad($parts[3] ?? '', 2, '0');
+
+        return $parts[1] === '-' ? -$amount : $amount;
+    }
+
+    private static function ledgerDecimal(int $cents): string
+    {
+        return ($cents < 0 ? '-' : '').sprintf('%d.%02d', intdiv(abs($cents), 100), abs($cents) % 100);
+    }
+
     public function postInvoiceMove(
         int $branchId,
-        float $amount,
+        float|string $amount,
         string $date,
         string $currency,
         ?string $ref = null,
@@ -252,38 +276,9 @@ class JournalPostingService
         );
     }
 
-    public function postCreditNoteMove(
-        int $branchId,
-        float $amount,
-        string $date,
-        string $currency,
-        ?string $ref = null,
-        ?int $partnerId = null,
-        ?int $reversedEntryId = null,
-        string $partnerType = 'student'
-    ): int {
-        $label = $ref ?: 'Credit Note';
-
-        return $this->postMove(
-            $branchId,
-            'INV',
-            'out_refund',
-            $date,
-            $currency,
-            [
-                ['account_code' => '4000', 'name' => $label, 'debit' => $amount, 'credit' => 0],
-                ['account_code' => '1200', 'name' => $label, 'debit' => 0, 'credit' => $amount],
-            ],
-            $ref,
-            $partnerType,
-            $partnerId,
-            $reversedEntryId
-        );
-    }
-
     public function postPaymentMove(
         int $branchId,
-        float $amount,
+        float|string $amount,
         string $date,
         string $currency,
         string $journalCode = 'CSH',
@@ -334,37 +329,6 @@ class JournalPostingService
             $ref,
             $partnerType,
             $partnerId
-        );
-    }
-
-    public function postFiscalClosingMove(
-        int $branchId,
-        float $netIncome,
-        string $date,
-        string $currency,
-        ?string $ref = null
-    ): int {
-        $label = $ref ?: 'Fiscal Period Closing';
-        $absAmount = abs(round($netIncome, 2));
-
-        $lines = $netIncome >= 0
-            ? [
-                ['account_code' => '4000', 'name' => $label, 'debit' => $absAmount, 'credit' => 0],
-                ['account_code' => '3100', 'name' => $label, 'debit' => 0, 'credit' => $absAmount],
-            ]
-            : [
-                ['account_code' => '3100', 'name' => $label, 'debit' => $absAmount, 'credit' => 0],
-                ['account_code' => '5100', 'name' => $label, 'debit' => 0, 'credit' => $absAmount],
-            ];
-
-        return $this->postMove(
-            $branchId,
-            'GEN',
-            'entry',
-            $date,
-            $currency,
-            $lines,
-            $ref
         );
     }
 }
