@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 
 Future<bool> showChangePasswordDialog(BuildContext context, {bool forced = false}) async {
   final currentCtrl = TextEditingController();
@@ -27,12 +27,12 @@ Future<bool> showChangePasswordDialog(BuildContext context, {bool forced = false
                     padding: const EdgeInsets.all(10),
                     margin: const EdgeInsets.only(bottom: 12),
                     decoration: BoxDecoration(
-                      color: AppTheme.hrBg,
+                      color: ReviewPalette.of(context).hrBg,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Text(
+                    child: Text(
                       'هذا هو استخدامك الأول للحساب بكلمة المرور المؤقتة (123). يرجى تعيين كلمة مرور شخصية جديدة للمتابعة.',
-                      style: TextStyle(fontSize: 12.5, color: AppTheme.hrFg),
+                      style: TextStyle(fontSize: 12.5, color: ReviewPalette.of(context).hrFg),
                     ),
                   ),
                 TextField(
@@ -57,7 +57,7 @@ Future<bool> showChangePasswordDialog(BuildContext context, {bool forced = false
                 ),
                 if (errorMsg != null) ...[
                   const SizedBox(height: 10),
-                  Text(errorMsg!, style: const TextStyle(color: AppTheme.error, fontSize: 12.5)),
+                  Text(errorMsg!, style: TextStyle(color: ReviewPalette.of(context).error, fontSize: 12.5)),
                 ],
               ],
             ),
@@ -109,10 +109,10 @@ Future<bool> showChangePasswordDialog(BuildContext context, {bool forced = false
                       }
                     },
               child: submitting
-                  ? const SizedBox(
+                  ? SizedBox(
                       height: 16,
                       width: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      child: CircularProgressIndicator(strokeWidth: 2, color: ReviewPalette.of(context).onPrimaryAction),
                     )
                   : const Text('حفظ كلمة المرور'),
             ),
