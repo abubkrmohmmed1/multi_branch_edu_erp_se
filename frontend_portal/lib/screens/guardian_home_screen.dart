@@ -117,7 +117,8 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                 TextField(
                   controller: refCtrl,
                   textDirection: TextDirection.ltr,
-                  decoration: InputDecoration(labelText: tr(ctx, 'رقم العملية في بنكك', 'Bankak reference')),
+                  decoration: InputDecoration(labelText: tr(ctx, 'رقم العملية في بنكك', 'Bankak reference'),
+                    helperText: tr(ctx, 'أدخل رقم العملية كما يظهر في الإيصال الكامل.', 'Enter the transaction number shown on the full receipt.')),
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
@@ -607,6 +608,9 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                         details: [
                           if ((n['reference_no']?.toString() ?? '').isNotEmpty)
                             LtrLabel(n['reference_no'].toString()),
+                          if (n['receipt_reference_missing'] == true && st == 'pending')
+                            Text(tr(context, 'رقم العملية غير ظاهر في الصورة المرفقة. أرسل لقسم المالية إيصالاً كاملاً أو زوّده برقم العملية الصحيح.',
+                              'The attached image does not show the transaction number. Give the finance team a full receipt or the correct transaction number.')),
                           Text(tr(context,
                             'المبلغ: ${n['amount']} • ${n['bank_name'] ?? ''}',
                             'Amount: ${n['amount']} • ${n['bank_name'] ?? ''}')),

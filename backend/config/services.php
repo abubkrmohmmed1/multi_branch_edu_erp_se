@@ -39,6 +39,16 @@ return [
         'master_key' => env('PROVIDER_MASTER_KEY'),
     ],
 
+    'receipt_ocr' => [
+        'enabled' => (bool) env('RECEIPT_OCR_ENABLED', true),
+        'tessdata_dir' => env('RECEIPT_OCR_TESSDATA_DIR'),
+        // Supported templates are separate from the banks allowed for payment.
+        'bank_aliases' => [
+            'بنك الخرطوم - بنكك' => 'bankak', 'بنك الخرطوم' => 'bankak', 'بنكك' => 'bankak',
+            'bankak' => 'bankak', 'bank of khartoum' => 'bankak',
+        ],
+    ],
+
     'gemini' => [
         'api_key' => env('GEMINI_API_KEY'),
         'model' => env('GEMINI_MODEL', 'gemini-flash-lite-latest'),

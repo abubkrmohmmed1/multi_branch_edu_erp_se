@@ -492,6 +492,14 @@ class ApiClient {
     throw Exception(decoded['message'] ?? 'تعذر إكمال الإجراء');
   }
 
+  Future<Map<String, dynamic>> analyzePaymentNoticeReceipt(int noticeId, {required int branchId}) async {
+    final res = await http.post(Uri.parse('$baseUrl/payment-notices/$noticeId/analyze-receipt'),
+      headers: _headers, body: jsonEncode({'branch_id': branchId})).timeout(const Duration(seconds: 16));
+    final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode == 200) return decoded;
+    throw Exception(decoded['message'] ?? 'تعذرت القراءة الآلية للإيصال');
+  }
+
   Future<void> rejectPaymentNotice(int noticeId, {required int branchId}) async {
     final res = await http.post(Uri.parse('$baseUrl/payment-notices/$noticeId/reject?branch_id=$branchId'), headers: _headers).timeout(const Duration(seconds: 6));
     if (res.statusCode != 200) throw Exception('تعذر رفض الإشعار');

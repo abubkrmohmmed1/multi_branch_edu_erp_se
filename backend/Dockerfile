@@ -7,9 +7,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libsqlite3-dev \
     libpng-dev \
     libjpeg62-turbo-dev \
+    libwebp-dev \
     libfreetype6-dev \
     libicu-dev \
-    && docker-php-ext-configure gd --with-freetype --with-jpeg \
+    tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install -j$(nproc) pdo pdo_sqlite gd zip intl bcmath \
     && a2enmod rewrite \
     && rm -rf /var/lib/apt/lists/*
