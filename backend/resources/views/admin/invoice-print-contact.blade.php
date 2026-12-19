@@ -8,11 +8,11 @@
         <h1>بيانات التواصل على الفواتير</h1>
         <p>تظهر هذه البيانات في أسفل نسخ الفواتير التي يطبعها الموظفون وأولياء الأمور.</p>
     </div>
-    <a href="{{ url('/admin/institution') }}" class="btn btn-outline">الرجوع إلى المؤسسة</a>
+    <a href="/admin/institution" class="btn btn-outline">الرجوع إلى المؤسسة</a>
 </div>
 
 <div class="card" style="max-width:760px;">
-    <form method="GET" action="{{ route('admin.invoice-print-contact') }}" style="margin-bottom:18px;">
+    <form method="GET" action="{{ route('admin.invoice-print-contact', absolute: false) }}" style="margin-bottom:18px;">
         <div class="field">
             <label for="print-profile">اختر المدرسة أو الفرع</label>
             <select id="print-profile" name="print_branch_id">
@@ -31,7 +31,7 @@
     @if($printBranchId !== null)
         <p>إذا تركت خانة فارغة، تظهر بيانات المدرسة في مكانها إن كانت مسجلة.</p>
     @endif
-    <form method="POST" action="{{ route('admin.invoice-print-contact.store') }}">
+    <form method="POST" action="{{ route('admin.invoice-print-contact.store', absolute: false) }}">
         @csrf
         <input type="hidden" name="print_branch_id" value="{{ $printBranchId }}" />
         <div class="field" style="margin-bottom:12px;">

@@ -23,7 +23,7 @@
             </tbody>
         </table>
         @if($adminUser->role === 'super_admin')
-            <a href="{{ route('admin.invoice-print-contact') }}" class="btn btn-outline" style="margin-top:12px;">بيانات التواصل على الفواتير</a>
+            <a href="{{ route('admin.invoice-print-contact', absolute: false) }}" class="btn btn-outline" style="margin-top:12px;">بيانات التواصل على الفواتير</a>
         @endif
     </div>
 

@@ -900,8 +900,10 @@ class AdminDashboardController extends Controller
             ['scope' => InvoicePrintMetadata::scope($branchId)], $branchId,
             ['id' => $user->id, 'name' => $user->name, 'role' => $user->role, 'branch_id' => $user->branch_id]);
 
-        return redirect()->route('admin.invoice-print-contact', ['print_branch_id' => $branchId])
-            ->with('status_msg', 'تم حفظ بيانات التواصل التي تظهر على الفواتير.');
+        // Keep the browser's HTTPS origin when TLS ends at the proxy.
+        $request->session()->flash('status_msg', 'تم حفظ بيانات التواصل التي تظهر على الفواتير.');
+
+        return new RedirectResponse(route('admin.invoice-print-contact', ['print_branch_id' => $branchId], absolute: false));
     }
 
     private function invoicePrintBranch(Request $request, object $user, bool $saving = false): ?int
