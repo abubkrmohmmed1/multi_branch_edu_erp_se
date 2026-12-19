@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Services\Accounting\BankPaymentService;
+use App\Services\Accounting\PaymentAmount;
 use App\Services\Ai\GeminiProxyService;
 use App\Services\PermissionCatalog;
 use Illuminate\Http\JsonResponse;
@@ -69,13 +71,17 @@ class PortalController extends Controller
             $notices = DB::table('payment_notices')
                 ->where('guardian_id', $userRow->guardian_id)
                 ->orderByDesc('id')
-                ->get()
-                ->map(function ($n) {
-                    $hasImg = !empty($n->receipt_image_path);
-                    $n->has_receipt_image = $hasImg;
-                    $n->receipt_image_url = $hasImg ? "/api/v1/portal/payment-notices/{$n->id}/receipt" : null;
-                    return $n;
-                });
+                ->get();
+            $confirmedNotices = DB::table('bank_reconciliation_matches as links')
+                ->join('bank_statements as statements', 'statements.id', '=', 'links.bank_statement_id')
+                ->whereColumn('links.branch_id', 'statements.branch_id')
+                ->whereIn('links.payment_notice_id', $notices->where('status', 'approved')->pluck('id'))
+                ->whereNotNull('statements.confirmed_at')->pluck('links.payment_notice_id')->flip();
+            $notices->each(function ($notice) use ($confirmedNotices) {
+                $notice->has_receipt_image = !empty($notice->receipt_image_path);
+                $notice->receipt_image_url = $notice->has_receipt_image ? "/api/v1/portal/payment-notices/{$notice->id}/receipt" : null;
+                $notice->match_confirmed = $confirmedNotices->has($notice->id);
+            });
 
             return response()->json([
                 'role' => 'guardian',
@@ -564,7 +570,7 @@ class PortalController extends Controller
         ]);
     }
 
-    public function submitPaymentNotice(Request $request): JsonResponse
+    public function submitPaymentNotice(Request $request, BankPaymentService $payments): JsonResponse
     {
         $erpUser = $request->attributes->get('erp_user');
         if ($erpUser['role'] !== 'guardian') {
@@ -573,7 +579,7 @@ class PortalController extends Controller
 
         $validated = $request->validate([
             'invoice_id' => ['required', 'integer', 'exists:invoices,id'],
-            'amount' => ['required', 'numeric', 'min:1'],
+            'amount' => ['bail', 'required', PaymentAmount::positiveRule()],
             'reference_no' => ['required', 'string', 'max:64'],
             'bank_name' => ['nullable', 'string', 'max:100'],
             'receipt_image_base64' => ['nullable', 'string', 'max:5600000'],
@@ -588,38 +594,16 @@ class PortalController extends Controller
             return response()->json(['message' => 'غير مصرح لك بإرسال إشعار دفع لفاتورة لا تخص أبناءك.'], 403);
         }
 
-        $receiptPath = null;
-        if (!empty($validated['receipt_image_base64'])) {
-            $stored = BankReconciliationController::storeReceiptImageBase64(
-                (string) $validated['receipt_image_base64'],
-                (int) $invoice->branch_id
-            );
-            if (isset($stored['error'])) {
-                return response()->json(['message' => $stored['error']], 422);
-            }
-            $receiptPath = $stored['path'];
+        $result = $payments->submitNotice((int) $invoice->branch_id, (int) $invoice->id, $validated, (int) $userRow->guardian_id,
+            fn () => empty($validated['receipt_image_base64']) ? [] : BankReconciliationController::storeReceiptImageBase64(
+                $validated['receipt_image_base64'], (int) $invoice->branch_id,
+            ),
+        );
+        if (isset($result['error'])) {
+            return response()->json(['message' => $result['error']], $result['code']);
         }
 
-        $noticeId = DB::table('payment_notices')->insertGetId([
-            'branch_id' => $invoice->branch_id,
-            'invoice_id' => $invoice->id,
-            'guardian_id' => $userRow->guardian_id,
-            'amount' => $validated['amount'],
-            'bank_name' => $validated['bank_name'] ?? 'بنك الخرطوم - بنكك',
-            'reference_no' => trim($validated['reference_no']),
-            'receipt_image_path' => $receiptPath,
-            'status' => 'pending',
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
-        return response()->json([
-            'id' => $noticeId,
-            'status' => 'pending',
-            'has_receipt_image' => $receiptPath !== null,
-            'message' => 'تم استلام إشعار التحويل البنكي وإرساله لمحاسب الفرع للمطابقة والاعتماد.',
-            'reference_no' => trim($validated['reference_no']),
-        ], 201);
+        return response()->json($result + ['message' => 'تم استلام الإشعار للمطابقة. لم يُرحّل أي سداد.'], 201);
     }
 
     public function guardianReceiptImage(Request $request, int $id): JsonResponse|Response

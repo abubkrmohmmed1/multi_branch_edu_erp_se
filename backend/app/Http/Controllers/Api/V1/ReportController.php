@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Services\Accounting\BankPaymentService;
 use App\Services\Ai\GeminiProxyService;
 use App\Services\PermissionCatalog;
 use App\Traits\EnforcesBranchIsolation;
@@ -303,7 +304,7 @@ HTML;
             $invQuery = DB::table('invoices');
             $payQuery = DB::table('payments');
             $noticeQuery = DB::table('payment_notices');
-            $bankQuery = DB::table('bank_statements');
+            $bankQuery = DB::table('bank_statements')->whereNull('excluded_at');
 
             if ($scopedBranchId !== null) {
                 $invQuery->where('branch_id', $scopedBranchId);
@@ -373,6 +374,10 @@ HTML;
                 })
                 ->values();
 
+            $statementRows = $bankQuery->get();
+            $legacyMatches = $statementRows->where('match_status', 'matched')->whereNull('confirmed_at')->count();
+            $reconciliations = BankPaymentService::summarize(app(BankPaymentService::class)->classify($statementRows));
+
             $sections['financial'] = [
                 'total_billed' => $billed,
                 'total_collected' => $collected,
@@ -390,11 +395,7 @@ HTML;
                     'approved' => (clone $noticeQuery)->where('status', 'approved')->count(),
                     'rejected' => (clone $noticeQuery)->where('status', 'rejected')->count(),
                 ],
-                'reconciliations' => [
-                    'matched' => (clone $bankQuery)->where('match_status', 'matched')->count(),
-                    'unmatched' => (clone $bankQuery)->where('match_status', 'unmatched')->count(),
-                    'amount_mismatch' => (clone $bankQuery)->where('match_status', 'amount_mismatch')->count(),
-                ],
+                'reconciliations' => $reconciliations + ['legacy_review' => $legacyMatches],
                 'branch_breakdown' => $branchBreakdown,
                 'overdue_invoices' => $overdueInvoices,
             ];

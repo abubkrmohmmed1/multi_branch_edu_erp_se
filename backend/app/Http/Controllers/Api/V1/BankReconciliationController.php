@@ -3,13 +3,13 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Services\Accounting\JournalPostingService;
+use App\Services\Accounting\BankPaymentService;
+use App\Services\Accounting\PaymentAmount;
 use App\Traits\EnforcesBranchIsolation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -17,10 +17,11 @@ class BankReconciliationController extends Controller
 {
     use EnforcesBranchIsolation;
 
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, BankPaymentService $payments): JsonResponse
     {
         $query = DB::table('bank_statements')
             ->join('branches', 'bank_statements.branch_id', '=', 'branches.id')
+            ->whereNull('bank_statements.excluded_at')
             ->select('bank_statements.*', 'branches.name as branch_name');
 
         $branchId = $this->resolveScopedBranchId($request);
@@ -28,90 +29,71 @@ class BankReconciliationController extends Controller
             $query->where('bank_statements.branch_id', $branchId);
         }
 
-        $rows = $query->orderByDesc('bank_statements.id')->get();
+        $rows = $payments->classify($query->orderByDesc('bank_statements.id')->get());
+
+        $pending = DB::table('pending_bank_payments as pending')
+            ->join('invoices', 'invoices.id', '=', 'pending.invoice_id')
+            ->whereColumn('invoices.branch_id', 'pending.branch_id')
+            ->whereNull('pending.payment_id')
+            ->whereNull('pending.cancelled_at')
+            ->when($branchId !== null, fn ($q) => $q->where('pending.branch_id', $branchId))
+            ->orderByDesc('pending.id')->get([
+                'pending.id', 'pending.branch_id', 'pending.reference_no', 'pending.amount',
+                'invoices.invoice_number', 'invoices.currency_code',
+            ]);
 
         return response()->json([
-            'data' => $rows,
-            'summary' => [
-                'matched' => $rows->where('match_status', 'matched')->count(),
-                'unmatched' => $rows->where('match_status', 'unmatched')->count(),
-                'amount_mismatch' => $rows->where('match_status', 'amount_mismatch')->count(),
-            ],
+            'data' => $rows, 'summary' => BankPaymentService::summarize($rows), 'pending_payments' => $pending,
         ]);
     }
 
-    public function import(Request $request): JsonResponse
+    public function import(Request $request, BankPaymentService $payments): JsonResponse
     {
         $validated = $request->validate([
             'branch_id' => ['required', 'integer', 'exists:branches,id'],
             'bank_name' => ['required', 'string', 'max:100'],
-            'entries' => ['required', 'array', 'min:1'],
+            'bank_account_ref' => ['required', 'string', 'max:64'],
+            'currency_code' => ['required', 'string', 'regex:/^[A-Z]{3}$/D'],
+            'entries' => ['required', 'array', 'min:1', 'max:500'],
             'entries.*.reference_no' => ['required', 'string', 'max:64'],
-            'entries.*.amount' => ['required', 'numeric', 'min:0.01'],
-            'entries.*.transaction_date' => ['required', 'date'],
+            'entries.*.amount' => ['bail', 'required', PaymentAmount::positiveRule()],
+            'entries.*.transaction_date' => ['required', 'date_format:Y-m-d'],
         ]);
-
-        if ($deny = $this->assertBranchAccess($request, (int) $validated['branch_id'])) {
+        $branch = (int) $validated['branch_id'];
+        if ($deny = $this->assertBranchAccess($request, $branch)) {
             return $deny;
         }
-
-        $results = DB::transaction(function () use ($validated) {
-            $summary = ['matched' => 0, 'unmatched' => 0, 'amount_mismatch' => 0];
-
-            foreach ($validated['entries'] as $entry) {
-                $ref = trim($entry['reference_no']);
-                $payment = DB::table('payments')
-                    ->where('branch_id', $validated['branch_id'])
-                    ->where('reference_no', $ref)
-                    ->first();
-
-                $status = 'unmatched';
-                $matchedPaymentId = null;
-
-                if ($payment) {
-                    $matchedPaymentId = $payment->id;
-                    $status = abs((float) $payment->amount - (float) $entry['amount']) < 0.01
-                        ? 'matched'
-                        : 'amount_mismatch';
-                }
-
-                $summary[$status]++;
-
-                DB::table('bank_statements')->insert([
-                    'branch_id' => $validated['branch_id'],
-                    'bank_name' => $validated['bank_name'],
-                    'reference_no' => $ref,
-                    'amount' => $entry['amount'],
-                    'transaction_date' => $entry['transaction_date'],
-                    'matched_payment_id' => $matchedPaymentId,
-                    'match_status' => $status,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-            }
-
-            DB::table('audit_logs')->insert([
-                'branch_id' => $validated['branch_id'],
-                'action' => 'bank_statement_reconciled',
-                'entity_type' => 'bank_statement',
-                'entity_id' => 0,
-                'payload' => json_encode($summary, JSON_UNESCAPED_UNICODE),
-                'created_at' => now(),
-            ]);
-
-            return $summary;
-        });
+        $user = $request->attributes->get('erp_user');
+        $summary = $payments->import($branch, $validated['bank_name'], $validated['bank_account_ref'], $validated['currency_code'], $validated['entries'], $user['id'] ?? null);
 
         return response()->json([
-            'summary' => $results,
-            'message' => 'تم استيراد كشف البنك وإجراء المطابقة التلقائية.',
+            'summary' => $summary,
+            'message' => $summary['repeated'] > 0
+                ? 'البنود المكررة لم تُضف مرة أخرى. راجع الكشف قبل التأكيد.'
+                : 'تم استيراد الكشف للمراجعة. لم يُرحّل أي سداد.',
         ], 201);
+    }
+
+    public function confirmDirect(Request $request, int $id, BankPaymentService $payments): JsonResponse
+    {
+        $record = DB::table('pending_bank_payments')->find($id);
+        if (!$record) {
+            return response()->json(['message' => 'سجل السداد غير موجود.'], 404);
+        }
+        if ($deny = $this->assertBranchAccess($request, (int) $record->branch_id)) {
+            return $deny;
+        }
+        $input = $request->validate(['statement_id' => ['required', 'integer', 'min:1']]);
+        $user = $request->attributes->get('erp_user');
+        $result = $payments->confirmDirect((int) $record->branch_id, $id, (int) $input['statement_id'], $user['id'] ?? null);
+
+        return $this->confirmationResponse($result);
     }
 
     /**
      * List payment notices submitted by Guardians or Staff for the scoped branch.
      */
-    public function paymentNotices(Request $request): JsonResponse
+    public function paymentNotices(Request $request, BankPaymentService $payments): JsonResponse
     {
         $query = DB::table('payment_notices')
             ->join('invoices', 'payment_notices.invoice_id', '=', 'invoices.id')
@@ -137,17 +119,17 @@ class BankReconciliationController extends Controller
             return $row;
         });
 
-        return response()->json(['data' => $rows]);
+        return response()->json(['data' => $payments->withNoticeEvidence($rows)]);
     }
 
     /**
      * Staff (Admissions/Accountant) submits a transfer notice on behalf of a student/parent.
      */
-    public function submitByStaff(Request $request): JsonResponse
+    public function submitByStaff(Request $request, BankPaymentService $payments): JsonResponse
     {
         $validated = $request->validate([
             'invoice_id' => ['required', 'integer', 'exists:invoices,id'],
-            'amount' => ['required', 'numeric', 'min:1'],
+            'amount' => ['bail', 'required', PaymentAmount::positiveRule()],
             'reference_no' => ['required', 'string', 'max:64'],
             'bank_name' => ['nullable', 'string', 'max:100'],
             'review_notes' => ['nullable', 'string', 'max:255'],
@@ -159,189 +141,48 @@ class BankReconciliationController extends Controller
             return $deny;
         }
 
-        $ref = trim($validated['reference_no']);
-        $dupPayment = DB::table('payments')
-            ->where('branch_id', $invoice->branch_id)
-            ->where('reference_no', $ref)
-            ->exists();
-        $dupNotice = DB::table('payment_notices')
-            ->where('branch_id', $invoice->branch_id)
-            ->where('reference_no', $ref)
-            ->whereIn('status', ['pending', 'approved'])
-            ->exists();
-
-        if ($dupPayment || $dupNotice) {
-            return response()->json(['message' => 'رقم المرجع البنكي مستخدم مسبقاً في عملية أخرى.'], 422);
+        $guardian = DB::table('students')->where('id', $invoice->student_id)->value('guardian_id');
+        if (!$guardian) {
+            return response()->json(['message' => 'لا يوجد ولي أمر مرتبط بطالب الفاتورة.'], 422);
         }
-
-        $receiptPath = null;
-        if (!empty($validated['receipt_image_base64'])) {
-            $stored = self::storeReceiptImageBase64(
-                (string) $validated['receipt_image_base64'],
-                (int) $invoice->branch_id
-            );
-            if (isset($stored['error'])) {
-                return response()->json(['message' => $stored['error']], 422);
-            }
-            $receiptPath = $stored['path'];
-        }
-
-        $student = DB::table('students')->where('id', $invoice->student_id)->first();
-        $noticeId = DB::table('payment_notices')->insertGetId([
-            'branch_id' => $invoice->branch_id,
-            'invoice_id' => $invoice->id,
-            'guardian_id' => $student->guardian_id,
-            'amount' => $validated['amount'],
-            'bank_name' => $validated['bank_name'] ?? 'بنك الخرطوم - بنكك',
-            'reference_no' => $ref,
-            'receipt_image_path' => $receiptPath,
-            'status' => 'pending',
-            'review_notes' => $validated['review_notes'] ?? 'مرفوع بواسطة موظف الفرع',
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
-        return response()->json([
-            'id' => $noticeId,
-            'status' => 'pending',
-            'has_receipt_image' => $receiptPath !== null,
-            'message' => 'تم رفع إشعار التحويل البنكي بنجاح وإرساله للمحاسب للمطابقة.',
-        ], 201);
-    }
-
-    /**
-     * Accountant approves a transfer notice atomically inside a DB transaction.
-     */
-    public function approveNotice(Request $request, int $id, JournalPostingService $ledger): JsonResponse
-    {
-        $notice = DB::table('payment_notices')->where('id', $id)->first();
-        if (!$notice) {
-            return response()->json(['message' => 'إشعار الدفع غير موجود.'], 404);
-        }
-        if ($deny = $this->assertBranchAccess($request, (int) $notice->branch_id)) {
-            return $deny;
-        }
-        $erpUser = $request->attributes->get('erp_user');
-
-        $result = DB::transaction(function () use ($notice, $erpUser, $ledger) {
-            $lockedNotice = DB::table('payment_notices')->where('id', $notice->id)->lockForUpdate()->first();
-            if (!$lockedNotice || $lockedNotice->status !== 'pending') {
-                return ['error' => 'تمت مراجعة هذا الإشعار مسبقاً.', 'code' => 422];
-            }
-
-            $dupPayment = DB::table('payments')
-                ->where('branch_id', $lockedNotice->branch_id)
-                ->where('reference_no', $lockedNotice->reference_no)
-                ->exists();
-            if ($dupPayment) {
-                return ['error' => 'تم استخدام رقم المرجع هذا في دفعة معتمدة مسبقاً.', 'code' => 422];
-            }
-
-            $invoice = DB::table('invoices')->where('id', $lockedNotice->invoice_id)->lockForUpdate()->first();
-            if (!$invoice) {
-                return ['error' => 'الفاتورة المرتبطة غير موجودة.', 'code' => 404];
-            }
-            $remaining = round((float) $invoice->net_amount - (float) $invoice->paid_amount, 2);
-            if ((float) $lockedNotice->amount > $remaining) {
-                return ['error' => "مبلغ الإشعار يتجاوز المتبقي على الفاتورة ({$remaining}).", 'code' => 422];
-            }
-
-            $receiptNumber = 'RCP-' . now()->format('ym') . '-' . random_int(1000, 9999);
-            $newPaid = round((float) $invoice->paid_amount + (float) $lockedNotice->amount, 2);
-            $newStatus = $newPaid >= (float) $invoice->net_amount ? 'paid' : 'partial';
-
-            $paymentId = DB::table('payments')->insertGetId([
-                'branch_id' => $invoice->branch_id,
-                'invoice_id' => $invoice->id,
-                'receipt_number' => $receiptNumber,
-                'amount' => $lockedNotice->amount,
-                'payment_channel' => 'bankak',
-                'reference_no' => $lockedNotice->reference_no,
-                'paid_at' => now(),
-                'notes' => "اعتماد إشعار التحويل ({$lockedNotice->bank_name})",
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            DB::table('invoices')->where('id', $invoice->id)->update([
-                'paid_amount' => $newPaid,
-                'status' => $newStatus,
-                'updated_at' => now(),
-            ]);
-
-            if (Schema::hasTable('account_moves')) {
-                $ledger->postPaymentMove(
-                    (int) $invoice->branch_id,
-                    (float) $lockedNotice->amount,
-                    now()->toDateString(),
-                    $invoice->currency_code ?? 'SDG',
-                    'BNK',
-                    $receiptNumber,
-                    (int) $invoice->student_id
-                );
-            }
-
-            $matchedStatement = DB::table('bank_statements')
-                ->where('branch_id', $invoice->branch_id)
-                ->where('reference_no', $lockedNotice->reference_no)
-                ->where('match_status', 'unmatched')
-                ->first();
-
-            if ($matchedStatement) {
-                $stmtUpdate = [
-                    'matched_payment_id' => $paymentId,
-                    'match_status' => 'matched',
-                    'updated_at' => now(),
-                ];
-                if (Schema::hasColumn('bank_statements', 'reconciled')) {
-                    $stmtUpdate['reconciled'] = true;
-                }
-                DB::table('bank_statements')->where('id', $matchedStatement->id)->update($stmtUpdate);
-
-                if (Schema::hasTable('bank_reconciliation_matches')) {
-                    DB::table('bank_reconciliation_matches')->insert([
-                        'branch_id' => $invoice->branch_id,
-                        'bank_statement_id' => $matchedStatement->id,
-                        'payment_id' => $paymentId,
-                        'payment_notice_id' => $lockedNotice->id,
-                        'matched_amount' => $lockedNotice->amount,
-                        'created_at' => now(),
-                        'updated_at' => now(),
-                    ]);
-                }
-            }
-
-            DB::table('payment_notices')->where('id', $lockedNotice->id)->update([
-                'status' => 'approved',
-                'reviewed_by' => $erpUser['id'] ?? null,
-                'reviewed_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            DB::table('audit_logs')->insert([
-                'branch_id' => $invoice->branch_id,
-                'user_id' => $erpUser['id'] ?? null,
-                'action' => 'payment_notice_approved',
-                'entity_type' => 'payment_notice',
-                'entity_id' => $lockedNotice->id,
-                'payload' => json_encode(['receipt_number' => $receiptNumber, 'reference_no' => $lockedNotice->reference_no], JSON_UNESCAPED_UNICODE),
-                'created_at' => now(),
-            ]);
-
-            return ['receipt_number' => $receiptNumber, 'invoice_status' => $newStatus];
-        });
-
+        $result = $payments->submitNotice((int) $invoice->branch_id, (int) $invoice->id, $validated, (int) $guardian,
+            fn () => empty($validated['receipt_image_base64']) ? [] : self::storeReceiptImageBase64(
+                $validated['receipt_image_base64'], (int) $invoice->branch_id,
+            ),
+        );
         if (isset($result['error'])) {
             return response()->json(['message' => $result['error']], $result['code']);
         }
 
-        return response()->json([
-            ...$result,
-            'message' => 'تم اعتماد الإشعار وإصدار سند القبض وتحديث الفاتورة بنجاح.',
-        ]);
+        return response()->json($result + ['message' => 'تم رفع الإشعار للمطابقة. لم يُرحّل أي سداد.'], 201);
     }
 
-    public function rejectNotice(Request $request, int $id): JsonResponse
+    public function approveNotice(Request $request, int $id, BankPaymentService $payments): JsonResponse
+    {
+        $notice = DB::table('payment_notices')->find($id);
+        if (!$notice) {
+            return response()->json(['message' => 'إشعار الدفع غير موجود.'], 404);
+        }
+        if ($deny = $this->assertBranchAccess($request, (int) $notice->branch_id)) {
+            return $deny;
+        }
+        $input = $request->validate(['statement_id' => ['required', 'integer', 'min:1']]);
+        $user = $request->attributes->get('erp_user');
+        $result = $payments->confirmNotice((int) $notice->branch_id, $id, (int) $input['statement_id'], $user['id'] ?? null);
+
+        return $this->confirmationResponse($result);
+    }
+
+    private function confirmationResponse(array $result): JsonResponse
+    {
+        if (isset($result['error'])) {
+            return response()->json(['message' => $result['error'], 'match_status' => 'review'], $result['code']);
+        }
+
+        return response()->json($result + ['message' => 'تم تأكيد المطابقة وترحيل السداد وإصدار سند القبض.']);
+    }
+
+    public function rejectNotice(Request $request, int $id, BankPaymentService $payments): JsonResponse
     {
         $notice = DB::table('payment_notices')->where('id', $id)->first();
         if (!$notice) {
@@ -351,16 +192,14 @@ class BankReconciliationController extends Controller
             return $deny;
         }
 
-        $erpUser = $request->attributes->get('erp_user');
-        DB::table('payment_notices')->where('id', $notice->id)->update([
-            'status' => 'rejected',
-            'reviewed_by' => $erpUser['id'] ?? null,
-            'reviewed_at' => now(),
-            'review_notes' => $request->input('review_notes', 'تعذر التحقق من رقم المرجع'),
-            'updated_at' => now(),
-        ]);
+        $input = $request->validate(['review_notes' => ['nullable', 'string', 'max:255']]);
+        $user = $request->attributes->get('erp_user');
+        $result = $payments->rejectNotice((int) $notice->branch_id, $id, $user['id'] ?? null, $input['review_notes'] ?? null);
+        if (isset($result['error'])) {
+            return response()->json(['message' => $result['error']], $result['code']);
+        }
 
-        return response()->json(['message' => 'تم رفض إشعار الدفع وإخطار ولي الأمر.']);
+        return response()->json(['message' => 'تم رفض إشعار الدفع.']);
     }
 
     public function receiptImage(Request $request, int $id): JsonResponse|Response

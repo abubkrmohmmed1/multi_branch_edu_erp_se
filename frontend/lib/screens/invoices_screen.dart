@@ -40,7 +40,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
 
   Future<void> _showPaymentDialog(Map<String, dynamic> inv) async {
     final remaining = (num.parse(inv['net_amount'].toString()) - num.parse(inv['paid_amount'].toString())).toDouble();
-    final amountCtrl = TextEditingController(text: remaining.toStringAsFixed(0));
+    final amountCtrl = TextEditingController(text: remaining.toStringAsFixed(2));
     final refCtrl = TextEditingController();
     String channel = 'bankak';
 
@@ -54,7 +54,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
             children: [
               TextField(
                 controller: amountCtrl,
-                keyboardType: TextInputType.number,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(labelText: 'المبلغ (المتبقي: $remaining)'),
               ),
               const SizedBox(height: 10),
@@ -82,13 +82,18 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
           FilledButton(
             onPressed: () async {
               try {
-                await ApiClient.instance.recordPayment(
+                final result = await ApiClient.instance.recordPayment(
                   int.parse(inv['id'].toString()),
-                  amount: double.tryParse(amountCtrl.text) ?? 0,
+                  amount: amountCtrl.text.trim(),
                   channel: channel,
                   referenceNo: refCtrl.text.trim(),
                 );
                 if (ctx.mounted) Navigator.pop(ctx, true);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(result['message']?.toString() ?? 'تم إصدار سند القبض.'),
+                  ));
+                }
               } catch (e) {
                 if (ctx.mounted) {
                   ScaffoldMessenger.of(ctx).showSnackBar(
@@ -97,7 +102,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                 }
               }
             },
-            child: const Text('تأكيد السداد'),
+            child: const Text('تسجيل السداد'),
           ),
         ],
       ),
@@ -107,7 +112,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
 
   Future<void> _showStaffNoticeDialog(Map<String, dynamic> inv) async {
     final remaining = (num.parse(inv['net_amount'].toString()) - num.parse(inv['paid_amount'].toString())).toDouble();
-    final amountCtrl = TextEditingController(text: remaining.toStringAsFixed(0));
+    final amountCtrl = TextEditingController(text: remaining.toStringAsFixed(2));
     final refCtrl = TextEditingController();
 
     final ok = await showDialog<bool>(
@@ -120,7 +125,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
             children: [
               TextField(
                 controller: amountCtrl,
-                keyboardType: TextInputType.number,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(labelText: 'المبلغ المحوّل'),
               ),
               const SizedBox(height: 10),
@@ -138,7 +143,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
               try {
                 final res = await ApiClient.instance.submitStaffPaymentNotice(
                   invoiceId: int.parse(inv['id'].toString()),
-                  amount: double.tryParse(amountCtrl.text) ?? 0,
+                  amount: amountCtrl.text.trim(),
                   referenceNo: refCtrl.text.trim(),
                 );
                 if (ctx.mounted) Navigator.pop(ctx, true);

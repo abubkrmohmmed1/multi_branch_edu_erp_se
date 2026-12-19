@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Services\Accounting\BankPaymentService;
 use App\Services\Accounting\JournalPostingService;
+use App\Services\Accounting\PaymentAmount;
 use App\Services\FinancialSettingService;
 use App\Traits\EnforcesBranchIsolation;
 use Illuminate\Http\JsonResponse;
@@ -149,106 +151,23 @@ class InvoiceController extends Controller
         ], 201);
     }
 
-    public function recordPayment(Request $request, int $id, JournalPostingService $ledger): JsonResponse
+    public function recordPayment(Request $request, int $id, BankPaymentService $payments): JsonResponse
     {
-        $invoice = DB::table('invoices')->where('id', $id)->first();
+        $invoice = DB::table('invoices')->find($id);
         if (!$invoice) {
             return response()->json(['message' => 'الفاتورة غير موجودة.'], 404);
         }
         if ($deny = $this->assertBranchAccess($request, (int) $invoice->branch_id)) {
             return $deny;
         }
-
         $validated = $request->validate([
-            'amount' => ['required', 'numeric', 'min:1'],
+            'amount' => ['bail', 'required', PaymentAmount::positiveRule()],
             'payment_channel' => ['required', 'in:cash,bankak,bank_transfer,cheque'],
             'reference_no' => ['nullable', 'string', 'max:64'],
             'notes' => ['nullable', 'string', 'max:255'],
         ]);
-
-        $ref = isset($validated['reference_no']) ? trim($validated['reference_no']) : null;
-        $erpUser = $request->attributes->get('erp_user');
-
-        $result = DB::transaction(function () use ($invoice, $validated, $ref, $erpUser, $ledger) {
-            $lockedInvoice = DB::table('invoices')->where('id', $invoice->id)->lockForUpdate()->first();
-            if (!$lockedInvoice) {
-                return ['error' => 'الفاتورة غير موجودة.', 'code' => 404];
-            }
-
-            if ($ref) {
-                $dup = DB::table('payments')
-                    ->where('branch_id', $lockedInvoice->branch_id)
-                    ->where('reference_no', $ref)
-                    ->exists();
-                if ($dup) {
-                    return ['error' => 'رقم المرجع البنكي مستخدم مسبقاً في عملية سداد أخرى.', 'code' => 422];
-                }
-            }
-
-            $remaining = round((float) $lockedInvoice->net_amount - (float) $lockedInvoice->paid_amount, 2);
-            if ((float) $validated['amount'] > $remaining) {
-                return ['error' => "المبلغ المدفوع يتجاوز المتبقي على الفاتورة ({$remaining}).", 'code' => 422];
-            }
-
-            $receiptNumber = 'RCP-' . now()->format('ym') . '-' . random_int(1000, 9999);
-            $newPaid = round((float) $lockedInvoice->paid_amount + (float) $validated['amount'], 2);
-            $newStatus = $newPaid >= (float) $lockedInvoice->net_amount ? 'paid' : 'partial';
-
-            DB::table('payments')->insert([
-                'branch_id' => $lockedInvoice->branch_id,
-                'invoice_id' => $lockedInvoice->id,
-                'receipt_number' => $receiptNumber,
-                'amount' => $validated['amount'],
-                'payment_channel' => $validated['payment_channel'],
-                'reference_no' => $ref,
-                'paid_at' => now(),
-                'notes' => $validated['notes'] ?? null,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            DB::table('invoices')->where('id', $lockedInvoice->id)->update([
-                'paid_amount' => $newPaid,
-                'status' => $newStatus,
-                'updated_at' => now(),
-            ]);
-
-            if (Schema::hasTable('account_moves')) {
-                $journalCode = $validated['payment_channel'] === 'cash' ? 'CSH' : 'BNK';
-                $ledger->postPaymentMove(
-                    (int) $lockedInvoice->branch_id,
-                    (float) $validated['amount'],
-                    now()->toDateString(),
-                    $lockedInvoice->currency_code ?? 'SDG',
-                    $journalCode,
-                    $receiptNumber,
-                    (int) $lockedInvoice->student_id
-                );
-            }
-
-            DB::table('audit_logs')->insert([
-                'branch_id' => $lockedInvoice->branch_id,
-                'user_id' => $erpUser['id'] ?? null,
-                'action' => 'payment_recorded',
-                'entity_type' => 'invoice',
-                'entity_id' => $lockedInvoice->id,
-                'payload' => json_encode([
-                    'receipt_number' => $receiptNumber,
-                    'amount' => $validated['amount'],
-                    'channel' => $validated['payment_channel'],
-                    'reference_no' => $ref,
-                ], JSON_UNESCAPED_UNICODE),
-                'created_at' => now(),
-            ]);
-
-            return [
-                'receipt_number' => $receiptNumber,
-                'paid_amount' => $newPaid,
-                'remaining_amount' => round((float) $lockedInvoice->net_amount - $newPaid, 2),
-                'status' => $newStatus,
-            ];
-        });
-
+        $user = $request->attributes->get('erp_user');
+        $result = $payments->recordDirect((int) $invoice->branch_id, $id, $validated, $user['id'] ?? null);
         if (isset($result['error'])) {
             return response()->json(['message' => $result['error']], $result['code']);
         }

@@ -212,7 +212,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                       try {
                         final msg = await PortalApiClient.instance.submitPaymentNotice(
                           invoiceId: int.parse(inv['id'].toString()),
-                          amount: amount,
+                          amount: amountCtrl.text.trim(),
                           referenceNo: ref,
                           receiptImageBase64: receiptBase64,
                         );

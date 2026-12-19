@@ -6,7 +6,7 @@
 <div class="page-head">
     <div>
         <h1>المالية ومراجعة إيصالات بنكك</h1>
-        <p>مراجعة إشعارات التحويل البنكي مع معاينة صورة الإيصال والاعتماد أو الرفض الفوري، ومتابعة الفواتير.</p>
+        <p>مراجعة إشعارات التحويل وكشوف البنك. لا يصدر سند القبض قبل تأكيد المطابقة.</p>
     </div>
 </div>
 
@@ -64,10 +64,21 @@
                         <td>
                             @if($n->status === 'pending')
                                 <div style="display:flex;flex-direction:column;gap:6px;">
-                                    <form method="POST" action="/admin/payment-notices/{{ $n->id }}/approve" style="margin:0;">
-                                        @csrf
-                                        <button type="submit" class="btn btn-sm" style="width:100%;">اعتماد وإصدار سند</button>
-                                    </form>
+                                    @if($n->statement_candidate)
+                                        @php
+                                            $statement = $n->statement_candidate;
+                                        @endphp
+                                        <small>بند الكشف: {{ $statement['bank_name'] }}، حساب <bdi>{{ $statement['bank_account_ref'] }}</bdi><br>
+                                            التاريخ <bdi dir="ltr">{{ $statement['transaction_date'] }}</bdi>، المبلغ <bdi dir="ltr">{{ number_format((float) $statement['amount'], 2) }} {{ $statement['currency_code'] }}</bdi></small>
+                                        <small>تحقق من الحساب والمرجع والمبلغ في الكشف قبل التأكيد.</small>
+                                        <form method="POST" action="/admin/payment-notices/{{ $n->id }}/approve" style="margin:0;">
+                                            @csrf
+                                            <input type="hidden" name="statement_id" value="{{ $statement['id'] }}">
+                                            <button type="submit" class="btn btn-sm" style="width:100%;">تأكيد المطابقة والترحيل</button>
+                                        </form>
+                                    @else
+                                        <small>بانتظار المراجعة: لا يوجد بند كشف مؤهل للتأكيد.</small>
+                                    @endif
                                     <form method="POST" action="/admin/payment-notices/{{ $n->id }}/reject" style="display:flex;gap:4px;margin:0;">
                                         @csrf
                                         <input type="text" name="review_notes" placeholder="سبب الرفض (اختياري)" style="width:130px;padding:4px 7px;font-size:12px;" />
