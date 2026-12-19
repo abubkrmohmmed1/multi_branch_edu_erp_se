@@ -350,22 +350,55 @@ class ApiClient {
     throw Exception('تعذر جلب الفواتير');
   }
 
-  Future<void> createInvoice(int studentId, {int? feeStructureId, bool includeTransport = false}) async {
-    final res = await http
-        .post(
-          Uri.parse('$baseUrl/invoices'),
-          headers: _headers,
-          body: jsonEncode({
-            'student_id': studentId,
-            if (feeStructureId != null) 'fee_structure_id': feeStructureId,
-            'include_transport': includeTransport,
-          }),
-        )
-        .timeout(const Duration(seconds: 6));
-    if (res.statusCode != 201) {
-      final decoded = jsonDecode(res.body) as Map<String, dynamic>;
-      throw Exception(decoded['message'] ?? 'تعذر إصدار الفاتورة');
+  Future<Map<String, dynamic>> createInvoice(int studentId, {
+    int? feeStructureId, String? academicYear, bool includeTransport = false,
+    bool draft = false, String? requestKey,
+  }) => _invoiceMutation('invoices', {
+    'student_id': studentId,
+    if (feeStructureId != null) 'fee_structure_id': feeStructureId,
+    if (academicYear != null) 'academic_year': academicYear,
+    'include_transport': includeTransport,
+    'draft': draft,
+    if (requestKey != null) 'request_key': requestKey,
+  });
+
+  Future<Map<String, dynamic>> replaceAnnualDraftItems(int id, List<Map<String, String>> items) =>
+      _invoiceMutation('invoices/$id/draft-items', {'items': items}, isPut: true);
+
+  Future<Map<String, dynamic>> postAnnualDraft(int id) => _invoiceMutation('invoices/$id/post-draft', {});
+
+  Future<Map<String, dynamic>> appendAnnualInvoiceItem(int id, Map<String, String> item) =>
+      _invoiceMutation('invoices/$id/annual-items', item);
+
+  Future<Map<String, dynamic>> creditInvoice(int id, Map<String, String> data) =>
+      _invoiceMutation('invoices/$id/credit-note', data);
+
+  Future<Map<String, dynamic>> resolveAnnualDuplicate(int id, String reason) =>
+      _invoiceMutation('invoices/$id/resolve-annual-duplicate', {'reason': reason});
+
+  Future<Map<String, dynamic>> fetchAnnualDuplicates(int branch, int page) async {
+    final response = await http.get(Uri.parse('$baseUrl/invoices/annual-duplicates?branch_id=$branch&page=$page'), headers: _headers)
+        .timeout(const Duration(seconds: 8));
+    return _invoiceResponse(response);
+  }
+
+  Future<Map<String, dynamic>> _invoiceMutation(String path, Map<String, dynamic> data, {bool isPut = false}) async {
+    final uri = Uri.parse('$baseUrl/$path');
+    final body = jsonEncode(data);
+    final response = await (isPut ? http.put(uri, headers: _headers, body: body) : http.post(uri, headers: _headers, body: body))
+        .timeout(const Duration(seconds: 8));
+    return _invoiceResponse(response);
+  }
+
+  Map<String, dynamic> _invoiceResponse(http.Response response) {
+    final decoded = _decodeJsonMap(response, fallbackError: 'تعذر تنفيذ إجراء الفاتورة');
+    if (response.statusCode == 200 || response.statusCode == 201) return decoded;
+    final errors = decoded['errors'];
+    if (errors is Map && errors.isNotEmpty) {
+      final first = errors.values.first;
+      if (first is List && first.isNotEmpty) throw Exception(first.first);
     }
+    throw Exception(decoded['message'] ?? 'تعذر تنفيذ إجراء الفاتورة');
   }
 
   Future<Map<String, dynamic>> recordPayment(

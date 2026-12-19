@@ -48,10 +48,11 @@ class PortalController extends Controller
 
             $invoices = empty($studentIds) ? collect() : DB::table('invoices')
                 ->whereIn('student_id', $studentIds)
+                ->where(fn ($q) => $q->whereNull('state')->orWhere('state', '!=', 'draft'))
                 ->orderByDesc('id')
                 ->get(['id', 'branch_id', 'student_id', 'invoice_number', 'academic_year', 'gross_amount',
                     'discount_amount', 'net_amount', 'paid_amount', 'currency_code', 'status', 'state', 'due_date',
-                    'billing_kind', 'issued_by_name', 'print_lines', 'created_at', 'updated_at']);
+                    'billing_kind', 'issued_by_name', 'print_lines', 'move_id', 'created_at', 'updated_at']);
 
             $attendances = empty($studentIds) ? collect() : DB::table('attendances')
                 ->whereIn('student_id', $studentIds)
@@ -92,7 +93,7 @@ class PortalController extends Controller
             return response()->json([
                 'role' => 'guardian',
                 'students' => $students,
-                'invoices' => InvoicePrintMetadata::attach($invoices),
+                'invoices' => InvoicePrintMetadata::attach($invoices)->map(function ($invoice) { unset($invoice->move_id); return $invoice; }),
                 'attendances' => $attendances,
                 'grades' => $grades,
                 'behaviors' => $behaviors,
@@ -241,6 +242,7 @@ class PortalController extends Controller
         // Student sees ONLY fee payment clearance status (never full financial ledger/amounts).
         $studentInvoices = DB::table('invoices')
             ->where('student_id', $student->id)
+            ->where(fn ($q) => $q->whereNull('state')->orWhereNotIn('state', ['draft', 'cancel']))
             ->get(['status', 'paid_amount', 'net_amount']);
 
         if ($studentInvoices->isEmpty()) {

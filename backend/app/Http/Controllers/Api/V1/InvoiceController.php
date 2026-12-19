@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Services\Accounting\BankPaymentService;
-use App\Services\Accounting\JournalPostingService;
+use App\Services\Accounting\AnnualInvoiceService;
 use App\Services\Accounting\PaymentAmount;
 use App\Services\Accounting\StudentCreditService;
 use App\Services\FinancialSettingService;
@@ -13,7 +13,7 @@ use App\Traits\EnforcesBranchIsolation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 
 class InvoiceController extends Controller
 {
@@ -48,123 +48,143 @@ class InvoiceController extends Controller
         ]);
     }
 
-    public function store(Request $request, JournalPostingService $ledger): JsonResponse
+    public function store(Request $request, AnnualInvoiceService $annual): JsonResponse
     {
-        $validated = $request->validate([
+        $input = $request->validate([
             'student_id' => ['required', 'integer', 'exists:students,id'],
             'fee_structure_id' => ['nullable', 'integer', 'exists:fee_structures,id'],
             'academic_year' => ['nullable', 'string', 'max:16'],
             'include_transport' => ['nullable', 'boolean'],
-            'due_date' => ['nullable', 'date'],
-        ]);
-
-        $student = DB::table('students')->where('id', $validated['student_id'])->first();
-        if ($deny = $this->assertBranchAccess($request, (int) $student->branch_id)) {
+            'due_date' => ['nullable', 'date_format:Y-m-d'],
+            'request_key' => ['nullable', 'uuid'],
+            'draft' => ['nullable', 'boolean'],
+        ] + AnnualInvoiceService::itemRules());
+        $student = DB::table('students')->find($input['student_id']);
+        if ($deny = $this->annualAccess($request, (int) $student->branch_id)) {
             return $deny;
         }
-        $branch = DB::table('branches')->where('id', $student->branch_id)->first();
         $settings = FinancialSettingService::resolveForBranch((int) $student->branch_id);
-        $academicYear = $validated['academic_year'] ?? $settings['active_academic_year'] ?? '2026-2027';
-
-        if (!empty($validated['fee_structure_id'])) {
-            $fee = DB::table('fee_structures')
-                ->where('id', $validated['fee_structure_id'])
-                ->where('branch_id', $student->branch_id)
-                ->first();
-        } else {
-            $fee = DB::table('fee_structures')
-                ->where('branch_id', $student->branch_id)
-                ->where('grade_level', $student->grade_level)
-                ->where('academic_year', $academicYear)
-                ->first();
+        $year = trim($input['academic_year'] ?? $settings['active_academic_year'] ?? '2026-2027');
+        if (! preg_match('/\A([0-9]{4})-([0-9]{4})\z/', $year, $parts) || (int) $parts[2] !== (int) $parts[1] + 1) {
+            throw ValidationException::withMessages(['academic_year' => 'أدخل سنة دراسية بصيغة سنة البداية-سنة النهاية.']);
         }
+        $actor = $request->attributes->get('erp_user');
+        $result = $annual->issue($student, $year, $input, (int) $actor['id'], $actor['name'] ?? null,
+            fn ($lockedStudent) => $this->quoteAnnual($lockedStudent, $year, $settings, $input));
 
-        if (!$fee) {
-            return response()->json([
-                'message' => "لم يُحدَّد هيكل رسوم للصف ({$student->grade_level}) في العام ({$academicYear}). يرجى إضافته من هياكل الرسوم أولاً.",
-            ], 422);
+        return $this->annualResponse($result['invoice'], $result['created'] ? 201 : 200, ['created' => $result['created']]);
+    }
+
+    private function quoteAnnual(object $student, string $year, array $settings, array $input): array
+    {
+        $fee = DB::table('fee_structures')->where('branch_id', $student->branch_id)->where('academic_year', $year)
+            ->where('grade_level', $student->grade_level)
+            ->when(! empty($input['fee_structure_id']), fn ($q) => $q->where('id', $input['fee_structure_id']))
+            ->orderBy('id')->limit(2)->get();
+        if ($fee->count() > 1) {
+            throw ValidationException::withMessages(['fee_structure_id' => 'يوجد أكثر من هيكل رسوم للصف والسنة، اختر الهيكل المقصود.']);
         }
+        $fee = $fee->first();
+        if (! $fee) {
+            throw ValidationException::withMessages(['fee_structure_id' => 'لم يُحدد هيكل رسوم للصف والسنة داخل الفرع.']);
+        }
+        $tuition = PaymentAmount::cents($fee->tuition_amount);
+        $transport = ($input['include_transport'] ?? false) ? PaymentAmount::cents($fee->transport_fee) : 0;
+        $discountBp = PaymentAmount::cents($student->sibling_discount_percent ?? 0);
+        $taxBp = PaymentAmount::cents($settings['tax_vat_percent'] ?? 0);
+        if ($tuition === null || $transport === null || $discountBp === null || $taxBp === null || $discountBp > 10000 || $taxBp > 10000) {
+            throw ValidationException::withMessages(['fee_structure_id' => 'بيانات المبالغ أو النسب في هيكل الرسوم غير صالحة.']);
+        }
+        $discount = intdiv($tuition * $discountBp + 5000, 10000);
+        $tax = intdiv(($tuition + $transport - $discount) * $taxBp + 5000, 10000);
+        $gross = $tuition + $transport + $tax;
+        return [
+            'base_gross' => $gross, 'base_net' => $gross - $discount, 'discount' => $discount,
+            'currency_code' => $fee->currency_code ?? $settings['default_currency'] ?? 'SDG',
+            'due_date' => $input['due_date'] ?? now()->addDays(max(1, (int) ($settings['default_invoice_due_days'] ?? 30)))->toDateString(),
+            'print_lines' => InvoicePrintMetadata::snapshotLines([
+                'tuition' => PaymentAmount::decimal($tuition),
+                'transport' => $transport ? PaymentAmount::decimal($transport) : null,
+                'vat' => $tax ? PaymentAmount::decimal($tax) : null,
+            ]),
+        ];
+    }
 
-        $tuition = (float) $fee->tuition_amount;
-        $transport = ($validated['include_transport'] ?? false) ? (float) $fee->transport_fee : 0.0;
-        $gross = $tuition + $transport;
-        $discountPercent = (float) ($student->sibling_discount_percent ?? 0);
-        $discountAmount = round($tuition * ($discountPercent / 100), 2);
-        $taxPercent = (float) ($settings['tax_vat_percent'] ?? 0);
-        $taxAmount = round(($gross - $discountAmount) * ($taxPercent / 100), 2);
-        $netAmount = round($gross - $discountAmount + $taxAmount, 2);
+    public function replaceDraftItems(Request $request, int $id, AnnualInvoiceService $annual): JsonResponse
+    {
+        $invoice = DB::table('invoices')->find($id);
+        abort_unless($invoice, 404);
+        if ($deny = $this->annualAccess($request, (int) $invoice->branch_id)) {
+            return $deny;
+        }
+        $input = $request->validate(array_replace(AnnualInvoiceService::itemRules(), ['items' => ['present', 'array', 'max:24']]));
+        $res = $annual->replaceDraftItems((int) $invoice->branch_id, $id, (int) $request->attributes->get('erp_user')['id'], $input['items']);
+        return $this->annualResponse($res);
+    }
 
-        $invoiceNumber = 'INV-' . now()->format('ym') . '-' . random_int(1000, 9999);
-        $dueDays = max(1, (int) ($settings['default_invoice_due_days'] ?? 30));
+    public function postDraft(Request $request, int $id, AnnualInvoiceService $annual): JsonResponse
+    {
+        $invoice = DB::table('invoices')->find($id);
+        abort_unless($invoice, 404);
+        if ($deny = $this->annualAccess($request, (int) $invoice->branch_id)) {
+            return $deny;
+        }
+        $actor = $request->attributes->get('erp_user');
+        return $this->annualResponse($annual->postDraft((int) $invoice->branch_id, $id, (int) $actor['id'], $actor['name'] ?? null));
+    }
 
-        $currencyCode = $fee->currency_code ?? $settings['default_currency'] ?? $branch->currency_code ?? 'SDG';
-
-        $issuer = InvoicePrintMetadata::cleanText($request->attributes->get('erp_user')['name'] ?? null);
-        $printLines = InvoicePrintMetadata::snapshotLines([
-            'tuition' => $tuition,
-            'transport' => $transport == 0 ? null : $transport,
-            'vat' => $taxAmount == 0 ? null : $taxAmount,
+    public function appendAnnualItem(Request $request, int $id, AnnualInvoiceService $annual): JsonResponse
+    {
+        $invoice = DB::table('invoices')->find($id);
+        abort_unless($invoice, 404);
+        if ($deny = $this->annualAccess($request, (int) $invoice->branch_id)) {
+            return $deny;
+        }
+        $input = $request->validate([
+            'label' => ['required', 'string', 'max:100'], 'amount' => ['bail', 'required', PaymentAmount::positiveRule()],
+            'reason' => ['required', 'string', 'max:255'], 'request_key' => ['required', 'uuid'],
         ]);
+        $result = $annual->append((int) $invoice->branch_id, $id, (int) $request->attributes->get('erp_user')['id'], $input);
+        return $this->annualResponse($result['invoice'], $result['created'] ? 201 : 200, ['item_id' => $result['item']->id]);
+    }
 
-        $id = DB::transaction(function () use ($student, $invoiceNumber, $academicYear, $gross, $taxAmount, $discountAmount, $netAmount, $currencyCode, $validated, $dueDays, $ledger, $issuer, $printLines) {
-            DB::table('branches')->where('id', $student->branch_id)->lockForUpdate()->first();
-            $id = DB::table('invoices')->insertGetId([
-                'branch_id' => $student->branch_id,
-                'student_id' => $student->id,
-                'invoice_number' => $invoiceNumber,
-                'issued_by_name' => $issuer,
-                'print_lines' => $printLines,
-                'academic_year' => $academicYear,
-                'gross_amount' => $gross + $taxAmount,
-                'discount_amount' => $discountAmount,
-                'net_amount' => $netAmount,
-                'paid_amount' => 0,
-                'currency_code' => $currencyCode,
-                'status' => 'unpaid',
-                'due_date' => $validated['due_date'] ?? now()->addDays($dueDays)->toDateString(),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+    public function annualDuplicates(Request $request, AnnualInvoiceService $annual): JsonResponse
+    {
+        $branch = (int) $request->validate(['branch_id' => ['required', 'integer', 'exists:branches,id']])['branch_id'];
+        if ($deny = $this->annualAccess($request, $branch)) {
+            return $deny;
+        }
+        return response()->json($annual->duplicates($branch));
+    }
 
-            if (Schema::hasTable('account_moves')) {
-                $moveId = $ledger->postInvoiceMove(
-                    (int) $student->branch_id,
-                    (float) $netAmount,
-                    now()->toDateString(),
-                    $currencyCode,
-                    $invoiceNumber,
-                    (int) $student->id
-                );
+    public function resolveAnnualDuplicate(Request $request, int $id, AnnualInvoiceService $annual): JsonResponse
+    {
+        $invoice = DB::table('invoices')->find($id);
+        abort_unless($invoice, 404);
+        if ($deny = $this->annualAccess($request, (int) $invoice->branch_id)) {
+            return $deny;
+        }
+        $input = $request->validate(['reason' => ['required', 'string', 'max:255']]);
+        $selected = $annual->resolveDuplicate((int) $invoice->branch_id, $id, (int) $request->attributes->get('erp_user')['id'], $input['reason']);
+        return $this->annualResponse($selected);
+    }
 
-                if (Schema::hasColumn('invoices', 'move_id')) {
-                    DB::table('invoices')->where('id', $id)->update([
-                        'move_id' => $moveId,
-                        'state' => 'posted',
-                        'updated_at' => now(),
-                    ]);
-                }
-            }
+    private function annualAccess(Request $request, int $branch): ?JsonResponse
+    {
+        $actor = $request->attributes->get('erp_user');
+        $assigned = $actor['branch_id'] ?? null;
+        $explicit = $request->input('branch_id') ?? $request->header('X-Branch-Id');
+        if (($explicit !== null && (int) $explicit !== $branch) || ($assigned !== null && (int) $assigned !== $branch)
+            || ($assigned === null && ! in_array($actor['role'] ?? '', ['finance_manager', 'super_admin'], true))) {
+            return response()->json(['message' => 'لا توجد صلاحية مالية لهذا الفرع.'], 403);
+        }
+        return null;
+    }
 
-            DB::table('audit_logs')->insert([
-                'branch_id' => $student->branch_id,
-                'action' => 'invoice_created',
-                'entity_type' => 'invoice',
-                'entity_id' => $id,
-                'payload' => json_encode(['invoice_number' => $invoiceNumber, 'net_amount' => $netAmount], JSON_UNESCAPED_UNICODE),
-                'created_at' => now(),
-            ]);
-
-            return $id;
-        }, 3);
-
-        return response()->json([
-            'id' => $id,
-            'invoice_number' => $invoiceNumber,
-            'gross_amount' => $gross,
-            'discount_amount' => $discountAmount,
-            'net_amount' => $netAmount,
-            'status' => 'unpaid',
-        ], 201);
+    private function annualResponse(object $invoice, int $status = 200, array $extras = []): JsonResponse
+    {
+        $invoice = InvoicePrintMetadata::attach(collect([$invoice]))->first();
+        return response()->json((array) $invoice + $extras, $status);
     }
 
     public function recordPayment(Request $request, int $id, BankPaymentService $payments): JsonResponse

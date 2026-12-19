@@ -192,8 +192,12 @@ final class InvoicePrintMetadataTest extends TestCase
 
         $fees->update(['tuition_amount' => '125.25', 'transport_fee' => '1.00']);
         DB::table('financial_settings')->where('branch_id', 1)->update(['tax_vat_percent' => 0]);
+        $nextFee = (array) $fees->first();
+        unset($nextFee['id']);
+        $nextFee['academic_year'] = '2027-2028';
+        $feeId = DB::table('fee_structures')->insertGetId($nextFee);
         $this->postJson('/api/v1/invoices', [
-            'student_id' => 1, 'include_transport' => false,
+            'student_id' => 1, 'academic_year' => '2027-2028', 'fee_structure_id' => $feeId, 'include_transport' => false,
             'print_lines' => [['kind' => 'tuition', 'amount' => '0.01']],
         ])->assertCreated();
         $new = [['kind' => 'tuition', 'amount' => '125.25']];
@@ -205,33 +209,22 @@ final class InvoicePrintMetadataTest extends TestCase
         $this->assertDatabaseCount('payments', 0);
     }
 
-    public function test_standard_and_extra_fee_invoices_snapshot_the_authenticated_issuer(): void
+    public function test_original_issuer_is_unchanged_when_finance_adds_an_annual_item(): void
     {
         $this->seed(InitialErpSeeder::class);
         $accountant = $this->user('accountant');
-        $standard = $this->withToken($this->token('accountant'))->postJson('/api/v1/invoices', [
+        $id = $this->withToken($this->token('accountant'))->postJson('/api/v1/invoices', [
             'student_id' => 1, 'issued_by_name' => 'Not the authenticated issuer',
         ])->assertCreated()->json('id');
         DB::table('users')->where('id', $accountant->id)->update(['name' => 'Renamed later']);
-        $this->assertDatabaseHas('invoices', ['id' => $standard, 'issued_by_name' => $accountant->name]);
-
-        $finance = $this->user('finance');
-        $input = [
-            'amount' => '20.10', 'academic_year' => '2026-2027', 'currency_code' => 'SDG',
-            'reason' => 'Extra fee QA', 'request_key' => (string) Str::uuid(), 'issued_by_name' => 'Not the authenticated issuer',
-        ];
         $this->withToken($this->token('finance'))->withHeader('X-Branch-Id', '1')
-            ->postJson('/api/v1/students/1/additional-fee-invoices', $input)->assertCreated()
-            ->assertJsonPath('data.issued_by_name', $finance->name);
-        DB::table('users')->where('id', $finance->id)->update(['name' => 'Finance renamed later']);
-        $this->postJson('/api/v1/students/1/additional-fee-invoices', $input)->assertOk()
-            ->assertJsonPath('data.issued_by_name', $finance->name);
-        $this->assertDatabaseCount('invoices', 2);
-        $this->assertDatabaseCount('payments', 0);
+            ->postJson("/api/v1/invoices/{$id}/annual-items", [
+                'label' => 'Books', 'amount' => '20.10', 'reason' => 'Internal fee audit', 'request_key' => (string) Str::uuid(),
+            ])->assertCreated()->assertJsonPath('issued_by_name', $accountant->name);
+        $this->assertDatabaseCount('invoices', 1);
         $this->withToken($this->token('guardian'))->getJson('/api/v1/portal/overview')->assertOk()
-            ->assertJsonPath('invoices.0.issued_by_name', $finance->name)
-            ->assertJsonPath('invoices.0.print_lines', [['kind' => 'additional_fee', 'amount' => '20.10']])
-            ->assertDontSee('Extra fee QA')
-            ->assertJsonPath('invoices.1.issued_by_name', $accountant->name);
+            ->assertJsonPath('invoices.0.issued_by_name', $accountant->name)
+            ->assertJsonPath('invoices.0.print_adjustments.0.label', 'Books')
+            ->assertDontSee('Internal fee audit');
     }
 }

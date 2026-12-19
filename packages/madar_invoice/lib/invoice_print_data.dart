@@ -27,13 +27,16 @@ class InvoicePrintData {
         student = _clean(student ?? invoice['student_name']),
         branch = _clean(invoice['branch_name']) ?? _clean(branch),
         year = _clean(invoice['academic_year']),
-        issued = _date(invoice['created_at']),
+        issued = _date(invoice['print_issued_on'] ?? invoice['created_at']),
         due = _date(invoice['due_date']),
         currency = _clean(invoice['currency_code']),
         status = _clean(invoice['status']),
         state = _clean(invoice['state']),
         additional = invoice['billing_kind'] == 'additional_fee',
         lines = _readLines(invoice['print_lines']),
+        adjustments = _readAdjustments(invoice['print_adjustments']),
+        baseGross =
+            _minor(invoice['print_base_gross'] ?? invoice['gross_amount']),
         gross = _minor(invoice['gross_amount']),
         discount = _minor(invoice['discount_amount']),
         net = _minor(invoice['net_amount']),
@@ -53,7 +56,8 @@ class InvoicePrintData {
       state;
   final bool additional;
   final List<InvoicePrintLine> lines;
-  final int? gross, discount, net, paid;
+  final List<InvoicePrintAdjustment> adjustments;
+  final int? gross, baseGross, discount, net, paid;
 
   bool get isPrintable => number.isNotEmpty;
   int? get remaining =>
@@ -91,6 +95,25 @@ class InvoicePrintData {
     return List.unmodifiable(lines);
   }
 
+  static List<InvoicePrintAdjustment> _readAdjustments(Object? input) {
+    if (input is! List) return const [];
+    final result = <InvoicePrintAdjustment>[];
+    for (final row in input.whereType<Map>()) {
+      final kind = row['kind'];
+      final amount = _minor(row['amount']);
+      final label = _clean(row['label']);
+      final date = _date(row['date']);
+      if (kind is String &&
+          const {'draft', 'initial', 'addition', 'credit'}.contains(kind) &&
+          amount != null &&
+          label != null &&
+          (kind == 'credit' ? amount < 0 : amount > 0)) {
+        result.add(InvoicePrintAdjustment(kind, label, date, amount));
+      }
+    }
+    return List.unmodifiable(result);
+  }
+
   static String? _clean(Object? value) {
     final s = value?.toString().trim();
     return s == null || s.isEmpty ? null : s;
@@ -114,6 +137,14 @@ class InvoicePrintLine {
 
   static const kinds = {'tuition', 'transport', 'vat', 'additional_fee'};
   final String kind;
+  final int amount;
+}
+
+class InvoicePrintAdjustment {
+  const InvoicePrintAdjustment(this.kind, this.label, this.date, this.amount);
+
+  final String kind, label;
+  final String? date;
   final int amount;
 }
 
@@ -422,34 +453,66 @@ Future<Uint8List> buildInvoicePdf(
         _ => t('رسوم إضافية', 'Additional fee'),
       };
   final legacy = invoice.lines.isEmpty && !invoice.additional;
-  final amounts = invoice.lines.isNotEmpty
-      ? invoice.lines
-          .map((line) => (lineLabel(line.kind), line.amount))
-          .toList()
-      : [
-          (
-            invoice.additional
-                ? lineLabel('additional_fee')
-                : t('إجمالي الرسوم', 'School fees, aggregate'),
-            invoice.gross ?? invoice.net
-          )
-        ];
+  final amounts = <({String label, int? amount, String? ref, String? date})>[
+    if (invoice.lines.isNotEmpty)
+      for (final line in invoice.lines)
+        (
+          label: lineLabel(line.kind),
+          amount: line.amount,
+          ref: null,
+          date: null
+        )
+    else
+      (
+        label: invoice.additional
+            ? lineLabel('additional_fee')
+            : t('إجمالي الرسوم', 'School fees, aggregate'),
+        amount: invoice.baseGross ?? invoice.net,
+        ref: null,
+        date: null,
+      ),
+    for (final item in invoice.adjustments)
+      (
+        label: switch (item.kind) {
+          'addition' => '${t('إضافة', 'Added')}: ${item.label}',
+          'credit' => t('إشعار دائن', 'Credit note'),
+          _ => item.label,
+        },
+        amount: item.amount,
+        ref: item.kind == 'credit' ? item.label : null,
+        date: item.date,
+      ),
+  ];
   final headers = [
     t('م', 'No.'),
     t('اسم البند', 'Fee item'),
     t('المبلغ', 'Amount')
   ];
   const columns = [0.55, 4.0, 2.0];
-  pw.TableRow tableRow(List<String> values, {bool heading = false}) {
+  pw.TableRow tableRow(List<String> values,
+      {bool heading = false, String? ref, String? date}) {
     final cells = [
       for (final (i, value) in values.indexed)
         pw.Padding(
           padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-          child: text(value,
-              size: heading ? 9 : 10,
-              heavy: heading || i == 2,
-              color: heading ? forest : ink,
-              alignment: i == 1 ? align : pw.TextAlign.center),
+          child: i == 1 && (ref != null || date != null)
+              ? pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+                  children: [
+                      text(value, size: 10),
+                      pw.SizedBox(height: 2),
+                      text(
+                          [if (ref != null) ref, if (date != null) date]
+                              .join('   |   '),
+                          size: 8,
+                          color: muted,
+                          forceLtr: true),
+                    ])
+              : text(value,
+                  size: heading ? 9 : 10,
+                  heavy: heading || i == 2,
+                  color: heading ? forest : ink,
+                  alignment: i == 1 ? align : pw.TextAlign.center),
         ),
     ];
     return pw.TableRow(
@@ -516,6 +579,9 @@ Future<Uint8List> buildInvoicePdf(
         pw.SizedBox(width: 14),
         pw.Container(width: 77, height: 8, color: tableHeader),
       ]),
+      if (invoice.state == 'draft')
+        text(t('مسودة غير مرحّلة', 'Unposted draft'),
+            size: 14, color: forest, heavy: true),
       pw.SizedBox(height: 12),
       pw.Container(height: 2, color: tableHeader),
       pw.SizedBox(height: 12),
@@ -550,7 +616,8 @@ Future<Uint8List> buildInvoicePdf(
         children: [
           tableRow(headers, heading: true),
           for (final (index, item) in amounts.indexed)
-            tableRow(['${index + 1}', item.$1, money(item.$2)]),
+            tableRow(['${index + 1}', item.label, money(item.amount)],
+                ref: item.ref, date: item.date),
         ],
       ),
       if (legacy) ...[

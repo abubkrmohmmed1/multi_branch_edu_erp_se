@@ -102,4 +102,65 @@ void main() {
       expect(pdfSource, isNot(contains('http://example.invalid/unsafe')));
     }
   });
+
+  test('renders dated additions and signed credits with exact annual amounts',
+      () async {
+    final data = InvoicePrintData.fromInvoice({
+      'invoice_number': 'INV-QA-ANNUAL',
+      'currency_code': 'SDG',
+      'academic_year': '2026-2027',
+      'state': 'posted',
+      'status': 'partial',
+      'print_issued_on': '2026-12-19',
+      'created_at': '2026-12-18',
+      'due_date': '2027-01-19',
+      'print_base_gross': '100.00',
+      'gross_amount': '125.40',
+      'net_amount': '120.30',
+      'paid_amount': '100.00',
+      'print_lines': [
+        {'kind': 'tuition', 'amount': '100.00'}
+      ],
+      'print_adjustments': [
+        {
+          'kind': 'initial',
+          'label': 'زي مدرسي',
+          'amount': '12.00',
+          'date': '2026-12-19'
+        },
+        {
+          'kind': 'addition',
+          'label': 'كتب دراسية',
+          'amount': '13.40',
+          'date': '2026-12-20'
+        },
+        {
+          'kind': 'credit',
+          'label': 'CN-QA-001',
+          'amount': '-5.10',
+          'date': '2026-12-21'
+        },
+        {
+          'kind': 'credit',
+          'label': 'invalid positive credit',
+          'amount': '2.00'
+        },
+        {'kind': 'payment', 'label': 'not a charge', 'amount': '99.00'},
+      ],
+    }, institution: 'مدرسة النموذج', student: 'طالب تجريبي');
+    expect(data.issued, '2026-12-19');
+    expect(data.remaining, 2030);
+    expect(data.baseGross, 10000);
+    expect(data.adjustments.map((line) => line.amount), [1200, 1340, -510]);
+    final regular = ByteData.sublistView(
+        File('assets/NotoSansArabic-Regular.ttf').readAsBytesSync());
+    final bold = ByteData.sublistView(
+        File('assets/NotoSansArabic-Bold.ttf').readAsBytesSync());
+    final pdf = await buildInvoicePdf(data,
+        arabic: true, regularFont: regular, boldFont: bold);
+    expect(RegExp(r'/Type\s*/Page\b').allMatches(latin1.decode(pdf)),
+        hasLength(1));
+    final sample = Platform.environment['ANNUAL_INVOICE_PDF_SAMPLE'];
+    if (sample != null) File(sample).writeAsBytesSync(pdf);
+  });
 }

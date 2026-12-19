@@ -301,7 +301,7 @@ HTML;
         ];
 
         if ($canFinance) {
-            $invQuery = DB::table('invoices');
+            $invQuery = DB::table('invoices')->where(fn ($q) => $q->whereNull('state')->orWhere('state', '!=', 'draft'));
             $payQuery = DB::table('payments');
             $noticeQuery = DB::table('payment_notices');
             $bankQuery = DB::table('bank_statements')->whereNull('excluded_at');
@@ -342,6 +342,7 @@ HTML;
                 ->join('students', 'invoices.student_id', '=', 'students.id')
                 ->join('branches', 'invoices.branch_id', '=', 'branches.id')
                 ->when($scopedBranchId !== null, fn ($q) => $q->where('invoices.branch_id', $scopedBranchId))
+                ->where(fn ($q) => $q->whereNull('invoices.state')->orWhere('invoices.state', '!=', 'draft'))
                 ->where('invoices.status', '!=', 'paid')
                 ->select(
                     'invoices.id',
@@ -360,7 +361,8 @@ HTML;
             $branchBreakdown = [];
             if ($scopedBranchId === null) {
                 $branchBreakdown = DB::table('branches')
-                    ->leftJoin('invoices', 'branches.id', '=', 'invoices.branch_id')
+                    ->leftJoin('invoices', fn ($join) => $join->on('branches.id', '=', 'invoices.branch_id')
+                        ->where(fn ($q) => $q->whereNull('invoices.state')->orWhere('invoices.state', '!=', 'draft')))
                     ->selectRaw('branches.id as branch_id, branches.name as branch_name, branches.currency_code, COALESCE(SUM(invoices.net_amount),0) as billed, COALESCE(SUM(invoices.paid_amount),0) as collected')
                     ->groupBy('branches.id', 'branches.name', 'branches.currency_code')
                     ->get();

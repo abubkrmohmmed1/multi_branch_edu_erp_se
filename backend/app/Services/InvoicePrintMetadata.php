@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Services\Accounting\PaymentAmount;
+
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -113,7 +115,12 @@ final class InvoicePrintMetadata
         $school = self::decode($profiles->get(self::scope(null)));
         $branchNames = DB::table('branches')->whereIn('id', $branchIds)->pluck('name', 'id');
 
-        return $invoices->each(function (object $invoice) use ($school, $profiles, $branchNames) {
+        $invoiceIds = $invoices->pluck('id');
+        $items = DB::table('annual_invoice_items')->whereIn('invoice_id', $invoiceIds)->orderBy('id')->get()->groupBy('invoice_id');
+        $credits = DB::table('invoice_credit_notes')->whereIn('invoice_id', $invoiceIds)->orderBy('id')->get()->groupBy('invoice_id');
+        $issueDates = DB::table('account_moves')->whereIn('id', $invoices->pluck('move_id')->filter())->pluck('date', 'id');
+
+        return $invoices->each(function (object $invoice) use ($school, $profiles, $branchNames, $items, $credits, $issueDates) {
             $branchValues = self::decode($profiles->get(self::scope((int) $invoice->branch_id)));
             $invoice->print_contact = [
                 'address' => $branchValues['address'] ?? $school['address'],
@@ -121,6 +128,32 @@ final class InvoicePrintMetadata
                 'social_links' => $branchValues['social_links'] ?: $school['social_links'],
             ];
             $invoice->print_lines = self::decodeLines($invoice->print_lines ?? null);
+            $ownItems = $items->get($invoice->id, collect())->where('branch_id', $invoice->branch_id);
+            $itemTotal = $ownItems->sum(fn ($item) => PaymentAmount::cents($item->amount) ?? 0);
+            $gross = PaymentAmount::cents($invoice->gross_amount);
+            $invoice->print_base_gross = $gross !== null && $gross >= $itemTotal ? PaymentAmount::decimal($gross - $itemTotal) : null;
+            $ownCredits = $credits->get($invoice->id, collect())->where('branch_id', $invoice->branch_id);
+            $invoice->print_issued_on = $issueDates->get($invoice->move_id ?? null);
+            $invoice->print_adjustments = $ownItems->filter(fn ($item) => (PaymentAmount::cents($item->amount) ?? 0) > 0)->map(fn ($item) => [
+                'kind' => $item->kind, 'label' => $item->label, 'date' => substr($item->created_at, 0, 10),
+                'amount' => PaymentAmount::decimal(PaymentAmount::cents($item->amount)),
+            ])->merge($ownCredits->filter(fn ($note) => (PaymentAmount::cents($note->amount) ?? 0) > 0)->map(fn ($note) => [
+                'kind' => 'credit', 'label' => $note->credit_number, 'date' => substr($note->created_at, 0, 10),
+                'amount' => '-'.PaymentAmount::decimal(PaymentAmount::cents($note->amount)),
+            ]))->sortBy('date')->values()->all();
+            // Payments reduce a single receivable. Show base-first attribution only where
+            // no untargeted credit note makes the underlying line assignment ambiguous.
+            $invoice->print_payment_split = null;
+            $paid = PaymentAmount::cents($invoice->paid_amount);
+            $discount = PaymentAmount::cents($invoice->discount_amount);
+            if ($ownItems->isNotEmpty() && $ownCredits->isEmpty() && ($invoice->state ?? null) === 'posted'
+                && $gross !== null && $paid !== null && $discount !== null && $gross >= $itemTotal + $discount) {
+                $paidBase = min($paid, $gross - $itemTotal - $discount);
+                $invoice->print_payment_split = [
+                    'base' => PaymentAmount::decimal($paidBase),
+                    'named_items' => PaymentAmount::decimal($paid - $paidBase),
+                ];
+            }
             $invoice->branch_name ??= $branchNames->get($invoice->branch_id);
         });
     }
