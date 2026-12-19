@@ -27,6 +27,8 @@ class MadarPortalApp extends StatelessWidget {
               : 'Madar Portal — Parent & Student App',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
+          darkTheme: reviewDarkTheme,
+          themeMode: portalUiPreferences.mode,
           locale: locale,
           supportedLocales: const [Locale('ar'), Locale('en')],
           localizationsDelegates: const [
