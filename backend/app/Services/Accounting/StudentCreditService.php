@@ -41,6 +41,7 @@ final class StudentCreditService
                 'academic_year' => $input['academic_year'], 'gross_amount' => $decimal, 'net_amount' => $decimal,
                 'discount_amount' => 0, 'paid_amount' => 0, 'currency_code' => $currency, 'status' => 'unpaid',
                 'state' => 'posted', 'move_id' => $move, 'billing_kind' => 'additional_fee',
+                'print_lines' => InvoicePrintMetadata::snapshotLines(['additional_fee' => $decimal]),
                 'billing_reason' => $input['reason'], 'billing_request_key' => $input['request_key'],
                 'created_at' => now(), 'updated_at' => now(),
             ]);
