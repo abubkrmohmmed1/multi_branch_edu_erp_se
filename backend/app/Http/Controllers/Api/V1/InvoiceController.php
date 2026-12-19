@@ -100,14 +100,20 @@ class InvoiceController extends Controller
         $currencyCode = $fee->currency_code ?? $settings['default_currency'] ?? $branch->currency_code ?? 'SDG';
 
         $issuer = InvoicePrintMetadata::cleanText($request->attributes->get('erp_user')['name'] ?? null);
+        $printLines = InvoicePrintMetadata::snapshotLines([
+            'tuition' => $tuition,
+            'transport' => $transport == 0 ? null : $transport,
+            'vat' => $taxAmount == 0 ? null : $taxAmount,
+        ]);
 
-        $id = DB::transaction(function () use ($student, $invoiceNumber, $academicYear, $gross, $taxAmount, $discountAmount, $netAmount, $currencyCode, $validated, $dueDays, $ledger, $issuer) {
+        $id = DB::transaction(function () use ($student, $invoiceNumber, $academicYear, $gross, $taxAmount, $discountAmount, $netAmount, $currencyCode, $validated, $dueDays, $ledger, $issuer, $printLines) {
             DB::table('branches')->where('id', $student->branch_id)->lockForUpdate()->first();
             $id = DB::table('invoices')->insertGetId([
                 'branch_id' => $student->branch_id,
                 'student_id' => $student->id,
                 'invoice_number' => $invoiceNumber,
                 'issued_by_name' => $issuer,
+                'print_lines' => $printLines,
                 'academic_year' => $academicYear,
                 'gross_amount' => $gross + $taxAmount,
                 'discount_amount' => $discountAmount,
