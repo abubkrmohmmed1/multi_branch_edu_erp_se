@@ -238,6 +238,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
     ));
   }
 
+  Future<void> _openBankReconciliation() async {
+    final api = ApiClient.instance;
+    final role = api.currentUser?['role'];
+    final assigned = api.activeBranchId;
+    int? branch = assigned;
+    if (branch == null && ['finance_manager', 'super_admin'].contains(role)) {
+      // Do not use the dashboard's default branch for bank work.
+      branch = await showDialog<int>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: Text(tr(ctx, 'اختر فرعاً للمطابقة البنكية', 'Choose a branch for bank reconciliation')),
+          children: [
+            for (final choice in _branches)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, int.tryParse(choice['id'].toString())),
+                child: Text(choice['name'].toString()),
+              ),
+          ],
+        ),
+      );
+    } else if (branch == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context,
+          'حسابك غير مرتبط بفرع للمطابقة البنكية.', 'Your account does not have a branch for bank reconciliation.'))));
+    }
+    if (!mounted || branch == null) return;
+    final chosenBranch = branch;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => BankReconciliationScreen(branchId: chosenBranch)));
+  }
+
   int get _effectiveBranchId =>
       _selectedBranchId ??
       ApiClient.instance.activeBranchId ??
@@ -410,13 +439,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 icon: Icons.account_balance_wallet_outlined,
                 title: tr(context, 'المطابقة البنكية', 'Bank reconciliation'),
                 subtitle: tr(context, 'مراجعة إشعارات بنكك ومطابقتها', 'Review and match Bankak notices'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => BankReconciliationScreen(
-                      branchId: _effectiveBranchId,
-                    ),
-                  ),
-                ),
+                onPressed: _openBankReconciliation,
               ),
             if (api.hasPermission('reports.view'))
               _DashboardService(
