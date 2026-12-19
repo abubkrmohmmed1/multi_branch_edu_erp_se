@@ -83,6 +83,8 @@ class PortalController extends Controller
                 $notice->has_receipt_image = !empty($notice->receipt_image_path);
                 $notice->receipt_image_url = $notice->has_receipt_image ? "/api/v1/portal/payment-notices/{$notice->id}/receipt" : null;
                 $notice->match_confirmed = $confirmedNotices->has($notice->id);
+                $notice->manually_confirmed = $notice->status === 'approved' && $notice->manual_payment_id !== null;
+                unset($notice->manual_payment_id, $notice->manual_evidence_source, $notice->manual_account_ref);
             });
 
             return response()->json([

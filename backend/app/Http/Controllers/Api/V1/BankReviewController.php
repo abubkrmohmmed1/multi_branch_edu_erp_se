@@ -16,8 +16,7 @@ final class BankReviewController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $input = $request->validate(['branch_id' => ['required', 'integer', 'exists:branches,id']]);
-        $branch = (int) $input['branch_id'];
+        $branch = (int) $request->attributes->get('bank_branch_id');
         if ($deny = $this->assertBranchAccess($request, $branch)) {
             return $deny;
         }
