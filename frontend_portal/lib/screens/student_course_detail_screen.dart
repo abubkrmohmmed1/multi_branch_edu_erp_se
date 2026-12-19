@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:madar_ui/madar_ui.dart';
+import '../main.dart';
 import '../services/portal_api_client.dart';
 import '../theme/app_theme.dart';
 import '../utils/file_saver.dart';
@@ -77,34 +79,33 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
     }
   }
 
-  Future<void> _askLessonQuestion(int lessonId, String lessonTitle) async {
+  Future<void> _askLessonQuestion(BuildContext viewContext, int lessonId, String lessonTitle) async {
     final ctrl = TextEditingController();
     final q = await showDialog<String>(
-      context: context,
+      context: viewContext,
       builder: (ctx) => AlertDialog(
-        title: Text('سؤال عن درس: $lessonTitle'),
+        title: Text(tr(context, 'سؤال عن درس: $lessonTitle', 'Ask about: $lessonTitle')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              'المساعد يجيب فقط عن محتوى هذا الدرس (بحد أقصى 250 حرفاً).',
-              style: TextStyle(fontSize: 12, color: AppTheme.navySecondary),
+            Text(
+              tr(context, 'المساعد يجيب فقط عن محتوى هذا الدرس (بحد أقصى 250 حرفاً).', 'The assistant answers only about this lesson (up to 250 characters).'),
+              style: TextStyle(fontSize: 12, color: ReviewPalette.of(ctx).navySecondary),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: ctrl,
               maxLength: 250,
               maxLines: 3,
-              decoration: const InputDecoration(labelText: 'اكتب سؤالك حول الدرس'),
+              decoration: InputDecoration(labelText: tr(context, 'اكتب سؤالك حول الدرس', 'Your question about this lesson')),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr(context, 'إلغاء', 'Cancel'))),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppTheme.skyPrimary),
             onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('إرسال السؤال'),
+            child: Text(tr(context, 'إرسال السؤال', 'Send question')),
           ),
         ],
       ),
@@ -115,7 +116,8 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
     }
   }
 
-  Widget _buildLessonAiOutput(int lessonId) {
+  Widget _buildLessonAiOutput(BuildContext context, int lessonId) {
+    final palette = ReviewPalette.of(context);
     final result = _lessonAiResults[lessonId];
     final type = _lessonAiTypes[lessonId];
     if (result == null || type == null) return const SizedBox.shrink();
@@ -127,13 +129,13 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
         margin: const EdgeInsets.only(top: 10),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: AppTheme.financeBg,
+          color: palette.financeBg,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('تدريب سريع على الدرس (3 أسئلة):', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.financeFg)),
+            Text(tr(context, 'تدريب سريع على الدرس (3 أسئلة):', 'Quick practice (3 questions)'), style: TextStyle(fontWeight: FontWeight.bold, color: palette.financeFg)),
             const SizedBox(height: 8),
             ...List.generate(quiz.length, (qi) {
               final q = quiz[qi];
@@ -153,9 +155,9 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                       Color? tileColor;
                       if (chosen != null) {
                         if (isRight) {
-                          tileColor = AppTheme.academicBg;
+                          tileColor = palette.academicBg;
                         } else if (isChosen) {
-                          tileColor = const Color(0xFFFEE2E2);
+                          tileColor = palette.errorBg;
                         }
                       }
                       return InkWell(
@@ -165,16 +167,16 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                           margin: const EdgeInsets.only(bottom: 4),
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
-                            color: tileColor ?? Colors.white,
+                            color: tileColor ?? palette.surface,
                             borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: isChosen ? AppTheme.skyPrimary : AppTheme.borderPrimary),
+                            border: Border.all(color: isChosen ? palette.skyPrimary : palette.borderPrimary),
                           ),
                           child: Text(opts[oi]),
                         ),
                       );
                     }),
                     if (chosen != null && (q['explanation']?.toString() ?? '').isNotEmpty)
-                      Text('التوضيح: ${q['explanation']}', style: const TextStyle(fontSize: 12, color: AppTheme.navySecondary)),
+                      Text(tr(context, 'التوضيح: ${q['explanation']}', 'Explanation: ${q['explanation']}'), style: TextStyle(fontSize: 12, color: palette.navySecondary)),
                   ],
                 ),
               );
@@ -188,16 +190,16 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
       return Container(
         margin: const EdgeInsets.only(top: 10),
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: AppTheme.financeBg, borderRadius: BorderRadius.circular(10)),
+        decoration: BoxDecoration(color: palette.financeBg, borderRadius: BorderRadius.circular(10)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('إجابة المعلم الذكي:', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.financeFg)),
+            Text(tr(context, 'إجابة المعلم الذكي:', 'Study assistant answer'), style: TextStyle(fontWeight: FontWeight.bold, color: palette.financeFg)),
             const SizedBox(height: 4),
             Text(result['answer']?.toString() ?? ''),
             if ((result['tip']?.toString() ?? '').isNotEmpty) ...[
               const SizedBox(height: 4),
-              Text('نصيحة للمذاكرة: ${result['tip']}', style: const TextStyle(fontSize: 12, color: AppTheme.navySecondary)),
+              Text(tr(context, 'نصيحة للمذاكرة: ${result['tip']}', 'Study tip: ${result['tip']}'), style: TextStyle(fontSize: 12, color: palette.navySecondary)),
             ],
           ],
         ),
@@ -207,20 +209,20 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
     return Container(
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: AppTheme.academicBg, borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(color: palette.academicBg, borderRadius: BorderRadius.circular(10)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('شرح مبسط للدرس:', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.academicFg)),
+          Text(tr(context, 'شرح مبسط للدرس:', 'Simple lesson explanation'), style: TextStyle(fontWeight: FontWeight.bold, color: palette.academicFg)),
           const SizedBox(height: 4),
           Text(result['explanation']?.toString() ?? ''),
           if ((result['example']?.toString() ?? '').isNotEmpty) ...[
             const SizedBox(height: 4),
-            Text('مثال: ${result['example']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text(tr(context, 'مثال: ${result['example']}', 'Example: ${result['example']}'), style: const TextStyle(fontWeight: FontWeight.w600)),
           ],
           if ((result['key_takeaway']?.toString() ?? '').isNotEmpty) ...[
             const SizedBox(height: 4),
-            Text('الخلاصة: ${result['key_takeaway']}', style: const TextStyle(fontSize: 12, color: AppTheme.navySecondary)),
+            Text(tr(context, 'الخلاصة: ${result['key_takeaway']}', 'Key point: ${result['key_takeaway']}'), style: TextStyle(fontSize: 12, color: palette.navySecondary)),
           ],
         ],
       ),
@@ -233,7 +235,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
       final saved = await saveBytesFile(filename, bytes);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تم حفظ الملف: $saved')),
+          SnackBar(content: Text(tr(context, 'تم حفظ الملف: $saved', 'Saved file: $saved'))),
         );
       }
     } catch (e) {
@@ -265,7 +267,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
     );
   }
 
-  Future<void> _showSubmitAssignmentDialog(int index, Map<String, dynamic> assignment) async {
+  Future<void> _showSubmitAssignmentDialog(BuildContext viewContext, int index, Map<String, dynamic> assignment) async {
     final aid = int.parse(assignment['id'].toString());
     final existing = assignment['my_submission'] as Map?;
     final notesCtrl = TextEditingController(text: existing?['notes']?.toString() ?? '');
@@ -274,10 +276,10 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
     bool submitting = false;
 
     final result = await showDialog<Map<String, dynamic>>(
-      context: context,
+      context: viewContext,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('رفع حل الواجب — ${assignment['title'] ?? ''}'),
+          title: Text(tr(context, 'رفع حل الواجب — ${assignment['title'] ?? ''}', 'Submit assignment: ${assignment['title'] ?? ''}')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -286,9 +288,9 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                 TextField(
                   controller: notesCtrl,
                   maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'ملاحظات أو إجابة نصية',
-                    hintText: 'اكتب ملاحظاتك للمعلم (اختياري عند إرفاق ملف)',
+                  decoration: InputDecoration(
+                    labelText: tr(context, 'ملاحظات أو إجابة نصية', 'Your answer'),
+                    hintText: tr(context, 'اكتب ملاحظاتك للمعلم (اختياري عند إرفاق ملف)', 'Notes for your teacher (optional when attaching a file)'),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -309,7 +311,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                           });
                         },
                   icon: const Icon(Icons.upload_file, size: 18),
-                  label: const Text('اختيار ملف الحل (PDF أو صورة)'),
+                  label: Text(tr(context, 'اختيار ملف الحل (PDF أو صورة)', 'Choose a file (PDF or image)')),
                 ),
                 if (pickedFileName != null && pickedFileBytes != null) ...[
                   const SizedBox(height: 8),
@@ -323,7 +325,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                         ),
                       ),
                       IconButton(
-                        tooltip: 'إزالة الملف',
+                        tooltip: tr(context, 'إزالة الملف', 'Remove file'),
                         icon: const Icon(Icons.close, size: 18),
                         onPressed: submitting
                             ? null
@@ -337,23 +339,22 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                 ] else if ((existing?['file_name']?.toString() ?? '').isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
-                    'الملف المرفوع حالياً: ${existing?['file_name']}',
-                    style: const TextStyle(fontSize: 12, color: AppTheme.navySecondary),
+                    tr(context, 'الملف المرفوع حالياً: ${existing?['file_name']}', 'Current attachment: ${existing?['file_name']}'),
+                    style: TextStyle(fontSize: 12, color: ReviewPalette.of(ctx).navySecondary),
                   ),
                 ],
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: submitting ? null : () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            TextButton(onPressed: submitting ? null : () => Navigator.pop(ctx), child: Text(tr(context, 'إلغاء', 'Cancel'))),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppTheme.skyPrimary),
-              onPressed: submitting
+                onPressed: submitting
                   ? null
                   : () async {
                       if (notesCtrl.text.trim().isEmpty && pickedFileBytes == null) {
                         ScaffoldMessenger.of(ctx).showSnackBar(
-                          const SnackBar(content: Text('يرجى كتابة ملاحظات أو اختيار ملف للحل.')),
+                          SnackBar(content: Text(tr(context, 'يرجى كتابة ملاحظات أو اختيار ملف للحل.', 'Write an answer or attach a file.'))),
                         );
                         return;
                       }
@@ -375,7 +376,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                         }
                       }
                     },
-              child: Text(submitting ? 'جارٍ الرفع...' : 'إرسال الحل'),
+              child: Text(submitting ? tr(context, 'جارٍ الرفع...', 'Uploading…') : tr(context, 'إرسال الحل', 'Submit answer')),
             ),
           ],
         ),
@@ -397,7 +398,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
         };
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(result['message']?.toString() ?? 'تم رفع حل الواجب بنجاح')),
+        SnackBar(content: Text(result['message']?.toString() ?? tr(context, 'تم رفع حل الواجب بنجاح', 'Assignment submitted.'))),
       );
     }
   }
@@ -417,7 +418,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InteractiveVisualWidget.fromAsset(
+        Theme(data: AppTheme.light, child: InteractiveVisualWidget.fromAsset(
           asset,
           loadImageBytes: (kind == 'raster' && assetId != null && lessonId > 0)
               ? () => PortalApiClient.instance.fetchLessonVisualBytes(lessonId, assetId)
@@ -426,16 +427,16 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
             final saved = await saveBytesFile(filename, bytes);
             if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('تم حفظ الصورة: $saved')),
+              SnackBar(content: Text(tr(context, 'تم حفظ الصورة: $saved', 'Saved image: $saved'))),
             );
           },
-        ),
+        )),
         Align(
           alignment: AlignmentDirectional.centerEnd,
           child: TextButton.icon(
             onPressed: () => _downloadVisualAsset(asset, lessonId: lessonId),
             icon: const Icon(Icons.download_outlined, size: 16),
-            label: const Text('تنزيل'),
+            label: Text(tr(context, 'تنزيل', 'Download')),
           ),
         ),
       ],
@@ -443,7 +444,13 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ReviewTheme(
+    preferences: portalUiPreferences, lightTheme: AppTheme.light,
+    child: Builder(builder: _buildCourse),
+  );
+
+  Widget _buildCourse(BuildContext context) {
+    final palette = ReviewPalette.of(context);
     final courseId = int.parse(widget.course['id'].toString());
     final lessons = List<Map<String, dynamic>>.from(widget.course['lessons'] as List? ?? []);
     final materials = List<Map<String, dynamic>>.from(widget.course['materials'] as List? ?? []);
@@ -458,26 +465,26 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
     final Map<String, List<Map<String, dynamic>>> byUnit = {};
     for (final l in lessons) {
       final unit = (l['unit_name']?.toString() ?? '').trim();
-      final key = unit.isEmpty ? 'الدروس' : unit;
+      final key = unit.isEmpty ? tr(context, 'الدروس', 'Lessons') : unit;
       byUnit.putIfAbsent(key, () => []).add(l);
     }
 
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: AppTheme.skyPrimary,
-        foregroundColor: Colors.white,
+        backgroundColor: palette.bar,
+        foregroundColor: palette.onBar,
         title: Text('${widget.course['subject_name']} — ${widget.course['teacher_name'] ?? ''}'),
         bottom: TabBar(
           controller: _tabCtrl,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
-          indicatorColor: Colors.white,
+          labelColor: palette.onBar,
+          unselectedLabelColor: palette.onBar.withValues(alpha: .72),
+          indicatorColor: palette.onBar,
           isScrollable: true,
           tabs: [
-            Tab(text: 'الدروس (${lessons.length})'),
-            Tab(text: 'المذكرات PDF (${materials.length})'),
-            Tab(text: 'البطاقات (${flashcards.length})'),
-            Tab(text: 'الواجبات (${assignments.length})'),
+            Tab(text: tr(context, 'الدروس (${lessons.length})', 'Lessons (${lessons.length})')),
+            Tab(text: tr(context, 'المذكرات PDF (${materials.length})', 'PDF notes (${materials.length})')),
+            Tab(text: tr(context, 'البطاقات (${flashcards.length})', 'Flashcards (${flashcards.length})')),
+            Tab(text: tr(context, 'الواجبات (${assignments.length})', 'Assignments (${assignments.length})')),
           ],
         ),
       ),
@@ -490,11 +497,11 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
             children: [
               if (aiEnabled)
                 Card(
-                  color: AppTheme.financeBg,
+                  color: palette.financeBg,
                   child: ListTile(
-                    leading: const Icon(Icons.auto_awesome_outlined, color: AppTheme.financeFg),
-                    title: const Text('مساعد المذاكرة الذكي المحدود بالدروس'),
-                    subtitle: Text('متاح الشرح المبسط والتدريب والسؤال في نطاق الدرس • رصيدك اليوم: $remainingToday / $dailyLimit'),
+                    leading: Icon(Icons.auto_awesome_outlined, color: palette.financeFg),
+                    title: Text(tr(context, 'مساعد المذاكرة الذكي المحدود بالدروس', 'Study assistant (lesson content only)')),
+                    subtitle: Text(tr(context, 'متاح الشرح المبسط والتدريب والسؤال في نطاق الدرس • رصيدك اليوم: $remainingToday / $dailyLimit', 'Ask for an explanation, practice or a lesson answer. Today: $remainingToday / $dailyLimit left.')),
                   ),
                 ),
               ...courseVisuals
@@ -505,14 +512,14 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                       )),
               const SizedBox(height: 10),
               if (lessons.isEmpty)
-                const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('لا توجد دروس مضافة لهذه المادة بعد.')))
+                Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(tr(context, 'لا توجد دروس مضافة لهذه المادة بعد.', 'No lessons for this course yet.'))))
               else
                 ...byUnit.entries.map((entry) => Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Text(entry.key, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: AppTheme.skyPrimary)),
+                          child: Text(entry.key, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: palette.skyPrimary)),
                         ),
                         ...entry.value.map((l) {
                           final lid = int.parse(l['id'].toString());
@@ -527,7 +534,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                                 children: [
                                   Row(
                                     children: [
-                                      const Icon(Icons.play_lesson_outlined, color: AppTheme.skyPrimary),
+                                      Icon(Icons.play_lesson_outlined, color: palette.skyPrimary),
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
@@ -547,10 +554,10 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                                       width: double.infinity,
                                       padding: const EdgeInsets.all(10),
                                       decoration: BoxDecoration(
-                                        color: AppTheme.academicBg,
+                                        color: palette.academicBg,
                                         borderRadius: BorderRadius.circular(8),
                                       ),
-                                      child: Text('ملخص المعلم المعتمد:\n$aiSum', style: const TextStyle(fontSize: 13)),
+                                      child: Text(tr(context, 'ملخص المعلم المعتمد:\n$aiSum', 'Teacher-approved summary:\n$aiSum'), style: const TextStyle(fontSize: 13)),
                                     ),
                                   ],
                                   ...[
@@ -569,19 +576,19 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                                         FilledButton.tonalIcon(
                                           onPressed: isBusy ? null : () => _runLimitedLessonAi(lid, 'explain_simple'),
                                           icon: const Icon(Icons.lightbulb_outline, size: 16),
-                                          label: const Text('شرح مبسط'),
+                                          label: Text(tr(context, 'شرح مبسط', 'Simple explanation')),
                                         ),
                                         FilledButton.tonalIcon(
                                           onPressed: isBusy ? null : () => _runLimitedLessonAi(lid, 'lesson_quiz'),
                                           icon: const Icon(Icons.quiz_outlined, size: 16),
-                                          label: const Text('تدريب 3 أسئلة'),
+                                          label: Text(tr(context, 'تدريب 3 أسئلة', 'Practice (3 questions)')),
                                         ),
                                         OutlinedButton.icon(
                                           onPressed: isBusy
                                               ? null
-                                              : () => _askLessonQuestion(lid, l['title']?.toString() ?? ''),
+                                              : () => _askLessonQuestion(context, lid, l['title']?.toString() ?? ''),
                                           icon: const Icon(Icons.help_outline, size: 16),
-                                          label: const Text('اسأل عن الدرس'),
+                                          label: Text(tr(context, 'اسأل عن الدرس', 'Ask about the lesson')),
                                         ),
                                       ],
                                     ),
@@ -590,7 +597,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                                         padding: EdgeInsets.only(top: 10),
                                         child: LinearProgressIndicator(),
                                       ),
-                                    _buildLessonAiOutput(lid),
+                                    _buildLessonAiOutput(context, lid),
                                   ],
                                 ],
                               ),
@@ -604,7 +611,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
 
           // Tab 2: Course PDFs
           materials.isEmpty
-              ? const Center(child: Text('لا توجد مذكرات أو ملفات PDF مرفوعة لهذه المادة بعد.'))
+              ? Center(child: Text(tr(context, 'لا توجد مذكرات أو ملفات PDF مرفوعة لهذه المادة بعد.', 'No PDF notes for this course yet.')))
               : ListView.separated(
                   padding: const EdgeInsets.all(20),
                   itemCount: materials.length,
@@ -615,9 +622,9 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                     final fileName = m['file_name']?.toString() ?? 'material_$mid.pdf';
                     return Card(
                       child: ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: Color(0xFFFEE2E2),
-                          child: Icon(Icons.picture_as_pdf_outlined, color: AppTheme.error),
+                        leading: CircleAvatar(
+                          backgroundColor: const Color(0xFFFEE2E2),
+                          child: Icon(Icons.picture_as_pdf_outlined, color: palette.error),
                         ),
                         title: Text(m['title']?.toString() ?? ''),
                         subtitle: Text('$fileName (${((num.tryParse(m['file_size'].toString()) ?? 0) / 1024).toStringAsFixed(0)} KB)'),
@@ -627,7 +634,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                             () => PortalApiClient.instance.downloadCourseMaterialBytes(courseId, mid),
                           ),
                           icon: const Icon(Icons.download_outlined, size: 16),
-                          label: const Text('تنزيل PDF'),
+                          label: Text(tr(context, 'تنزيل PDF', 'Download PDF')),
                         ),
                       ),
                     );
@@ -636,7 +643,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
 
           // Tab 3: Flashcards
           flashcards.isEmpty
-              ? const Center(child: Text('لا توجد بطاقات مذاكرة معتمدة لهذه المادة بعد.'))
+              ? Center(child: Text(tr(context, 'لا توجد بطاقات مذاكرة معتمدة لهذه المادة بعد.', 'No approved flashcards yet.')))
               : ListView.separated(
                   padding: const EdgeInsets.all(20),
                   itemCount: flashcards.length,
@@ -646,11 +653,11 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                     final fid = int.tryParse(f['id'].toString()) ?? f.hashCode;
                     final isBack = _flippedCards.contains(fid);
                     return Card(
-                      color: isBack ? AppTheme.academicBg : AppTheme.financeBg,
+                      color: isBack ? palette.academicBg : palette.financeBg,
                       child: ListTile(
-                        leading: Icon(isBack ? Icons.lightbulb_outline : Icons.style_outlined, color: AppTheme.navyPrimary),
+                        leading: Icon(isBack ? Icons.lightbulb_outline : Icons.style_outlined, color: palette.navyPrimary),
                         title: Text(isBack ? (f['back_text']?.toString() ?? '') : (f['front_text']?.toString() ?? '')),
-                        subtitle: Text(isBack ? 'الإجابة (اضغط للرجوع للسؤال)' : 'السؤال / المفهوم (اضغط لإظهار الإجابة)'),
+                        subtitle: Text(isBack ? tr(context, 'الإجابة (اضغط للرجوع للسؤال)', 'Answer (tap for question)') : tr(context, 'السؤال / المفهوم (اضغط لإظهار الإجابة)', 'Question (tap for answer)')),
                         onTap: () => setState(() {
                           if (isBack) {
                             _flippedCards.remove(fid);
@@ -665,7 +672,7 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
 
           // Tab 4: Assignments
           assignments.isEmpty
-              ? const Center(child: Text('لا توجد واجبات منزلية لهذه المادة حالياً.'))
+              ? Center(child: Text(tr(context, 'لا توجد واجبات منزلية لهذه المادة حالياً.', 'No assignments for this course.')))
               : ListView.separated(
                   padding: const EdgeInsets.all(20),
                   itemCount: assignments.length,
@@ -686,9 +693,9 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const CircleAvatar(
-                                  backgroundColor: AppTheme.hrBg,
-                                  child: Icon(Icons.assignment_outlined, color: AppTheme.hrFg),
+                                CircleAvatar(
+                                  backgroundColor: palette.hrBg,
+                                  child: Icon(Icons.assignment_outlined, color: palette.hrFg),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
@@ -701,8 +708,8 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        'آخر موعد للتسليم: ${a['due_date']} • الدرجة: ${a['max_score']}',
-                                        style: const TextStyle(fontSize: 12, color: AppTheme.navySecondary),
+                                        tr(context, 'آخر موعد للتسليم: ${a['due_date']} • الدرجة: ${a['max_score']}', 'Due: ${a['due_date'] ?? ''} • Points: ${a['max_score'] ?? ''}'),
+                                        style: TextStyle(fontSize: 12, color: palette.navySecondary),
                                       ),
                                       if ((a['description']?.toString() ?? '').isNotEmpty) ...[
                                         const SizedBox(height: 4),
@@ -719,15 +726,16 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                                 width: double.infinity,
                                 padding: const EdgeInsets.all(10),
                                 decoration: BoxDecoration(
-                                  color: AppTheme.academicBg,
+                                  color: palette.academicBg,
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Text(
-                                  'تم التسليم ✅'
-                                  '${(mySub['submitted_at']?.toString() ?? '').isNotEmpty ? ' • ${mySub['submitted_at']}' : ''}'
-                                  '${(mySub['file_name']?.toString() ?? '').isNotEmpty ? '\nالملف: ${mySub['file_name']}' : ''}'
-                                  '${(mySub['notes']?.toString() ?? '').isNotEmpty ? '\nملاحظاتك: ${mySub['notes']}' : ''}',
-                                  style: const TextStyle(fontSize: 12, color: AppTheme.academicFg),
+                                  [tr(context, 'تم التسليم', 'Submitted'),
+                                   if ((mySub['submitted_at']?.toString() ?? '').isNotEmpty) mySub['submitted_at'].toString(),
+                                   if ((mySub['file_name']?.toString() ?? '').isNotEmpty) tr(context, 'الملف: ${mySub['file_name']}', 'File: ${mySub['file_name']}'),
+                                   if ((mySub['notes']?.toString() ?? '').isNotEmpty) tr(context, 'ملاحظاتك: ${mySub['notes']}', 'Your notes: ${mySub['notes']}'),
+                                  ].join('\n'),
+                                  style: TextStyle(fontSize: 12, color: palette.academicFg),
                                 ),
                               ),
                             ],
@@ -743,13 +751,12 @@ class _StudentCourseDetailScreenState extends State<StudentCourseDetailScreen> w
                                       () => PortalApiClient.instance.downloadPortalAssignmentAttachmentBytes(aid),
                                     ),
                                     icon: const Icon(Icons.download_outlined, size: 16),
-                                    label: const Text('تنزيل مرفق الواجب'),
+                                    label: Text(tr(context, 'تنزيل مرفق الواجب', 'Download assignment attachment')),
                                   ),
                                 FilledButton.icon(
-                                  style: FilledButton.styleFrom(backgroundColor: AppTheme.skyPrimary),
-                                  onPressed: () => _showSubmitAssignmentDialog(i, a),
+                                                                    onPressed: () => _showSubmitAssignmentDialog(context, i, a),
                                   icon: const Icon(Icons.upload_file, size: 16),
-                                  label: Text(isSubmitted ? 'تحديث حل الواجب' : 'رفع حل الواجب'),
+                                  label: Text(isSubmitted ? tr(context, 'تحديث حل الواجب', 'Update submission') : tr(context, 'رفع حل الواجب', 'Submit assignment')),
                                 ),
                               ],
                             ),

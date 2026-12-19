@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:madar_ui/madar_ui.dart';
 import '../main.dart';
 import '../services/portal_api_client.dart';
 import '../theme/app_theme.dart';
@@ -34,6 +35,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     'wed': 'الأربعاء',
     'thu': 'الخميس',
   };
+
+  static const _dayEnglish = {'sun': 'Sunday', 'mon': 'Monday', 'tue': 'Tuesday', 'wed': 'Wednesday', 'thu': 'Thursday'};
 
   @override
   void initState() {
@@ -72,46 +75,51 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     }
   }
 
-  Color _bgFor(String? token) => switch (token) {
-        'finance' => AppTheme.financeBg,
-        'hr' => AppTheme.hrBg,
-        _ => AppTheme.academicBg,
+  Color _bgFor(String? token, ReviewPalette palette) => switch (token) {
+        'finance' => palette.financeBg,
+        'hr' => palette.hrBg,
+        _ => palette.academicBg,
       };
 
-  Color _fgFor(String? token) => switch (token) {
-        'finance' => AppTheme.financeFg,
-        'hr' => AppTheme.hrFg,
-        _ => AppTheme.academicFg,
+  Color _fgFor(String? token, ReviewPalette palette) => switch (token) {
+        'finance' => palette.financeFg,
+        'hr' => palette.hrFg,
+        _ => palette.academicFg,
       };
 
   @override
-  Widget build(BuildContext context) {
-    final name = _student?['full_name']?.toString() ?? PortalApiClient.instance.currentUser?['name']?.toString() ?? 'الطالب';
-    final instName = PortalApiClient.instance.institution?['name']?.toString() ?? 'بوابة الطالب';
+  Widget build(BuildContext context) => ReviewTheme(
+    preferences: portalUiPreferences, lightTheme: AppTheme.light,
+    child: Builder(builder: _buildStudent),
+  );
+
+  Widget _buildStudent(BuildContext context) {
+    final palette = ReviewPalette.of(context);
+    final name = _student?['full_name']?.toString() ?? PortalApiClient.instance.currentUser?['name']?.toString() ?? tr(context, 'الطالب', 'Student');
+    final instName = PortalApiClient.instance.institution?['name']?.toString() ?? tr(context, 'بوابة الطالب', 'Student portal');
     final logoUrl = PortalApiClient.instance.institution?['logo_url']?.toString();
 
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: AppTheme.skyPrimary,
-        foregroundColor: Colors.white,
+        backgroundColor: palette.bar,
+        foregroundColor: palette.onBar,
         title: Row(
           children: [
             InstitutionLogo(logoUrl: logoUrl, size: 32, borderRadius: 8),
             const SizedBox(width: 10),
             Expanded(
-              child: Text('$instName — $name', overflow: TextOverflow.ellipsis),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(tr(context, 'بوابة الطالب', 'Student portal'), overflow: TextOverflow.ellipsis),
+                Text(instName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+              ]),
             ),
           ],
         ),
         actions: [
           IconButton(
-            tooltip: 'AR / EN',
-            onPressed: () {
-              portalAppLocale.value = portalAppLocale.value.languageCode == 'ar'
-                  ? const Locale('en')
-                  : const Locale('ar');
-            },
-            icon: const Icon(Icons.language_outlined),
+            tooltip: tr(context, 'اللغة والمظهر', 'Language and appearance'),
+            onPressed: () => showUiPreferences(context, portalUiPreferences, AppTheme.light),
+            icon: const Icon(Icons.settings_outlined),
           ),
           IconButton(
             onPressed: () {
@@ -127,10 +135,10 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tabIndex,
         onDestinationSelected: (i) => setState(() => _tabIndex = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.menu_book_outlined), label: 'المواد والدروس'),
-          NavigationDestination(icon: Icon(Icons.schedule_outlined), label: 'الجدول والحضور'),
-          NavigationDestination(icon: Icon(Icons.workspace_premium_outlined), label: 'الاختبارات والنتائج'),
+        destinations: [
+          NavigationDestination(icon: const Icon(Icons.menu_book_outlined), label: tr(context, 'المواد والدروس', 'Courses')),
+          NavigationDestination(icon: const Icon(Icons.schedule_outlined), label: tr(context, 'الجدول والحضور', 'Schedule')),
+          NavigationDestination(icon: const Icon(Icons.workspace_premium_outlined), label: tr(context, 'الاختبارات والنتائج', 'Results')),
         ],
       ),
       body: _loading
@@ -142,12 +150,13 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.error)),
+                        Text(_error == 'تعذر تحميل بيانات البوابة'
+                            ? tr(context, 'تعذر تحميل بيانات البوابة', 'Could not load the portal.') : _error!, textAlign: TextAlign.center, style: TextStyle(color: palette.error)),
                         const SizedBox(height: 12),
                         FilledButton.icon(
                           onPressed: _load,
                           icon: const Icon(Icons.refresh),
-                          label: const Text('إعادة المحاولة'),
+                          label: Text(tr(context, 'إعادة المحاولة', 'Retry')),
                         ),
                       ],
                     ),
@@ -160,9 +169,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                     children: [
                       Card(
                         child: ListTile(
-                          leading: const CircleAvatar(
-                            backgroundColor: AppTheme.academicBg,
-                            child: Icon(Icons.school_outlined, color: AppTheme.academicFg),
+                          leading: CircleAvatar(
+                            backgroundColor: palette.academicBg,
+                            child: Icon(Icons.school_outlined, color: palette.academicFg),
                           ),
                           title: Text(name),
                           subtitle: Text('${_student?['branch_name'] ?? ''} • ${_student?['grade_level'] ?? ''}'),
@@ -174,17 +183,23 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                           child: ListTile(
                             leading: CircleAvatar(
                               backgroundColor: _feeStatus!['is_cleared'] == true
-                                  ? AppTheme.academicBg
-                                  : (_feeStatus!['status'] == 'partial' ? AppTheme.hrBg : const Color(0xFFFEE2E2)),
+                                  ? palette.academicBg
+                                  : (_feeStatus!['status'] == 'partial' ? palette.hrBg : palette.errorBg),
                               child: Icon(
                                 _feeStatus!['is_cleared'] == true ? Icons.verified_outlined : Icons.info_outline,
                                 color: _feeStatus!['is_cleared'] == true
-                                    ? AppTheme.academicFg
-                                    : (_feeStatus!['status'] == 'partial' ? AppTheme.hrFg : AppTheme.error),
+                                    ? palette.academicFg
+                                    : (_feeStatus!['status'] == 'partial' ? palette.hrFg : palette.errorFg),
                               ),
                             ),
-                            title: const Text('وضع سداد الرسوم الدراسية'),
-                            subtitle: Text(_feeStatus!['label_ar']?.toString() ?? ''),
+                            title: Text(tr(context, 'وضع سداد الرسوم الدراسية', 'School fee status')),
+                            subtitle: Text(tr(context, _feeStatus!['label_ar']?.toString() ?? '', switch (_feeStatus!['status']) {
+                              'no_invoices' => 'No fees due right now.',
+                              'paid' => 'Fees paid in full.',
+                              'partial' => 'Partly paid. An installment is still due.',
+                              'unpaid' => 'Fees unpaid.',
+                              _ => _feeStatus!['label_ar']?.toString() ?? '',
+                            })),
                           ),
                         ),
                       ],
@@ -194,21 +209,21 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                       if (_tabIndex == 0) ...[
                         if (_aiQuota['enabled'] == true) ...[
                           Card(
-                            color: AppTheme.financeBg,
+                            color: palette.financeBg,
                             child: ListTile(
-                              leading: const Icon(Icons.auto_awesome_outlined, color: AppTheme.financeFg),
-                              title: const Text('المساعد الذكي للمذاكرة (محدود بالدروس)'),
+                              leading: Icon(Icons.auto_awesome_outlined, color: palette.financeFg),
+                              title: Text(tr(context, 'المساعد الذكي للمذاكرة (محدود بالدروس)', 'Study assistant (lesson content only)')),
                               subtitle: Text(
-                                'رصيدك اليومي: متبقي ${_aiQuota['remaining_today'] ?? 0} من ${_aiQuota['daily_limit'] ?? 5} • اضغط على أي مادة لفتح الدروس والبطاقات',
+                                tr(context, 'رصيدك اليومي: متبقي ${_aiQuota['remaining_today'] ?? 0} من ${_aiQuota['daily_limit'] ?? 5} • اضغط على أي مادة لفتح الدروس والبطاقات', 'Daily allowance: ${_aiQuota['remaining_today'] ?? 0} of ${_aiQuota['daily_limit'] ?? 5} left. Open a course for lessons and cards.'),
                               ),
                             ),
                           ),
                           const SizedBox(height: 12),
                         ],
-                        Text('المواد والمقررات (${_courses.length})', style: Theme.of(context).textTheme.titleMedium),
+                        Text(tr(context, 'المواد والمقررات (${_courses.length})', 'Courses (${_courses.length})'), style: Theme.of(context).textTheme.titleMedium),
                         const SizedBox(height: 10),
                         if (_courses.isEmpty)
-                          const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('لا توجد مواد مسجلة لصفك بعد.')))
+                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'لا توجد مواد مسجلة لصفك بعد.', 'No courses are listed for your grade yet.'))))
                         else
                           ..._courses.map((c) {
                             final token = c['color_token']?.toString();
@@ -218,7 +233,10 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                             final assignments = List<Map<String, dynamic>>.from(c['assignments'] as List? ?? []);
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 12),
-                              child: InkWell(
+                              child: Semantics(
+                                button: true,
+                                label: tr(context, 'فتح المادة: ${c['subject_name'] ?? ''}', 'Open course: ${c['subject_name'] ?? ''}'),
+                                child: InkWell(
                                 onTap: () async {
                                   await Navigator.of(context).push(
                                     MaterialPageRoute(
@@ -234,7 +252,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                 child: Container(
                                   padding: const EdgeInsets.all(16),
                                   decoration: BoxDecoration(
-                                    color: _bgFor(token),
+                                    color: _bgFor(token, palette),
                                     borderRadius: BorderRadius.circular(16),
                                   ),
                                   child: Row(
@@ -245,7 +263,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                           children: [
                                             Text(
                                               c['subject_name']?.toString() ?? '',
-                                              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: _fgFor(token)),
+                                              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: _fgFor(token, palette)),
                                             ),
                                             const SizedBox(height: 4),
                                             Text('${c['teacher_name'] ?? ''}'),
@@ -254,19 +272,20 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                               spacing: 6,
                                               runSpacing: 4,
                                               children: [
-                                                Chip(label: Text('${lessons.length} دروس')),
-                                                Chip(label: Text('${materials.length} PDF')),
-                                                Chip(label: Text('${flashcards.length} بطاقة')),
-                                                Chip(label: Text('${assignments.length} واجب')),
+                                                ReviewBadge(tr(context, '${lessons.length} دروس', '${lessons.length} ${lessons.length == 1 ? 'lesson' : 'lessons'}')),
+                                                ReviewBadge('${materials.length} ${materials.length == 1 ? 'PDF' : 'PDFs'}'),
+                                                ReviewBadge(tr(context, '${flashcards.length} بطاقة', '${flashcards.length} ${flashcards.length == 1 ? 'card' : 'cards'}')),
+                                                ReviewBadge(tr(context, '${assignments.length} واجب', '${assignments.length} ${assignments.length == 1 ? 'assignment' : 'assignments'}')),
                                               ],
                                             ),
                                           ],
                                         ),
                                       ),
-                                      Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: _fgFor(token)),
+                                      Icon(Icons.arrow_forward_ios_rounded, size: 18, color: _fgFor(token, palette)),
                                     ],
                                   ),
                                 ),
+                              ),
                               ),
                             );
                           }),
@@ -274,10 +293,10 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
                       // TAB 1: Timetable by Day & Student Attendance
                       if (_tabIndex == 1) ...[
-                        Text('الجدول الأسبوعي (${_timetable.length} حصص)', style: Theme.of(context).textTheme.titleMedium),
+                        Text(tr(context, 'الجدول الأسبوعي (${_timetable.length} حصص)', 'Weekly schedule (${_timetable.length})'), style: Theme.of(context).textTheme.titleMedium),
                         const SizedBox(height: 8),
                         if (_timetable.isEmpty)
-                          const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('لم يُضاف الجدول الأسبوعي بعد.')))
+                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'لم يُضاف الجدول الأسبوعي بعد.', 'No weekly schedule yet.'))))
                         else
                           ..._dayLabels.entries.map((dayEntry) {
                             final daySlots = _timetable.where((t) => t['day_of_week'] == dayEntry.key).toList();
@@ -289,18 +308,18 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(dayEntry.value, style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.skyPrimary)),
+                                    Text(tr(context, dayEntry.value, _dayEnglish[dayEntry.key] ?? dayEntry.key), style: TextStyle(fontWeight: FontWeight.bold, color: palette.skyPrimary)),
                                     const Divider(),
                                     ...daySlots.map((t) => ListTile(
                                           dense: true,
                                           contentPadding: EdgeInsets.zero,
                                           leading: CircleAvatar(
                                             radius: 14,
-                                            backgroundColor: AppTheme.financeBg,
-                                            child: Text('${t['period_number']}', style: const TextStyle(fontSize: 12, color: AppTheme.financeFg)),
+                                            backgroundColor: palette.financeBg,
+                                            child: Text('${t['period_number']}', style: TextStyle(fontSize: 12, color: palette.financeFg)),
                                           ),
                                           title: Text('${t['subject_name']}'),
-                                          subtitle: Text('${t['teacher_name']} • القاعة: ${t['room_name']}'),
+                                          subtitle: Text(tr(context, '${t['teacher_name']} • القاعة: ${t['room_name']}', '${t['teacher_name']} • Room: ${t['room_name']}')),
                                         )),
                                   ],
                                 ),
@@ -308,23 +327,23 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                             );
                           }),
                         const SizedBox(height: 16),
-                        Text('سجل الحضور الأخير (${_attendances.length})', style: Theme.of(context).textTheme.titleMedium),
+                        Text(tr(context, 'سجل الحضور الأخير (${_attendances.length})', 'Recent attendance (${_attendances.length})'), style: Theme.of(context).textTheme.titleMedium),
                         const SizedBox(height: 8),
                         if (_attendances.isEmpty)
-                          const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('لا توجد سجلات حضور مسجلة بعد.')))
+                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'لا توجد سجلات حضور مسجلة بعد.', 'No attendance records yet.'))))
                         else
                           ..._attendances.map((a) {
                             final st = a['status']?.toString() ?? 'present';
                             final label = switch (st) {
-                              'present' => 'حاضر ✅',
-                              'absent' => 'غائب ❌',
-                              'late' => 'متأخر ⏰',
-                              _ => 'بعذر',
+                              'present' => tr(context, 'حاضر ✅', 'Present'),
+                              'absent' => tr(context, 'غائب ❌', 'Absent'),
+                              'late' => tr(context, 'متأخر ⏰', 'Late'),
+                              _ => tr(context, 'بعذر', 'Excused'),
                             };
                             return Card(
                               child: ListTile(
-                                title: Text('التاريخ: ${a['attendance_date']}'),
-                                trailing: Chip(label: Text(label)),
+                                title: Text(tr(context, 'التاريخ: ${a['attendance_date']}', 'Date: ${a['attendance_date']}')),
+                                trailing: ReviewBadge(label),
                               ),
                             );
                           }),
@@ -332,32 +351,32 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
                       // TAB 2: Exams, Results & Positive Conduct
                       if (_tabIndex == 2) ...[
-                        Text('الامتحانات المجدولة (${_exams.length})', style: Theme.of(context).textTheme.titleMedium),
+                        Text(tr(context, 'الامتحانات المجدولة (${_exams.length})', 'Upcoming exams (${_exams.length})'), style: Theme.of(context).textTheme.titleMedium),
                         const SizedBox(height: 8),
                         if (_exams.isEmpty)
-                          const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('لا توجد امتحانات مجدولة حالياً.')))
+                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'لا توجد امتحانات مجدولة حالياً.', 'No exams scheduled.'))))
                         else
                           ..._exams.map((ex) => Card(
                                 child: ListTile(
-                                  leading: const CircleAvatar(
-                                    backgroundColor: AppTheme.financeBg,
-                                    child: Icon(Icons.assignment_turned_in_outlined, color: AppTheme.financeFg),
+                                  leading: CircleAvatar(
+                                    backgroundColor: palette.financeBg,
+                                    child: Icon(Icons.assignment_turned_in_outlined, color: palette.financeFg),
                                   ),
                                   title: Text('${ex['title']}'),
-                                  subtitle: Text('${ex['subject_name'] ?? ''} • الدرجة العظمى: ${ex['max_score']} • الزمن: ${ex['duration_minutes']} د'),
+                                  subtitle: Text(tr(context, '${ex['subject_name'] ?? ''} • الدرجة العظمى: ${ex['max_score']} • الزمن: ${ex['duration_minutes']} د', '${ex['subject_name'] ?? ''} • Max: ${ex['max_score']} • ${ex['duration_minutes']} min')),
                                 ),
                               )),
                         const SizedBox(height: 16),
-                        Text('الدرجات والنتائج (${_grades.length})', style: Theme.of(context).textTheme.titleMedium),
+                        Text(tr(context, 'الدرجات والنتائج (${_grades.length})', 'Grades (${_grades.length})'), style: Theme.of(context).textTheme.titleMedium),
                         const SizedBox(height: 8),
                         if (_grades.isEmpty)
-                          const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('لم ترصد درجات بعد.')))
+                          Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'لم ترصد درجات بعد.', 'No grades recorded yet.'))))
                         else
                           ..._grades.map((g) => Card(
                                 child: ListTile(
-                                  leading: const CircleAvatar(
-                                    backgroundColor: AppTheme.hrBg,
-                                    child: Icon(Icons.workspace_premium_outlined, color: AppTheme.hrFg),
+                                  leading: CircleAvatar(
+                                    backgroundColor: palette.hrBg,
+                                    child: Icon(Icons.workspace_premium_outlined, color: palette.hrFg),
                                   ),
                                   title: Text('${g['subject_name']} (${g['exam_title'] ?? ''})'),
                                   trailing: Text('${g['score']} / ${g['max_score']} (${g['grade_letter']})'),
@@ -365,11 +384,11 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                               )),
                         if (_behaviors.isNotEmpty) ...[
                           const SizedBox(height: 16),
-                          Text('الملاحظات السلوكية (${_behaviors.length})', style: Theme.of(context).textTheme.titleMedium),
+                          Text(tr(context, 'الملاحظات السلوكية (${_behaviors.length})', 'Behavior notes (${_behaviors.length})'), style: Theme.of(context).textTheme.titleMedium),
                           const SizedBox(height: 8),
                           ..._behaviors.map((b) => Card(
                                 child: ListTile(
-                                  leading: const Icon(Icons.star_outline, color: AppTheme.academicFg),
+                                  leading: Icon(Icons.star_outline, color: palette.academicFg),
                                   title: Text(b['title']?.toString() ?? ''),
                                   subtitle: Text(b['notes']?.toString() ?? ''),
                                 ),

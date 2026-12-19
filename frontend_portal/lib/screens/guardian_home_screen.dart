@@ -2,10 +2,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:madar_ui/madar_ui.dart';
 import '../main.dart';
 import '../services/portal_api_client.dart';
 import '../theme/app_theme.dart';
+import '../utils/invoice_amount.dart';
 import '../widgets/institution_logo.dart';
+import '../widgets/guardian_invoice_card.dart';
 import 'portal_login_screen.dart';
 
 class GuardianHomeScreen extends StatefulWidget {
@@ -42,12 +45,30 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
       final data = await PortalApiClient.instance.fetchOverview();
       if (mounted) {
         setState(() {
-          _students = List<Map<String, dynamic>>.from(data['students'] as List? ?? []);
-          _invoices = List<Map<String, dynamic>>.from(data['invoices'] as List? ?? []);
-          _attendances = List<Map<String, dynamic>>.from(data['attendances'] as List? ?? []);
-          _grades = List<Map<String, dynamic>>.from(data['grades'] as List? ?? []);
-          _behaviors = List<Map<String, dynamic>>.from(data['behaviors'] as List? ?? []);
-          _notices = List<Map<String, dynamic>>.from(data['payment_notices'] as List? ?? []);
+          final previousId =
+              _students.isEmpty ? null : _students[_selectedChildIdx]['id'];
+          _students = List<Map<String, dynamic>>.from(
+            data['students'] as List? ?? [],
+          );
+          final previousIndex = previousId == null
+              ? -1
+              : _students.indexWhere((student) => student['id'] == previousId);
+          _selectedChildIdx = previousIndex < 0 ? 0 : previousIndex;
+          _invoices = List<Map<String, dynamic>>.from(
+            data['invoices'] as List? ?? [],
+          );
+          _attendances = List<Map<String, dynamic>>.from(
+            data['attendances'] as List? ?? [],
+          );
+          _grades = List<Map<String, dynamic>>.from(
+            data['grades'] as List? ?? [],
+          );
+          _behaviors = List<Map<String, dynamic>>.from(
+            data['behaviors'] as List? ?? [],
+          );
+          _notices = List<Map<String, dynamic>>.from(
+            data['payment_notices'] as List? ?? [],
+          );
         });
       }
     } catch (e) {
@@ -61,10 +82,10 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
     }
   }
 
-  Future<void> _showBankakNoticeDialog(Map<String, dynamic> inv) async {
+  Future<void> _showBankakNoticeDialog(BuildContext viewContext, Map<String, dynamic> inv) async {
     final refCtrl = TextEditingController();
     final amountCtrl = TextEditingController(
-      text: (num.parse(inv['net_amount'].toString()) - num.parse(inv['paid_amount'].toString())).toStringAsFixed(0),
+      text: invoiceBalancePrefill(inv['net_amount'], inv['paid_amount']),
     );
     Uint8List? receiptBytes;
     String? receiptBase64;
@@ -72,24 +93,31 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
     bool submitting = false;
 
     await showDialog(
-      context: context,
+      context: viewContext,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('إرسال إشعار تحويل بنكي — ${inv['invoice_number']}'),
+          title: Text(tr(ctx, 'إرسال إشعار تحويل بنكي', 'Send bank transfer notice')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if ((inv['invoice_number']?.toString() ?? '').isNotEmpty) ...[
+                  Text(tr(ctx, 'رقم الفاتورة', 'Invoice number')),
+                  LtrLabel(inv['invoice_number'].toString()),
+                  const SizedBox(height: 12),
+                ],
                 TextField(
                   controller: amountCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'المبلغ المحوّل'),
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  textDirection: TextDirection.ltr,
+                  decoration: InputDecoration(labelText: tr(ctx, 'المبلغ المحوّل', 'Transfer amount')),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: refCtrl,
-                  decoration: const InputDecoration(labelText: 'رقم مرجع العملية (بنكك)'),
+                  textDirection: TextDirection.ltr,
+                  decoration: InputDecoration(labelText: tr(ctx, 'مرجع بنكك', 'Bankak reference')),
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
@@ -105,7 +133,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                           if (bytes.isEmpty) {
                             if (ctx.mounted) {
                               ScaffoldMessenger.of(ctx).showSnackBar(
-                                const SnackBar(content: Text('تعذر قراءة ملف الصورة المختار.')),
+                                SnackBar(content: Text(tr(ctx, 'تعذر قراءة ملف الصورة المختار.', 'Could not read the selected image.'))),
                               );
                             }
                             return;
@@ -113,7 +141,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                           if (bytes.length > 3 * 1024 * 1024) {
                             if (ctx.mounted) {
                               ScaffoldMessenger.of(ctx).showSnackBar(
-                                const SnackBar(content: Text('حجم صورة الإيصال يجب ألا يتجاوز 3 ميجابايت.')),
+                                SnackBar(content: Text(tr(ctx, 'حجم صورة الإيصال يجب ألا يتجاوز 3 ميجابايت.', 'The receipt image must be 3 MB or less.'))),
                               );
                             }
                             return;
@@ -131,7 +159,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                           });
                         },
                   icon: const Icon(Icons.receipt_long_outlined),
-                  label: Text(receiptName == null ? 'إرفاق صورة الإيصال (اختياري • حد أقصى 3MB)' : 'تغيير الإيصال: $receiptName'),
+                  label: Text(receiptName == null ? tr(ctx, 'إرفاق صورة الإيصال (اختياري • حد أقصى 3MB)', 'Attach receipt image (optional, up to 3 MB)') : tr(ctx, 'تغيير الإيصال: $receiptName', 'Replace receipt: $receiptName')),
                 ),
                 if (receiptBytes != null) ...[
                   const SizedBox(height: 8),
@@ -139,14 +167,14 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                     borderRadius: BorderRadius.circular(8),
                     child: Container(
                       height: 120,
-                      color: AppTheme.canvas,
+                      color: ReviewPalette.of(ctx).canvas,
                       child: Stack(
                         alignment: Alignment.topLeft,
                         children: [
                           Center(child: Image.memory(receiptBytes!, fit: BoxFit.contain)),
                           IconButton(
-                            tooltip: 'إزالة الصورة',
-                            icon: const Icon(Icons.close, size: 18, color: AppTheme.error),
+                            tooltip: tr(ctx, 'إزالة الصورة', 'Remove image'),
+                            icon: Icon(Icons.close, size: 18, color: ReviewPalette.of(ctx).error),
                             onPressed: () => setDialogState(() {
                               receiptBytes = null;
                               receiptBase64 = null;
@@ -164,10 +192,9 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
           actions: [
             TextButton(
               onPressed: submitting ? null : () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
+              child: Text(tr(ctx, 'إلغاء', 'Cancel')),
             ),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppTheme.skyPrimary),
               onPressed: submitting
                   ? null
                   : () async {
@@ -176,7 +203,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                       if (ref.isEmpty || amount <= 0) {
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('يرجى إدخال المبلغ ورقم مرجع العملية')),
+                            SnackBar(content: Text(tr(ctx, 'يرجى إدخال المبلغ ورقم مرجع العملية', 'Enter the amount and transfer reference.'))),
                           );
                         }
                         return;
@@ -205,7 +232,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                     },
               child: submitting
                   ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Text('إرسال للمطابقة'),
+                  : Text(tr(ctx, 'إرسال للمطابقة', 'Send for review')),
             ),
           ],
         ),
@@ -215,171 +242,319 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
     amountCtrl.dispose();
   }
 
+  void _openPreferences() => showUiPreferences(context, portalUiPreferences, AppTheme.light);
+
+  void _signOut() {
+    PortalApiClient.instance.logout();
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => const PortalLoginScreen()),
+    );
+  }
+
+  Widget _childPicker(BuildContext context) {
+    final palette = ReviewPalette.of(context);
+    return Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: palette.academicBg,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(Icons.person_outline,
+                    color: palette.academicFg),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(tr(context, 'اختيار الطالب', 'Select a student')),
+                    DropdownButton<int>(
+                      value: _selectedChildIdx,
+                      isExpanded: true,
+                      underline: const SizedBox.shrink(),
+                      icon: const Icon(Icons.expand_more_rounded),
+                      items: [
+                        for (var idx = 0; idx < _students.length; idx++)
+                          DropdownMenuItem(
+                            value: idx,
+                            child: Text(
+                              _students[idx]['full_name']?.toString() ??
+                                  tr(context, 'الطالب', 'Student'),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (index) {
+                        if (index != null) {
+                          setState(() => _selectedChildIdx = index);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+  }
+
   @override
-  Widget build(BuildContext context) {
-    final name = PortalApiClient.instance.currentUser?['name']?.toString() ?? 'ولي الأمر';
-    final instName = PortalApiClient.instance.institution?['name']?.toString() ?? 'بوابة الأسرة';
-    final logoUrl = PortalApiClient.instance.institution?['logo_url']?.toString();
-    final selectedStudent = _students.isNotEmpty ? _students[_selectedChildIdx] : null;
+  Widget build(BuildContext context) => ReviewTheme(
+    preferences: portalUiPreferences, lightTheme: AppTheme.light,
+    child: Builder(builder: _buildGuardian),
+  );
+
+  Widget _buildGuardian(BuildContext context) {
+    final palette = ReviewPalette.of(context);
+    final instName =
+        PortalApiClient.instance.institution?['name']?.toString() ??
+            tr(context, 'بوابة الأسرة', 'Family portal');
+    final logoUrl =
+        PortalApiClient.instance.institution?['logo_url']?.toString();
+    final selectedStudent =
+        _students.isNotEmpty ? _students[_selectedChildIdx] : null;
+    final transport = selectedStudent?['transport_route_name'];
     final selectedId = selectedStudent?['id'];
 
-    final childInvoices = _invoices.where((i) => i['student_id'] == selectedId || i['student_id'] == null).toList();
-    final childAttendance = _attendances.where((a) => a['student_id'] == selectedId || a['student_id'] == null).toList();
-    final childGrades = _grades.where((g) => g['student_id'] == selectedId || g['student_id'] == null).toList();
+    final childInvoices = _invoices
+        .where((i) => i['student_id'] == selectedId || i['student_id'] == null)
+        .toList();
+    final childAttendance = _attendances
+        .where((a) => a['student_id'] == selectedId || a['student_id'] == null)
+        .toList();
+    final childGrades = _grades
+        .where((g) => g['student_id'] == selectedId || g['student_id'] == null)
+        .toList();
+
+    final installments = _tabIndex == 1;
+    final currencies = childInvoices
+        .map((invoice) => invoice['currency_code']?.toString().trim() ?? '')
+        .toSet();
+    final sharedCurrency = currencies.length == 1 ? currencies.single : '';
 
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: AppTheme.skyPrimary,
-        foregroundColor: Colors.white,
+        backgroundColor: palette.bar,
+        foregroundColor: palette.onBar,
         title: Row(
           children: [
             InstitutionLogo(logoUrl: logoUrl, size: 32, borderRadius: 8),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(
-                '$instName — $name',
-                overflow: TextOverflow.ellipsis,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(installments ? tr(context, 'الأقساط', 'Installments') : tr(context, 'بوابة الأسرة', 'Family portal'),
+                      overflow: TextOverflow.ellipsis),
+                  Text(instName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                ],
               ),
             ),
           ],
         ),
         actions: [
-          IconButton(
-            tooltip: 'AR / EN',
-            onPressed: () {
-              portalAppLocale.value = portalAppLocale.value.languageCode == 'ar'
-                  ? const Locale('en')
-                  : const Locale('ar');
-            },
-            icon: const Icon(Icons.language_outlined),
-          ),
-          IconButton(
-            onPressed: () {
-              PortalApiClient.instance.logout();
-              Navigator.of(context).pushReplacement(
-                MaterialPageRoute(builder: (_) => const PortalLoginScreen()),
-              );
-            },
-            icon: const Icon(Icons.logout_rounded),
-          ),
+          if (installments)
+            PopupMenuButton<String>(
+              tooltip: tr(context, 'القائمة', 'Menu'),
+              icon: const Icon(Icons.menu_rounded),
+              onSelected: (action) =>
+                  action == 'language' ? _openPreferences() : _signOut(),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'language',
+                  child: Text(tr(context, 'اللغة والمظهر', 'Language and appearance')),
+                ),
+                PopupMenuItem(value: 'logout', child: Text(tr(context, 'تسجيل الخروج', 'Sign out'))),
+              ],
+            )
+          else ...[
+            IconButton(
+              tooltip: tr(context, 'اللغة والمظهر', 'Language and appearance'),
+              onPressed: _openPreferences,
+              icon: const Icon(Icons.settings_outlined),
+            ),
+            IconButton(
+              tooltip: tr(context, 'تسجيل الخروج', 'Sign out'),
+              onPressed: _signOut,
+              icon: const Icon(Icons.logout_rounded),
+            ),
+          ],
         ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tabIndex,
         onDestinationSelected: (i) => setState(() => _tabIndex = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), label: 'الرئيسية'),
-          NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'الأقساط'),
-          NavigationDestination(icon: Icon(Icons.school_outlined), label: 'الأكاديمية'),
-          NavigationDestination(icon: Icon(Icons.notifications_outlined), label: 'الإشعارات'),
+        destinations: [
+          NavigationDestination(
+            icon: const Icon(Icons.home_outlined),
+            label: tr(context, 'الرئيسية', 'Home'),
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.receipt_long_outlined),
+            label: tr(context, 'الأقساط', 'Installments'),
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.school_outlined),
+            label: tr(context, 'الأكاديمية', 'Academics'),
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.notifications_outlined),
+            label: tr(context, 'الإشعارات', 'Notifications'),
+          ),
         ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
               ? Center(
-                  child: Padding(
+                  child: SingleChildScrollView(
                     padding: const EdgeInsets.all(24),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.error)),
+                        Text(
+                          _error == 'تعذر تحميل بيانات البوابة'
+                            ? tr(context, 'تعذر تحميل بيانات البوابة', 'Could not load the portal.') : _error!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: palette.error),
+                        ),
                         const SizedBox(height: 12),
                         FilledButton.icon(
                           onPressed: _load,
                           icon: const Icon(Icons.refresh),
-                          label: const Text('إعادة المحاولة'),
+                          label: Text(tr(context, 'إعادة المحاولة', 'Retry')),
                         ),
                       ],
                     ),
                   ),
                 )
               : ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                if (_students.isNotEmpty) ...[
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: List.generate(_students.length, (idx) {
-                        final st = _students[idx];
-                        return Padding(
-                          padding: const EdgeInsets.only(left: 8),
-                          child: ChoiceChip(
-                            label: Text(st['full_name']?.toString() ?? ''),
-                            selected: _selectedChildIdx == idx,
-                            onSelected: (_) => setState(() => _selectedChildIdx = idx),
-                          ),
-                        );
-                      }),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                if (_tabIndex == 0) ...[
-                  Card(
-                    child: ListTile(
-                      leading: const CircleAvatar(
-                        backgroundColor: AppTheme.academicBg,
-                        child: Icon(Icons.person_outline, color: AppTheme.academicFg),
-                      ),
-                      title: Text(selectedStudent?['full_name']?.toString() ?? 'لا يوجد أبناء'),
-                      subtitle: Text(
-                        '${selectedStudent?['branch_name'] ?? ''} • ${selectedStudent?['grade_level'] ?? ''}'
-                        '${selectedStudent?['transport_route_name'] != null ? ' • الباص: ${selectedStudent!['transport_route_name']}' : ''}',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Card(
-                    child: ListTile(
-                      leading: const CircleAvatar(
-                        backgroundColor: AppTheme.financeBg,
-                        child: Icon(Icons.payments_outlined, color: AppTheme.financeFg),
-                      ),
-                      title: Text(
-                        'الفواتير النشطة: ${childInvoices.length} • إشعارات الدفع: ${selectedStudent == null ? _notices.length : _notices.where((n) => childInvoices.any((i) => i['id']?.toString() == n['invoice_id']?.toString())).length}',
-                      ),
-                      subtitle: const Text('يمكنك رفع إشعار تحويل بنكك من تبويب الأقساط ليطابقه المحاسب'),
-                    ),
-                  ),
-                  if (_behaviors.where((b) => selectedStudent == null || b['student_id']?.toString() == selectedStudent['id']?.toString()).isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    ..._behaviors
-                        .where((b) => selectedStudent == null || b['student_id']?.toString() == selectedStudent['id']?.toString())
-                        .take(2)
-                        .map((b) => Card(
-                          child: ListTile(
-                            leading: const CircleAvatar(
-                              backgroundColor: AppTheme.hrBg,
-                              child: Icon(Icons.star_outline, color: AppTheme.hrFg),
-                            ),
-                            title: Text(b['title']?.toString() ?? ''),
-                            subtitle: const Text('ملاحظة سلوكية من المعلم'),
-                          ),
-                        )),
-                  ],
-                ],
-                if (_tabIndex == 1)
-                  ...childInvoices.map((inv) => Card(
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    if (_students.isNotEmpty) ...[
+                      _childPicker(context),
+                      const SizedBox(height: 16),
+                    ],
+                    if (_tabIndex == 0) ...[
+                      Card(
                         child: ListTile(
-                          leading: const CircleAvatar(
-                            backgroundColor: AppTheme.financeBg,
-                            child: Icon(Icons.receipt_long_outlined, color: AppTheme.financeFg),
+                          leading: CircleAvatar(
+                            backgroundColor: palette.academicBg,
+                            child: Icon(
+                              Icons.person_outline,
+                              color: palette.academicFg,
+                            ),
                           ),
-                          title: Text('فاتورة ${inv['invoice_number']}'),
-                          subtitle: Text('الإجمالي: ${inv['net_amount']} ${inv['currency_code']} • المدفوع: ${inv['paid_amount']}'),
-                          trailing: inv['status'] == 'paid'
-                              ? const Chip(label: Text('مدفوعة'))
-                              : FilledButton(
-                                  style: FilledButton.styleFrom(backgroundColor: AppTheme.skyPrimary),
-                                  onPressed: () => _showBankakNoticeDialog(inv),
-                                  child: const Text('إشعار بنكك'),
-                                ),
+                          title: Text(
+                            selectedStudent?['full_name']?.toString() ??
+                                tr(context, 'لا يوجد أبناء', 'No students linked'),
+                          ),
+                          subtitle: Text(
+                            '${selectedStudent?['branch_name'] ?? ''} • ${selectedStudent?['grade_level'] ?? ''}'
+                            '${transport != null ? tr(context, ' • الباص: $transport', ' • Bus: $transport') : ''}',
+                          ),
                         ),
-                      )),
-                if (_tabIndex == 2) ...[
-                  Text('الدرجات (${childGrades.length})', style: Theme.of(context).textTheme.titleMedium),
+                      ),
+                      const SizedBox(height: 12),
+                      Card(
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: palette.financeBg,
+                            child: Icon(
+                              Icons.payments_outlined,
+                              color: palette.financeFg,
+                            ),
+                          ),
+                          title: Text(
+                            tr(context, 'الفواتير النشطة: ${childInvoices.length} • إشعارات الدفع: ${selectedStudent == null ? _notices.length : _notices.where((n) => childInvoices.any((i) => i['id']?.toString() == n['invoice_id']?.toString())).length}', 'Invoices: ${childInvoices.length} • Payment notices: ${selectedStudent == null ? _notices.length : _notices.where((n) => childInvoices.any((i) => i['id']?.toString() == n['invoice_id']?.toString())).length}'),
+                          ),
+                          subtitle: Text(
+                            tr(context, 'يمكنك رفع إشعار تحويل بنكك من تبويب الأقساط ليطابقه المحاسب', 'Send a Bankak transfer notice from Installments for the accountant to review.'),
+                          ),
+                        ),
+                      ),
+                      if (_behaviors
+                          .where(
+                            (b) =>
+                                selectedStudent == null ||
+                                b['student_id']?.toString() ==
+                                    selectedStudent['id']?.toString(),
+                          )
+                          .isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        ..._behaviors
+                            .where(
+                              (b) =>
+                                  selectedStudent == null ||
+                                  b['student_id']?.toString() ==
+                                      selectedStudent['id']?.toString(),
+                            )
+                            .take(2)
+                            .map(
+                              (b) => Card(
+                                child: ListTile(
+                                  leading: CircleAvatar(
+                                    backgroundColor: palette.hrBg,
+                                    child: Icon(
+                                      Icons.star_outline,
+                                      color: palette.hrFg,
+                                    ),
+                                  ),
+                                  title: Text(b['title']?.toString() ?? ''),
+                                  subtitle:
+                                      Text(tr(context, 'ملاحظة سلوكية من المعلم', 'Note from the teacher')),
+                                ),
+                              ),
+                            ),
+                      ],
+                    ],
+                    if (installments) ...[
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 4,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            tr(context, 'الفواتير', 'Invoices'),
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleLarge
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                          ),
+                          if (sharedCurrency.isNotEmpty)
+                            Text(
+                              sharedCurrency == 'SDG'
+                                  ? tr(context, 'بالجنيه السوداني (SDG)', 'Sudanese pounds (SDG)')
+                                  : sharedCurrency,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      if (childInvoices.isEmpty)
+                        Text(tr(context, 'لا توجد فواتير متاحة.', 'No invoices available.')),
+                      for (final invoice in childInvoices) ...[
+                        GuardianInvoiceCard(
+                          invoice: invoice,
+                          showCurrency: sharedCurrency.isEmpty,
+                          onBankakNotice: () =>
+                              _showBankakNoticeDialog(context, invoice),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                    ],
+                    if (_tabIndex == 2) ...[
+                  Text(tr(context, 'الدرجات (${childGrades.length})', 'Grades (${childGrades.length})'), style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   ...childGrades.map((g) => Card(
                         child: ListTile(
@@ -388,62 +563,64 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                         ),
                       )),
                   const SizedBox(height: 16),
-                  Text('الحضور الأخير (${childAttendance.length})', style: Theme.of(context).textTheme.titleMedium),
+                  Text(tr(context, 'الحضور الأخير (${childAttendance.length})', 'Recent attendance (${childAttendance.length})'), style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   ...childAttendance.map((a) => Card(
                         child: ListTile(
-                          title: Text('التاريخ: ${a['attendance_date']}'),
-                          trailing: Text(a['status'] == 'present' ? 'حاضر' : (a['status'] == 'absent' ? 'غائب' : a['status'].toString())),
+                          title: Text(tr(context, 'التاريخ: ${a['attendance_date']}', 'Date: ${a['attendance_date']}')),
+                          trailing: Text(switch (a['status']) { 'present' => tr(context, 'حاضر', 'Present'), 'absent' => tr(context, 'غائب', 'Absent'), 'late' => tr(context, 'متأخر', 'Late'), 'excused' => tr(context, 'بعذر', 'Excused'), _ => a['status']?.toString() ?? '', }),
                         ),
                       )),
                 ],
                 if (_tabIndex == 3) ...[
-                  Text('إشعارات التحويل والحضور (${_notices.length})', style: Theme.of(context).textTheme.titleMedium),
+                  Text(tr(context, 'إشعارات التحويل والحضور (${_notices.length})', 'Transfer and attendance notices (${_notices.length})'), style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   if (_notices.isEmpty && childAttendance.where((a) => a['status'] == 'absent' || a['status'] == 'late').isEmpty)
-                    const Card(
+                    Card(
                       child: ListTile(
                         leading: CircleAvatar(
-                          backgroundColor: AppTheme.hrBg,
-                          child: Icon(Icons.notifications_none_outlined, color: AppTheme.hrFg),
+                          backgroundColor: palette.hrBg,
+                          child: Icon(Icons.notifications_none_outlined, color: palette.hrFg),
                         ),
-                        title: Text('لا توجد إشعارات أو تنبيهات جديدة'),
-                        subtitle: Text('تظهر هنا حالات مطابقة إشعارات بنكك وتنبيهات الغياب والتأخير فور صدورها.'),
+                        title: Text(tr(context, 'لا توجد إشعارات أو تنبيهات جديدة', 'No notices or alerts')),
+                        subtitle: Text(tr(context, 'تظهر هنا حالات مطابقة إشعارات بنكك وتنبيهات الغياب والتأخير فور صدورها.', 'Bankak transfer updates and absence or lateness alerts appear here.')),
                       ),
                     )
                   else ...[
                     ..._notices.map((n) {
                       final st = n['status']?.toString() ?? 'pending';
                       final statusLabel = switch (st) {
-                        'approved' => 'تم الاعتماد والمطابقة ✅',
-                        'rejected' => 'مرفوض من المحاسب ❌',
-                        _ => 'قيد المراجعة والمطابقة ⏳',
+                        'approved' => tr(context, 'تم الاعتماد والمطابقة', 'Approved and matched'),
+                        'rejected' => tr(context, 'مرفوض من المحاسب', 'Rejected by accountant'),
+                        _ => tr(context, 'قيد المراجعة والمطابقة', 'Awaiting review'),
                       };
-                      return Card(
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: st == 'approved' ? AppTheme.academicBg : AppTheme.financeBg,
-                            child: Icon(
-                              Icons.account_balance_wallet_outlined,
-                              color: st == 'approved' ? AppTheme.academicFg : AppTheme.financeFg,
-                            ),
-                          ),
-                          title: Text('إشعار بنكك — مرجع: ${n['reference_no']}'),
-                          subtitle: Text('المبلغ: ${n['amount']} • ${n['bank_name'] ?? ''}'),
-                          trailing: Chip(label: Text(statusLabel)),
+                      return ActionCard(
+                        icon: CircleAvatar(
+                          backgroundColor: st == 'approved' ? palette.academicBg : palette.financeBg,
+                          child: Icon(Icons.account_balance_wallet_outlined,
+                            color: st == 'approved' ? palette.academicFg : palette.financeFg),
                         ),
+                        title: Text(tr(context, 'إشعار بنكك', 'Bankak notice')),
+                        details: [
+                          if ((n['reference_no']?.toString() ?? '').isNotEmpty)
+                            LtrLabel(n['reference_no'].toString()),
+                          Text(tr(context,
+                            'المبلغ: ${n['amount']} • ${n['bank_name'] ?? ''}',
+                            'Amount: ${n['amount']} • ${n['bank_name'] ?? ''}')),
+                        ],
+                        actions: [ReviewBadge(statusLabel)],
                       );
                     }),
                     ...childAttendance
                         .where((a) => a['status'] == 'absent' || a['status'] == 'late')
                         .map((a) => Card(
                               child: ListTile(
-                                leading: const CircleAvatar(
-                                  backgroundColor: AppTheme.hrBg,
-                                  child: Icon(Icons.event_busy_outlined, color: AppTheme.hrFg),
+                                leading: CircleAvatar(
+                                  backgroundColor: palette.hrBg,
+                                  child: Icon(Icons.event_busy_outlined, color: palette.hrFg),
                                 ),
-                                title: Text(a['status'] == 'absent' ? 'تنبيه غياب عن المدرسة' : 'تنبيه تأخير صباحي'),
-                                subtitle: Text('التاريخ: ${a['attendance_date']}'),
+                                title: Text(a['status'] == 'absent' ? tr(context, 'تنبيه غياب عن المدرسة', 'Absence alert') : tr(context, 'تنبيه تأخير صباحي', 'Late arrival alert')),
+                                subtitle: Text(tr(context, 'التاريخ: ${a['attendance_date']}', 'Date: ${a['attendance_date']}')),
                               ),
                             )),
                   ],
