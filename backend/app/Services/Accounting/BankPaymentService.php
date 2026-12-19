@@ -57,7 +57,7 @@ final class BankPaymentService
             if ($this->byReference('payments', $branch, $row->reference_no)->exists()) {
                 return $this->error('توجد دفعة مرحّلة بهذا المرجع. اترك البند في المراجعة ولا تعد تسجيل السداد.');
             }
-            $fields = ['currency_code' => $input['currency_code'], 'bank_account_ref' => $input['bank_account_ref']];
+            $fields = ['currency_code' => $input['currency_code'], 'bank_account_ref' => BankIdentifiers::statementAccountReference($input['bank_account_ref'])];
             DB::table('bank_statements')->where('id', $id)->update($fields + ['updated_at' => now()]);
             $this->audit($branch, $user, 'bank_legacy_evidence_completed', 'bank_statement', $id, $fields + ['reason' => $input['reason']]);
 
@@ -73,7 +73,7 @@ final class BankPaymentService
                 return $this->error('لا يمكن تصحيح سداد مرحّل أو ملغى.');
             }
             $invoice = $this->invoice($branch, (int) $input['invoice_id']);
-            $ref = trim($input['reference_no']);
+            $ref = BankIdentifiers::reference($input['reference_no']);
             if (! $invoice || ! self::isOpen($invoice) || $ref === '' || $this->referenceInUse($branch, $ref, 'pending_bank_payments', $id)) {
                 return $this->error('يلزم مرجع غير مكرر وفاتورة مفتوحة في الفرع نفسه.');
             }
@@ -119,7 +119,7 @@ final class BankPaymentService
             }
 
             $amount = PaymentAmount::cents($input['amount']);
-            $ref = trim($input['reference_no'] ?? '');
+            $ref = BankIdentifiers::reference($input['reference_no'] ?? '');
             if ($input['payment_channel'] === 'cash') {
                 if ($ref !== '' && $this->referenceInUse($branch, $ref)) {
                     return $this->error('المرجع مستخدم مسبقاً. راجع العملية الموجودة.');
@@ -159,7 +159,7 @@ final class BankPaymentService
             if (! $invoice || ! self::isOpen($invoice)) {
                 return $this->error('لا يمكن تسجيل إشعار سداد دون فاتورة مفتوحة.');
             }
-            $ref = trim($input['reference_no']);
+            $ref = BankIdentifiers::reference($input['reference_no']);
             if ($ref === '' || $this->referenceInUse($branch, $ref)) {
                 return $this->error('المرجع البنكي مطلوب وغير مكرر. راجع العملية الموجودة قبل إعادة التسجيل.');
             }
@@ -240,7 +240,7 @@ final class BankPaymentService
             if (! $invoice || ! self::isOpen($invoice)) {
                 return $this->error('الفاتورة غير مفتوحة أو لا تتبع لهذا الفرع. السداد يحتاج إلى مراجعة.');
             }
-            $ref = trim($record->reference_no);
+            $ref = BankIdentifiers::reference($record->reference_no);
             if ($ref === '') {
                 return $this->error('رقم المرجع مفقود. السداد يحتاج إلى مراجعة.');
             }
@@ -272,7 +272,7 @@ final class BankPaymentService
                     return $this->error('يلزم بند كشف واحد لهذا المرجع في الفرع. البيانات المفقودة أو المتعددة تحتاج إلى مراجعة.');
                 }
                 if ($expectedStatementId !== (int) $statement->id
-                    || ! $this->isAvailable($statement) || $statement->reference_no !== $ref
+                    || ! $this->isAvailable($statement) || BankIdentifiers::reference($statement->reference_no) !== $ref
                     || $statement->currency_code !== $invoice->currency_code
                     || PaymentAmount::cents($statement->amount) !== $amount) {
                     return $this->error('تعذر تأكيد التطابق في المرجع والمبلغ والعملة، أو البند مستخدم مسبقاً. راجع السداد والكشف.');
@@ -299,7 +299,7 @@ final class BankPaymentService
                     'status' => 'approved', 'reviewed_by' => $user, 'reviewed_at' => now(), 'updated_at' => now(),
                 ] + ($manual === null ? [] : [
                     'manual_payment_id' => $result['payment_id'], 'manual_evidence_source' => $manual['evidence_source'],
-                    'manual_account_ref' => $manual['bank_account_ref'] ?? null,
+                    'manual_account_ref' => isset($manual['bank_account_ref']) ? BankIdentifiers::statementAccountReference($manual['bank_account_ref']) : null,
                 ]));
             } else {
                 DB::table($source)->where('id', $id)->update(['payment_id' => $result['payment_id'], 'updated_at' => now()]);
@@ -401,14 +401,15 @@ final class BankPaymentService
     public function import(int $branch, string $bank, string $account, string $currency, array $entries, ?int $user): array
     {
         return $this->inBranch($branch, function () use ($branch, $bank, $account, $currency, $entries, $user) {
+            $account = BankIdentifiers::statementAccountReference($account);
             $seen = [];
             $repeated = 0;
             foreach ($entries as $entry) {
-                $ref = trim($entry['reference_no']);
+                $ref = BankIdentifiers::reference($entry['reference_no']);
                 $amount = PaymentAmount::cents($entry['amount']);
                 $date = $entry['transaction_date'];
-                $existing = $this->byReference('bank_statements', $branch, $ref)->get()->first(fn ($row) => $row->reference_no === $ref
-                    && $row->bank_name === $bank && $row->bank_account_ref === $account && $row->currency_code === $currency
+                $existing = $this->byReference('bank_statements', $branch, $ref)->get()->first(fn ($row) => BankIdentifiers::reference($row->reference_no) === $ref
+                    && $row->bank_name === $bank && BankIdentifiers::statementAccountReference($row->bank_account_ref ?? '') === $account && $row->currency_code === $currency
                     && $row->transaction_date === $date && PaymentAmount::cents($row->amount) === $amount);
                 if ($existing) {
                     $repeated++;
@@ -436,7 +437,7 @@ final class BankPaymentService
             if ($row->confirmed_at && $row->match_status === 'matched' && $row->matched_payment_id && $row->move_id && $row->reconciled) {
                 continue;
             }
-            if ($this->isAvailable($row) && trim($row->reference_no) !== '') {
+            if ($this->isAvailable($row) && BankIdentifiers::reference($row->reference_no) !== '') {
                 $available->push($row);
             }
             $row->match_status = 'review';
@@ -446,7 +447,7 @@ final class BankPaymentService
         foreach ($available->groupBy('branch_id') as $branch => $branchRows) {
             foreach ($branchRows->groupBy(fn ($row) => $this->refKey($row->reference_no))->chunk(250) as $chunk) {
                 $byRef = fn (string $table) => DB::table($table)->where('branch_id', $branch)
-                    ->whereIn(DB::raw('UPPER(TRIM(reference_no))'), $chunk->keys()->map(fn ($reference) => (string) $reference)->all());
+                    ->whereIn(DB::raw(BankIdentifiers::referenceKeySql()), $chunk->keys()->map(fn ($reference) => (string) $reference)->all());
                 $group = fn ($row) => $this->refKey($row->reference_no);
                 $statements = $byRef('bank_statements')->whereNull('excluded_at')->get()->groupBy($group);
                 $posted = $byRef('payments')->get(['id', 'invoice_id', 'reference_no', 'amount', 'move_id', 'receipt_number'])->groupBy($group);
@@ -479,10 +480,10 @@ final class BankPaymentService
                         if ($payments->count() === 1 && $confirmed && $confirmed->status === 'approved'
                             && (int) $confirmed->manual_payment_id === (int) $payment->id && $move
                             && (int) $payment->invoice_id === (int) $confirmed->invoice_id && ! $linkedPayments->has($payment->id)
-                            && $bank->reference_no === $payment->reference_no && $bank->currency_code === $move->currency_code
+                            && BankIdentifiers::reference($bank->reference_no) === BankIdentifiers::reference($payment->reference_no) && $bank->currency_code === $move->currency_code
                             && PaymentAmount::cents($payment->amount) > 0
                             && PaymentAmount::cents($bank->amount) === PaymentAmount::cents($payment->amount)
-                            && ($confirmed->manual_account_ref === null || $confirmed->manual_account_ref === $bank->bank_account_ref)) {
+                            && ($confirmed->manual_account_ref === null || BankIdentifiers::statementAccountReference($confirmed->manual_account_ref) === BankIdentifiers::statementAccountReference($bank->bank_account_ref))) {
                             $bank->match_status = 'manual_link_ready';
                             $bank->manual_candidate_notice_id = $confirmed->id;
                             $bank->manual_candidate_payment_id = $payment->id;
@@ -501,7 +502,7 @@ final class BankPaymentService
                     $invoice = $invoices->get($record->invoice_id);
                     $amount = PaymentAmount::cents($record->amount);
                     if (! $invoice || ! self::isOpen($invoice) || $bank->currency_code !== $invoice->currency_code
-                        || trim($record->reference_no) !== $bank->reference_no || ! $amount
+                        || BankIdentifiers::reference($record->reference_no) !== BankIdentifiers::reference($bank->reference_no) || ! $amount
                         || ($draft->isNotEmpty() && $record->payment_id !== null) || ($notice->isNotEmpty() && $record->status !== 'pending')) {
                         continue;
                     }
@@ -537,7 +538,7 @@ final class BankPaymentService
             $references = $branchNotices->pluck('reference_no')->map(fn ($ref) => $this->refKey($ref))->unique();
             foreach ($references->chunk(250) as $chunk) {
                 $rows = DB::table('bank_statements')->where('branch_id', $branch)->whereNull('excluded_at')
-                    ->whereIn(DB::raw('UPPER(TRIM(reference_no))'), $chunk->values())->get();
+                    ->whereIn(DB::raw(BankIdentifiers::referenceKeySql()), $chunk->values())->get();
                 foreach ($this->classify($rows) as $row) {
                     $existingReferences->put($branch.':'.$this->refKey($row->reference_no), true);
                     $details = [
@@ -638,12 +639,12 @@ final class BankPaymentService
     private function byReference(string $table, int $branch, string $ref): Builder
     {
         // Include legacy whitespace variants in conflict checks. Never silently pick the first.
-        return DB::table($table)->where('branch_id', $branch)->whereRaw('UPPER(TRIM(reference_no)) = ?', [$this->refKey($ref)]);
+        return DB::table($table)->where('branch_id', $branch)->whereRaw(BankIdentifiers::referenceKeySql().' = ?', [$this->refKey($ref)]);
     }
 
     private function refKey(string $ref): string
     {
-        return strtoupper(trim($ref));
+        return BankIdentifiers::referenceKey($ref);
     }
 
     private function referenceInUse(int $branch, string $ref, ?string $exceptTable = null, ?int $exceptId = null): bool

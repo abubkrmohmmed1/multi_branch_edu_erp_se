@@ -45,7 +45,7 @@ final class PaymentReceiptReviewService
         }
         if ($report['supported']) {
             $readFields = $report['fields'];
-            $report['reference_mismatch'] = $readFields['reference_no'] === null ? null : trim($notice->reference_no) !== $readFields['reference_no'];
+            $report['reference_mismatch'] = $readFields['reference_no'] === null ? null : BankIdentifiers::reference($notice->reference_no) !== BankIdentifiers::reference($readFields['reference_no']);
             $report['amount_mismatch'] = $readFields['amount'] === null ? null : PaymentAmount::cents($notice->amount) !== PaymentAmount::cents($readFields['amount']);
             $report['declared'] = ['reference_no' => $notice->reference_no, 'amount' => $notice->amount];
             // Persist only whether the original image is missing its reference, not personal OCR output.
