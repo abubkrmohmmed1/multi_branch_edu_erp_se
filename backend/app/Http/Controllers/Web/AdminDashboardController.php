@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Services\Accounting\BankPaymentService;
 use App\Services\Ai\GeminiProxyService;
 use App\Services\AuditLogger;
 use App\Services\PermissionCatalog;
@@ -331,7 +332,7 @@ class AdminDashboardController extends Controller
         return redirect('/admin/branches')->with('status_msg', 'تمت إضافة الفرع الجديد بنجاح.');
     }
 
-    public function finance(Request $request): View|RedirectResponse
+    public function finance(Request $request, BankPaymentService $payments): View|RedirectResponse
     {
         $user = $this->resolveAdminUser($request);
         if (!$user) {
@@ -388,7 +389,7 @@ class AdminDashboardController extends Controller
 
         return view('admin.finance', $this->viewData($request, $user, 'finance', [
             'invoices' => $invoices,
-            'notices' => $notices,
+            'notices' => $payments->withNoticeEvidence($notices),
             'filters' => [
                 'invoice_status' => $invoiceStatus,
                 'notice_status' => $noticeStatus,
@@ -418,7 +419,7 @@ class AdminDashboardController extends Controller
         return Storage::disk('local')->response($path);
     }
 
-    public function approvePaymentNotice(Request $request, int $id): RedirectResponse
+    public function approvePaymentNotice(Request $request, int $id, BankPaymentService $payments): RedirectResponse
     {
         $user = $this->resolveAdminUser($request);
         if (!$user) {
@@ -437,86 +438,11 @@ class AdminDashboardController extends Controller
 
         $this->assertBranchAccess($user, (int) $notice->branch_id);
 
-        $result = DB::transaction(function () use ($notice, $user) {
-            $lockedNotice = DB::table('payment_notices')->where('id', $notice->id)->lockForUpdate()->first();
-            if (!$lockedNotice || $lockedNotice->status !== 'pending') {
-                return ['error' => 'تمت مراجعة هذا الإشعار مسبقاً.'];
-            }
-
-            $dupPayment = DB::table('payments')
-                ->where('branch_id', $lockedNotice->branch_id)
-                ->where('reference_no', $lockedNotice->reference_no)
-                ->exists();
-            if ($dupPayment) {
-                return ['error' => 'تم استخدام رقم المرجع هذا في دفعة معتمدة مسبقاً.'];
-            }
-
-            $invoice = DB::table('invoices')->where('id', $lockedNotice->invoice_id)->lockForUpdate()->first();
-            if (!$invoice) {
-                return ['error' => 'الفاتورة المرتبطة غير موجودة.'];
-            }
-
-            $remaining = round((float) $invoice->net_amount - (float) $invoice->paid_amount, 2);
-            if ((float) $lockedNotice->amount > $remaining) {
-                return ['error' => "مبلغ الإشعار يتجاوز المتبقي على الفاتورة ({$remaining})."];
-            }
-
-            $receiptNumber = 'RCP-' . now()->format('ym') . '-' . random_int(1000, 9999);
-            $newPaid = round((float) $invoice->paid_amount + (float) $lockedNotice->amount, 2);
-            $newStatus = $newPaid >= (float) $invoice->net_amount ? 'paid' : 'partial';
-
-            $paymentId = DB::table('payments')->insertGetId([
-                'branch_id' => $invoice->branch_id,
-                'invoice_id' => $invoice->id,
-                'receipt_number' => $receiptNumber,
-                'amount' => $lockedNotice->amount,
-                'payment_channel' => 'bankak',
-                'reference_no' => $lockedNotice->reference_no,
-                'paid_at' => now(),
-                'notes' => "اعتماد إشعار التحويل ({$lockedNotice->bank_name})",
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            DB::table('invoices')->where('id', $invoice->id)->update([
-                'paid_amount' => $newPaid,
-                'status' => $newStatus,
-                'updated_at' => now(),
-            ]);
-
-            DB::table('bank_statements')
-                ->where('branch_id', $invoice->branch_id)
-                ->where('reference_no', $lockedNotice->reference_no)
-                ->where('match_status', 'unmatched')
-                ->update([
-                    'matched_payment_id' => $paymentId,
-                    'match_status' => 'matched',
-                    'updated_at' => now(),
-                ]);
-
-            DB::table('payment_notices')->where('id', $lockedNotice->id)->update([
-                'status' => 'approved',
-                'reviewed_by' => $user->id,
-                'reviewed_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            DB::table('audit_logs')->insert([
-                'branch_id' => $invoice->branch_id,
-                'user_id' => $user->id,
-                'action' => 'payment_notice_approved',
-                'entity_type' => 'payment_notice',
-                'entity_id' => $lockedNotice->id,
-                'payload' => json_encode([
-                    'receipt_number' => $receiptNumber,
-                    'reference_no' => $lockedNotice->reference_no,
-                    'via' => 'web_admin',
-                ], JSON_UNESCAPED_UNICODE),
-                'created_at' => now(),
-            ]);
-
-            return ['receipt_number' => $receiptNumber];
-        });
+        $statementId = filter_var($request->input('statement_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($statementId === false) {
+            return redirect('/admin/finance')->with('error_msg', 'راجع بند الكشف قبل تأكيد المطابقة.');
+        }
+        $result = $payments->confirmNotice((int) $notice->branch_id, $id, $statementId, (int) $user->id);
 
         if (isset($result['error'])) {
             return redirect('/admin/finance')->with('error_msg', $result['error']);
@@ -525,7 +451,7 @@ class AdminDashboardController extends Controller
         return redirect('/admin/finance')->with('status_msg', "تم اعتماد الإشعار وإصدار سند القبض ({$result['receipt_number']}) بنجاح.");
     }
 
-    public function rejectPaymentNotice(Request $request, int $id): RedirectResponse
+    public function rejectPaymentNotice(Request $request, int $id, BankPaymentService $payments): RedirectResponse
     {
         $user = $this->resolveAdminUser($request);
         if (!$user) {
@@ -544,28 +470,11 @@ class AdminDashboardController extends Controller
 
         $this->assertBranchAccess($user, (int) $notice->branch_id);
 
-        if ($notice->status !== 'pending') {
-            return redirect('/admin/finance')->with('error_msg', 'تمت مراجعة هذا الإشعار مسبقاً.');
+        $input = $request->validate(['review_notes' => ['nullable', 'string', 'max:255']]);
+        $result = $payments->rejectNotice((int) $notice->branch_id, $id, (int) $user->id, $input['review_notes'] ?? null);
+        if (isset($result['error'])) {
+            return redirect('/admin/finance')->with('error_msg', $result['error']);
         }
-
-        $notes = trim((string) $request->input('review_notes', ''));
-        DB::table('payment_notices')->where('id', $notice->id)->update([
-            'status' => 'rejected',
-            'reviewed_by' => $user->id,
-            'reviewed_at' => now(),
-            'review_notes' => $notes !== '' ? mb_substr($notes, 0, 255) : 'تعذر التحقق من رقم المرجع',
-            'updated_at' => now(),
-        ]);
-
-        DB::table('audit_logs')->insert([
-            'branch_id' => $notice->branch_id,
-            'user_id' => $user->id,
-            'action' => 'payment_notice_rejected',
-            'entity_type' => 'payment_notice',
-            'entity_id' => $notice->id,
-            'payload' => json_encode(['via' => 'web_admin'], JSON_UNESCAPED_UNICODE),
-            'created_at' => now(),
-        ]);
 
         return redirect('/admin/finance')->with('status_msg', 'تم رفض إشعار الدفع وتسجيل الملاحظة.');
     }
