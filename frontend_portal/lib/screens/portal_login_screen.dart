@@ -168,10 +168,10 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
   Widget _buildForm(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final error = switch (_localError) {
-      'fields' => tr(context, 'يرجى إدخال البريد الإلكتروني وكلمة المرور.', 'Enter your email and password.'),
-      'role' => tr(context, 'هذا التطبيق مخصص للموظفين. استخدم بوابة الأسرة والطالب.', 'Use the family and student app for guardian or student sign-in.'),
+      'fields' => tr(context, 'أدخل بريدك الإلكتروني وكلمة المرور.', 'Enter your email and password.'),
+      'role' => tr(context, 'استخدم حساب ولي أمر أو طالب للدخول هنا.', 'Use the family and student app for guardian or student sign-in.'),
       'passwordChange' => tr(context, 'عيّن كلمة مرور جديدة قبل الدخول.', 'Set a new password before signing in.'),
-      'timeout' => tr(context, 'الخادم ما رد في الوقت المحدد. تحقق من الاتصال وحاول تاني.', 'The server did not respond in time. Check your connection and try again.'),
+      'timeout' => tr(context, 'تأخر الرد. تأكد من اتصال الإنترنت وحاول مرة أخرى.', 'The server did not respond in time. Check your connection and try again.'),
       _ => _error,
     };
     final shownError = _localError == 'biometricRetry'
@@ -210,7 +210,7 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
                         ],
                       ),
                       const SizedBox(height: 8),
-                      Text(tr(context, 'نسخة مخصصة لأولياء الأمور والطلاب لمتابعة الحضور والأقساط والنتائج', 'Attendance, installments and results for families and students')),
+                      Text(tr(context, 'تابع الحضور والرسوم والنتائج.', 'Attendance, installments and results for families and students')),
                       const SizedBox(height: 20),
                       Align(
                         alignment: AlignmentDirectional.centerStart,
@@ -242,7 +242,7 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
                           dense: true,
                           value: _rememberBiometrics,
                           onChanged: _loading ? null : (v) => setState(() => _rememberBiometrics = v ?? false),
-                          title: Text(tr(context, 'تفعيل الدخول بالمقاييس الحيوية (البصمة / الوجه)', 'Enable fingerprint or face sign-in'), style: const TextStyle(fontSize: 13)),
+                          title: Text(tr(context, 'استخدم البصمة أو الوجه في المرة القادمة', 'Enable fingerprint or face sign-in'), style: const TextStyle(fontSize: 13)),
                         ),
                       if (shownError != null) ...[
                         const SizedBox(height: 12),
@@ -261,14 +261,14 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
                                 width: 18,
                                 child: CircularProgressIndicator(strokeWidth: 2, color: ReviewPalette.of(context).onPrimaryAction),
                               )
-                            : Text(tr(context, 'دخول للبوابة', 'Sign in')),
+                            : Text(tr(context, 'تسجيل الدخول', 'Sign in')),
                       ),
                       if (_biometricsAvailable && _hasSavedBiometrics) ...[
                         const SizedBox(height: 10),
                         OutlinedButton.icon(
                           onPressed: _loading || _openingBiometrics ? null : _signInWithBiometrics,
                           icon: const Icon(Icons.fingerprint),
-                          label: Text(tr(context, 'الدخول بالبصمة / الوجه', 'Sign in with fingerprint or face')),
+                          label: Text(tr(context, 'الدخول بالبصمة أو الوجه', 'Sign in with fingerprint or face')),
                         ),
                       ],
                     ],

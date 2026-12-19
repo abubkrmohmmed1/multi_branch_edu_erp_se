@@ -97,7 +97,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
       context: viewContext,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(tr(ctx, 'إرسال إشعار تحويل بنكي', 'Send bank transfer notice')),
+          title: Text(tr(ctx, 'إبلاغ المدرسة عن تحويل بنكك', 'Send bank transfer notice')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -112,13 +112,13 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                   controller: amountCtrl,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   textDirection: TextDirection.ltr,
-                  decoration: InputDecoration(labelText: tr(ctx, 'المبلغ المحوّل', 'Transfer amount')),
+                  decoration: InputDecoration(labelText: tr(ctx, 'المبلغ الذي حوّلته', 'Transfer amount')),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: refCtrl,
                   textDirection: TextDirection.ltr,
-                  decoration: InputDecoration(labelText: tr(ctx, 'مرجع بنكك', 'Bankak reference'),
+                  decoration: InputDecoration(labelText: tr(ctx, 'رقم العملية في بنكك', 'Bankak reference'),
                     helperText: tr(ctx, 'أدخل رقم العملية كما يظهر في الإيصال الكامل.', 'Enter the transaction number shown on the full receipt.')),
                 ),
                 const SizedBox(height: 12),
@@ -135,7 +135,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                           if (bytes.isEmpty) {
                             if (ctx.mounted) {
                               ScaffoldMessenger.of(ctx).showSnackBar(
-                                SnackBar(content: Text(tr(ctx, 'تعذر قراءة ملف الصورة المختار.', 'Could not read the selected image.'))),
+                                SnackBar(content: Text(tr(ctx, 'لم نستطع فتح الصورة. جرّب صورة أخرى.', 'Could not read the selected image.'))),
                               );
                             }
                             return;
@@ -143,7 +143,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                           if (bytes.length > 3 * 1024 * 1024) {
                             if (ctx.mounted) {
                               ScaffoldMessenger.of(ctx).showSnackBar(
-                                SnackBar(content: Text(tr(ctx, 'حجم صورة الإيصال يجب ألا يتجاوز 3 ميجابايت.', 'The receipt image must be 3 MB or less.'))),
+                                SnackBar(content: Text(tr(ctx, 'اختر صورة حجمها 3 ميجابايت أو أقل.', 'The receipt image must be 3 MB or less.'))),
                               );
                             }
                             return;
@@ -161,7 +161,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                           });
                         },
                   icon: const Icon(Icons.receipt_long_outlined),
-                  label: Text(receiptName == null ? tr(ctx, 'إرفاق صورة الإيصال (اختياري • حد أقصى 3MB)', 'Attach receipt image (optional, up to 3 MB)') : tr(ctx, 'تغيير الإيصال: $receiptName', 'Replace receipt: $receiptName')),
+                  label: Text(receiptName == null ? tr(ctx, 'إضافة صورة الإيصال (اختياري، حتى 3 ميجابايت)', 'Attach receipt image (optional, up to 3 MB)') : tr(ctx, 'تغيير الإيصال: $receiptName', 'Replace receipt: $receiptName')),
                 ),
                 if (receiptBytes != null) ...[
                   const SizedBox(height: 8),
@@ -206,7 +206,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                       if (ref.isEmpty || amount == null || amount <= 0) {
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(tr(ctx, 'يرجى إدخال المبلغ ورقم مرجع العملية', 'Enter the amount and transfer reference.'))),
+                            SnackBar(content: Text(tr(ctx, 'أدخل المبلغ ورقم العملية في بنكك.', 'Enter the amount and transfer reference.'))),
                           );
                         }
                         return;
@@ -235,7 +235,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                     },
               child: submitting
                   ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : Text(tr(ctx, 'إرسال للمطابقة', 'Send for review')),
+                  : Text(tr(ctx, 'إرسال للمراجعة', 'Send for review')),
             ),
           ],
         ),
@@ -355,7 +355,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(installments ? tr(context, 'الأقساط', 'Installments') : tr(context, 'بوابة الأسرة', 'Family portal'),
+                  Text(installments ? tr(context, 'الرسوم', 'Installments') : tr(context, 'بوابة الأسرة', 'Family portal'),
                       overflow: TextOverflow.ellipsis),
                   Text(instName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
                 ],
@@ -402,15 +402,15 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
           ),
           NavigationDestination(
             icon: const Icon(Icons.receipt_long_outlined),
-            label: tr(context, 'الأقساط', 'Installments'),
+            label: tr(context, 'الرسوم', 'Installments'),
           ),
           NavigationDestination(
             icon: const Icon(Icons.school_outlined),
-            label: tr(context, 'الأكاديمية', 'Academics'),
+            label: tr(context, 'الدراسة', 'Academics'),
           ),
           NavigationDestination(
             icon: const Icon(Icons.notifications_outlined),
-            label: tr(context, 'الإشعارات', 'Notifications'),
+            label: tr(context, 'التنبيهات', 'Notifications'),
           ),
         ],
       ),
@@ -458,7 +458,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                           ),
                           title: Text(
                             selectedStudent?['full_name']?.toString() ??
-                                tr(context, 'لا يوجد أبناء', 'No students linked'),
+                                tr(context, 'لا يوجد طالب مرتبط بحسابك', 'No students linked'),
                           ),
                           subtitle: Text(
                             '${selectedStudent?['branch_name'] ?? ''} • ${selectedStudent?['grade_level'] ?? ''}'
@@ -477,10 +477,10 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                             ),
                           ),
                           title: Text(
-                            tr(context, 'الفواتير النشطة: ${childInvoices.length} • إشعارات الدفع: ${selectedStudent == null ? _notices.length : _notices.where((n) => childInvoices.any((i) => i['id']?.toString() == n['invoice_id']?.toString())).length}', 'Invoices: ${childInvoices.length} • Payment notices: ${selectedStudent == null ? _notices.length : _notices.where((n) => childInvoices.any((i) => i['id']?.toString() == n['invoice_id']?.toString())).length}'),
+                            tr(context, 'الفواتير: ${childInvoices.length} • بلاغات التحويل: ${selectedStudent == null ? _notices.length : _notices.where((n) => childInvoices.any((i) => i['id']?.toString() == n['invoice_id']?.toString())).length}', 'Invoices: ${childInvoices.length} • Payment notices: ${selectedStudent == null ? _notices.length : _notices.where((n) => childInvoices.any((i) => i['id']?.toString() == n['invoice_id']?.toString())).length}'),
                           ),
                           subtitle: Text(
-                            tr(context, 'يمكنك رفع إشعار تحويل بنكك من تبويب الأقساط ليطابقه المحاسب', 'Send a Bankak transfer notice from Installments for the accountant to review.'),
+                            tr(context, 'إذا دفعت ببنكك، أرسل بيانات التحويل من قسم الرسوم ليراجعها المحاسب.', 'Send a Bankak transfer notice from Installments for the accountant to review.'),
                           ),
                         ),
                       ),
@@ -513,7 +513,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                                   ),
                                   title: Text(b['title']?.toString() ?? ''),
                                   subtitle:
-                                      Text(tr(context, 'ملاحظة سلوكية من المعلم', 'Note from the teacher')),
+                                      Text(tr(context, 'ملاحظة من المعلم', 'Note from the teacher')),
                                 ),
                               ),
                             ),
@@ -545,7 +545,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                       ),
                       const SizedBox(height: 10),
                       if (childInvoices.isEmpty)
-                        Text(tr(context, 'لا توجد فواتير متاحة.', 'No invoices available.')),
+                        Text(tr(context, 'لا توجد فواتير هنا.', 'No invoices available.')),
                       for (final invoice in childInvoices) ...[
                         GuardianInvoiceCard(
                           invoice: invoice,
@@ -575,7 +575,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                         ),
                       )),
                   const SizedBox(height: 16),
-                  Text(tr(context, 'الحضور الأخير (${childAttendance.length})', 'Recent attendance (${childAttendance.length})'), style: Theme.of(context).textTheme.titleMedium),
+                  Text(tr(context, 'آخر أيام الحضور (${childAttendance.length})', 'Recent attendance (${childAttendance.length})'), style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   ...childAttendance.map((a) => Card(
                         child: ListTile(
@@ -585,7 +585,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                       )),
                 ],
                 if (_tabIndex == 3) ...[
-                  Text(tr(context, 'إشعارات التحويل والحضور (${_notices.length})', 'Transfer and attendance notices (${_notices.length})'), style: Theme.of(context).textTheme.titleMedium),
+                  Text(tr(context, 'تنبيهات الدفع والحضور (${_notices.length})', 'Transfer and attendance notices (${_notices.length})'), style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   if (_notices.isEmpty && childAttendance.where((a) => a['status'] == 'absent' || a['status'] == 'late').isEmpty)
                     Card(
@@ -594,19 +594,19 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                           backgroundColor: palette.hrBg,
                           child: Icon(Icons.notifications_none_outlined, color: palette.hrFg),
                         ),
-                        title: Text(tr(context, 'لا توجد إشعارات أو تنبيهات جديدة', 'No notices or alerts')),
-                        subtitle: Text(tr(context, 'تظهر هنا حالات مطابقة إشعارات بنكك وتنبيهات الغياب والتأخير فور صدورها.', 'Bankak transfer updates and absence or lateness alerts appear here.')),
+                        title: Text(tr(context, 'لا توجد تنبيهات', 'No notices or alerts')),
+                        subtitle: Text(tr(context, 'هنا تتابع تحويلات بنكك وتنبيهات الغياب والتأخير.', 'Bankak transfer updates and absence or lateness alerts appear here.')),
                       ),
                     )
                   else ...[
                     ..._notices.map((n) {
                       final st = n['status']?.toString() ?? 'pending';
                       final statusLabel = switch (st) {
-                        'approved' when n['match_confirmed'] == true => tr(context, 'تم تأكيد المطابقة', 'Match confirmed'),
-                        'approved' when n['manually_confirmed'] == true => tr(context, 'تم تأكيد التحصيل، والمطابقة البنكية لاحقاً', 'Payment confirmed; bank reconciliation pending'),
-                        'approved' => tr(context, 'اعتماد سابق، المطابقة غير مؤكدة', 'Previously approved; match unverified'),
-                        'rejected' => tr(context, 'مرفوض من المحاسب', 'Rejected by accountant'),
-                        _ => tr(context, 'قيد المراجعة والمطابقة', 'Awaiting review'),
+                        'approved' when n['match_confirmed'] == true => tr(context, 'الدفع مؤكد ومطابق لكشف البنك', 'Match confirmed'),
+                        'approved' when n['manually_confirmed'] == true => tr(context, 'الدفع مؤكد، ولم يُربط بكشف البنك بعد', 'Payment confirmed; bank reconciliation pending'),
+                        'approved' => tr(context, 'مقبول سابقاً، ولم تُؤكّد مطابقته مع كشف البنك', 'Previously approved; match unverified'),
+                        'rejected' => tr(context, 'لم يقبل المحاسب هذا البلاغ', 'Rejected by accountant'),
+                        _ => tr(context, 'بانتظار مراجعة المحاسب', 'Awaiting review'),
                       };
                       return ActionCard(
                         icon: CircleAvatar(
@@ -614,7 +614,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                           child: Icon(Icons.account_balance_wallet_outlined,
                             color: st == 'approved' ? palette.academicFg : palette.financeFg),
                         ),
-                        title: Text(tr(context, 'إشعار بنكك', 'Bankak notice')),
+                        title: Text(tr(context, 'بلاغ تحويل بنكك', 'Bankak notice')),
                         details: [
                           if ((n['reference_no']?.toString() ?? '').isNotEmpty)
                             LtrLabel(n['reference_no'].toString()),
