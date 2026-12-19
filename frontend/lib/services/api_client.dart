@@ -370,7 +370,7 @@ class ApiClient {
 
   Future<Map<String, dynamic>> recordPayment(
     int invoiceId, {
-    required double amount,
+    required String amount,
     required String channel,
     String? referenceNo,
   }) async {
@@ -392,7 +392,7 @@ class ApiClient {
 
   Future<Map<String, dynamic>> submitStaffPaymentNotice({
     required int invoiceId,
-    required double amount,
+    required String amount,
     required String referenceNo,
     String bankName = 'بنك الخرطوم - بنكك',
     String? receiptImageBase64,
@@ -418,7 +418,7 @@ class ApiClient {
 
   Future<Map<String, dynamic>> submitPaymentNotice({
     required int invoiceId,
-    required double amount,
+    required String amount,
     required String referenceNo,
     String bankName = 'بنك الخرطوم - بنكك',
     String? receiptImageBase64,
@@ -457,11 +457,18 @@ class ApiClient {
     throw Exception('تعذر جلب إشعارات الدفع');
   }
 
-  Future<Map<String, dynamic>> approvePaymentNotice(int noticeId) async {
-    final res = await http.post(Uri.parse('$baseUrl/payment-notices/$noticeId/approve'), headers: _headers).timeout(const Duration(seconds: 6));
+  Future<Map<String, dynamic>> approvePaymentNotice(int noticeId, int statementId) =>
+      _confirmBankMatch('payment-notices/$noticeId/approve', statementId);
+
+  Future<Map<String, dynamic>> confirmBankPayment(int draftId, int statementId) =>
+      _confirmBankMatch('bank-payments/$draftId/confirm', statementId);
+
+  Future<Map<String, dynamic>> _confirmBankMatch(String path, int statementId) async {
+    final res = await http.post(Uri.parse('$baseUrl/$path'), headers: _headers,
+        body: jsonEncode({'statement_id': statementId})).timeout(const Duration(seconds: 6));
     final decoded = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode == 200) return decoded;
-    throw Exception(decoded['message'] ?? 'تعذر اعتماد الإشعار');
+    throw Exception(decoded['message'] ?? 'تعذر تأكيد المطابقة');
   }
 
   Future<void> rejectPaymentNotice(int noticeId) async {
