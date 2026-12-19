@@ -2,7 +2,6 @@
 
 namespace App\Services\Accounting;
 
-use App\Services\InvoicePrintMetadata;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -26,30 +25,7 @@ final class StudentCreditService
 
                 return ['data' => $existing, 'created' => false];
             }
-            $student = DB::table('students')->where('branch_id', $branch)->where('id', $studentId)->lockForUpdate()->first();
-            $currency = DB::table('branches')->where('id', $branch)->value('currency_code');
-            if (! $student || $student->status !== 'active' || $currency !== $input['currency_code']
-                || $this->academicYear($input['academic_year']) === null || ! $amount) {
-                $this->reject('student_id', 'يلزم طالب نشط في الفرع، وسنة دراسية صالحة، وعملة الفرع، ومبلغ صحيح.');
-            }
-            $number = 'EXF-'.now()->format('ym').'-'.strtoupper(Str::random(12));
-            $decimal = PaymentAmount::decimal($amount);
-            $move = $this->ledger->postInvoiceMove($branch, $decimal, now()->toDateString(), $currency, $number, $studentId);
-            $id = DB::table('invoices')->insertGetId([
-                'branch_id' => $branch, 'student_id' => $studentId, 'invoice_number' => $number,
-                'issued_by_name' => InvoicePrintMetadata::cleanText(DB::table('users')->where('id', $approver)->value('name')),
-                'academic_year' => $input['academic_year'], 'gross_amount' => $decimal, 'net_amount' => $decimal,
-                'discount_amount' => 0, 'paid_amount' => 0, 'currency_code' => $currency, 'status' => 'unpaid',
-                'state' => 'posted', 'move_id' => $move, 'billing_kind' => 'additional_fee',
-                'print_lines' => InvoicePrintMetadata::snapshotLines(['additional_fee' => $decimal]),
-                'billing_reason' => $input['reason'], 'billing_request_key' => $input['request_key'],
-                'created_at' => now(), 'updated_at' => now(),
-            ]);
-            $this->audit($branch, $approver, 'additional_fee_invoice_issued', 'invoice', $id, [
-                'invoice_number' => $number, 'move_id' => $move, 'reason' => $input['reason'],
-            ]);
-
-            return ['data' => DB::table('invoices')->find($id), 'created' => true];
+            $this->reject('invoice_id', 'تُضاف الرسوم إلى الفاتورة السنوية الحالية، ولا تُصدر لها فاتورة مستقلة جديدة.');
         });
     }
 
@@ -201,10 +177,37 @@ final class StudentCreditService
             ->where('lines.move_id', $invoice->move_id)->where('lines.branch_id', $invoice->branch_id)
             ->where('accounts.branch_id', $invoice->branch_id)->where('accounts.code', '1200')->where('lines.credit', 0)
             ->value('lines.debit');
-        $priorCredits = DB::table('invoice_credit_notes')->where('invoice_id', $invoice->id)->pluck('amount');
+        $priorCredits = DB::table('invoice_credit_notes')->where('branch_id', $invoice->branch_id)->where('invoice_id', $invoice->id)->pluck('amount');
         $totalCredited = $priorCredits->sum(fn ($amount) => PaymentAmount::cents($amount) ?? 0);
+        $additions = DB::table('annual_invoice_items')->where('invoice_id', $invoice->id)->where('kind', 'addition')->get();
+        $added = 0;
+        $moves = [];
+        foreach ($additions as $item) {
+            $amount = PaymentAmount::cents($item->amount);
+            if ($amount === null || $amount <= 0 || (int) $item->branch_id !== (int) $invoice->branch_id
+                || isset($moves[$item->move_id]) || ! DB::table('account_moves')->where([
+                    'id' => $item->move_id, 'branch_id' => $invoice->branch_id, 'state' => 'posted', 'move_type' => 'entry',
+                    'ref' => 'ADD-'.$invoice->invoice_number.'-'.$item->request_key, 'currency_code' => $invoice->currency_code,
+                    'partner_type' => 'student', 'partner_id' => $invoice->student_id,
+                ])->exists()) {
+                return false;
+            }
+            $lines = DB::table('account_move_lines as lines')->join('account_accounts as accounts', 'accounts.id', '=', 'lines.account_id')
+                ->where(['lines.move_id' => $item->move_id, 'lines.branch_id' => $invoice->branch_id,
+                    'accounts.branch_id' => $invoice->branch_id, 'lines.currency_code' => $invoice->currency_code])
+                ->get(['accounts.code', 'lines.debit', 'lines.credit']);
+            if ($lines->count() !== 2
+                || ! $lines->contains(fn ($line) => $line->code === '1200' && PaymentAmount::cents($line->debit) === $amount && PaymentAmount::cents($line->credit) === 0)
+                || ! $lines->contains(fn ($line) => $line->code === '4000' && PaymentAmount::cents($line->credit) === $amount && PaymentAmount::cents($line->debit) === 0)) {
+                return false;
+            }
+            $moves[$item->move_id] = true;
+            $added += $amount;
+        }
+        $originalAmount = PaymentAmount::cents($receivable);
+        $net = PaymentAmount::cents($invoice->net_amount);
 
-        return $receivable !== null && PaymentAmount::cents($receivable) === PaymentAmount::cents($invoice->net_amount) + $totalCredited;
+        return $originalAmount !== null && $net !== null && $originalAmount + $added - $totalCredited === $net;
     }
 
     private function academicYear(string $value): ?int
