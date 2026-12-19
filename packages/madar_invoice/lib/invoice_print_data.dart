@@ -33,6 +33,7 @@ class InvoicePrintData {
         status = _clean(invoice['status']),
         state = _clean(invoice['state']),
         additional = invoice['billing_kind'] == 'additional_fee',
+        lines = _readLines(invoice['print_lines']),
         gross = _minor(invoice['gross_amount']),
         discount = _minor(invoice['discount_amount']),
         net = _minor(invoice['net_amount']),
@@ -51,6 +52,7 @@ class InvoicePrintData {
       status,
       state;
   final bool additional;
+  final List<InvoicePrintLine> lines;
   final int? gross, discount, net, paid;
 
   bool get isPrintable => number.isNotEmpty;
@@ -72,6 +74,23 @@ class InvoicePrintData {
           .toList()
       : const [];
 
+  static List<InvoicePrintLine> _readLines(Object? input) {
+    if (input is! List) return const [];
+    final lines = <InvoicePrintLine>[];
+    final seen = <String>{};
+    for (final row in input) {
+      if (row is! Map) return const [];
+      final kind = row['kind'];
+      final amount = _minor(row['amount']);
+      if (kind is! String ||
+          !InvoicePrintLine.kinds.contains(kind) ||
+          amount == null ||
+          !seen.add(kind)) return const [];
+      lines.add(InvoicePrintLine(kind, amount));
+    }
+    return List.unmodifiable(lines);
+  }
+
   static String? _clean(Object? value) {
     final s = value?.toString().trim();
     return s == null || s.isEmpty ? null : s;
@@ -89,6 +108,22 @@ class InvoicePrintData {
   }
 }
 
+/// Immutable recorded components, each representing one fee charged.
+class InvoicePrintLine {
+  const InvoicePrintLine(this.kind, this.amount);
+
+  static const kinds = {'tuition', 'transport', 'vat', 'additional_fee'};
+  final String kind;
+  final int amount;
+}
+
+typedef _FooterGroup = ({
+  String label,
+  List<String> values,
+  bool ltr,
+  bool links,
+});
+
 Future<Uint8List> buildInvoicePdf(
   InvoicePrintData invoice, {
   required bool arabic,
@@ -98,7 +133,6 @@ Future<Uint8List> buildInvoicePdf(
 }) async {
   if (!invoice.isPrintable) throw ArgumentError('Invoice number is required');
   const forest = PdfColor.fromInt(0xFF1B4332);
-  const moss = PdfColor.fromInt(0xFFE6EFEA);
   const cream = PdfColor.fromInt(0xFFFAF7F0);
   const ink = PdfColor.fromInt(0xFF1D2923);
   const muted = PdfColor.fromInt(0xFF5C6B63);
@@ -106,7 +140,9 @@ Future<Uint8List> buildInvoicePdf(
   final bold = pw.Font.ttf(boldFont);
   final latin = pw.Font.helvetica();
   final latinBold = pw.Font.helveticaBold();
-  final title = arabic ? 'فاتورة مدرسية' : 'School invoice';
+  const tableHeader = PdfColor.fromInt(0xFFD4E5E7);
+  const rule = PdfColor.fromInt(0xFFB4C6C8);
+  final title = arabic ? 'فاتورة' : 'Invoice';
   final align = arabic ? pw.TextAlign.right : pw.TextAlign.left;
   String t(String ar, String en) => arabic ? ar : en;
   final arabicText = RegExp(r'[\u0600-\u06ff\ufb50-\ufdff\ufe70-\ufeff]');
@@ -116,12 +152,15 @@ Future<Uint8List> buildInvoicePdf(
       bool heavy = false,
       PdfColor color = ink,
       pw.TextAlign? alignment,
-      bool forceLtr = false}) {
+      bool forceLtr = false,
+      bool oneLine = false}) {
     final rtl = arabicText.hasMatch(value);
     return pw.Text(value,
         textDirection:
             rtl && !forceLtr ? pw.TextDirection.rtl : pw.TextDirection.ltr,
         textAlign: alignment ?? align,
+        maxLines: oneLine ? 1 : null,
+        softWrap: !oneLine,
         style: pw.TextStyle(
             font: rtl ? (heavy ? bold : normal) : (heavy ? latinBold : latin),
             fontFallback: [
@@ -130,26 +169,6 @@ Future<Uint8List> buildInvoicePdf(
             color: color,
             fontSize: size));
   }
-
-  pw.Widget row(String label, String value, {bool strong = false}) =>
-      pw.Container(
-        padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 12),
-        decoration: pw.BoxDecoration(
-            color: strong ? moss : PdfColors.white,
-            border:
-                const pw.Border(bottom: pw.BorderSide(color: moss, width: .5))),
-        child: pw.Row(children: [
-          pw.Expanded(
-              child:
-                  text(label, heavy: strong, color: strong ? forest : muted)),
-          pw.SizedBox(width: 14),
-          pw.Expanded(
-              child: text(value,
-                  heavy: true,
-                  color: strong ? forest : ink,
-                  alignment: arabic ? pw.TextAlign.left : pw.TextAlign.right)),
-        ]),
-      );
 
   String money(int? amount) {
     if (amount == null) return t('غير متاح', 'Unavailable');
@@ -195,13 +214,272 @@ Future<Uint8List> buildInvoicePdf(
         uri.userInfo.isEmpty;
   }).toList(growable: false);
 
-  pw.Widget footerLine(String label, pw.Widget value) => pw.Row(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          pw.SizedBox(width: 146, child: text(label, size: 9, heavy: true)),
-          pw.SizedBox(width: 10),
-          pw.Expanded(child: value),
-        ],
+  const footerSize = 7.8;
+  const groupGap = 10.0;
+  const labelGap = 3.0;
+  const linkGap = 5.0;
+
+  String singleLine(String value) =>
+      value.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  _FooterGroup group(
+    String label,
+    List<String> values, {
+    bool ltr = false,
+    bool links = false,
+  }) =>
+      (label: label, values: values, ltr: ltr, links: links);
+
+  final contacts = [
+    if (invoice.address case final address?)
+      group(t('العنوان:', 'Address:'), [singleLine(address)]),
+    if (invoice.phones.isNotEmpty)
+      group(
+        t('الهاتف:', 'Phone:'),
+        invoice.phones.map(singleLine).toList(),
+        ltr: true,
+      ),
+  ];
+  final identity = [
+    if (safeLinks.isNotEmpty)
+      group(t('روابط:', 'Links:'), safeLinks, ltr: true, links: true),
+    group(t('المحاسب:', 'Issued by:'), [singleLine(invoice.issuer ?? unset)]),
+  ];
+  if (contacts.isEmpty && safeLinks.isEmpty) {
+    contacts.add(
+      group('', [t('بيانات التواصل غير مسجلة', 'No contact details recorded')]),
+    );
+  }
+
+  pw.Widget footer(pw.Context _) => pw.Container(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        color: cream,
+        child: pw.LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints!.maxWidth;
+            pw.Text small(
+              String value, {
+              bool ltr = false,
+              bool label = false,
+              bool link = false,
+            }) =>
+                text(
+                  value,
+                  size: footerSize,
+                  forceLtr: ltr,
+                  heavy: label,
+                  color: link ? forest : (label ? muted : ink),
+                  oneLine: true,
+                );
+            double measure(pw.Text item) {
+              item.layout(context, const pw.BoxConstraints());
+              return item.box!.width;
+            }
+
+            // The display URL may be shortened, but the PDF link keeps the full destination.
+            String visibleLink(String link) =>
+                link.substring('https://'.length);
+            double labelWidth(_FooterGroup g) => g.label.isEmpty
+                ? 0
+                : measure(small(g.label, label: true)) + labelGap;
+            double ideal(_FooterGroup g) =>
+                labelWidth(g) +
+                (g.links
+                    ? g.values.fold<double>(
+                          0,
+                          (n, v) =>
+                              n + measure(small(visibleLink(v), ltr: true)),
+                        ) +
+                        linkGap * (g.values.length - 1)
+                    : measure(small(g.values.join(' / '), ltr: g.ltr)));
+
+            String fit(String value, double budget, {bool ltr = false}) {
+              double widthOf(String value) => measure(small(value, ltr: ltr));
+              if (widthOf(value) <= budget) return value;
+              const suffix = '...';
+              if (widthOf(suffix) > budget) return '';
+              final letters = value.runes.toList();
+              var low = 0;
+              var high = letters.length;
+              while (low < high) {
+                final middle = (low + high + 1) ~/ 2;
+                final candidate = String.fromCharCodes(
+                  letters.take(middle),
+                ).trimRight();
+                if (widthOf('$candidate$suffix') <= budget) {
+                  low = middle;
+                } else {
+                  high = middle - 1;
+                }
+              }
+              return '${String.fromCharCodes(letters.take(low)).trimRight()}$suffix';
+            }
+
+            pw.Widget cell(_FooterGroup g, double space) {
+              final budget = math.max(0.0, space - labelWidth(g) - .2);
+              final items = <pw.Widget>[];
+              if (g.links) {
+                final each = math.max(
+                  0.0,
+                  (budget - linkGap * (g.values.length - 1)) / g.values.length,
+                );
+                final showFullLabels = ideal(g) <= space;
+                for (final (index, link) in g.values.indexed) {
+                  if (items.isNotEmpty) items.add(pw.SizedBox(width: linkGap));
+                  final full = visibleLink(link);
+                  final display =
+                      showFullLabels || measure(small(full, ltr: true)) <= each
+                          ? full
+                          : fit('${index + 1}. $full', each, ltr: true);
+                  items.add(
+                    pw.UrlLink(
+                      destination: link,
+                      child: small(display, ltr: true, link: true),
+                    ),
+                  );
+                }
+              } else {
+                var value = g.ltr ? '...' : g.values.single;
+                if (g.ltr) {
+                  // Keep complete numbers where possible. Mark when some are left out.
+                  for (var n = g.values.length; n > 0; n--) {
+                    final more = n == g.values.length
+                        ? ''
+                        : ' (+${g.values.length - n})';
+                    final candidate = '${g.values.take(n).join(' / ')}$more';
+                    if (measure(small(candidate, ltr: true)) <= budget) {
+                      value = candidate;
+                      break;
+                    }
+                  }
+                }
+                items.add(small(fit(value, budget, ltr: g.ltr), ltr: g.ltr));
+              }
+              return pw.Row(
+                mainAxisSize: pw.MainAxisSize.min,
+                children: [
+                  if (g.label.isNotEmpty) ...[
+                    small(g.label, label: true),
+                    pw.SizedBox(width: labelGap),
+                  ],
+                  ...items,
+                ],
+              );
+            }
+
+            pw.Widget line(List<_FooterGroup> groups, List<double> widths) =>
+                pw.Row(
+                  children: [
+                    for (var i = 0; i < groups.length; i++) ...[
+                      if (i != 0) pw.SizedBox(width: groupGap),
+                      cell(groups[i], widths[i]),
+                    ],
+                  ],
+                );
+            List<double> twoWidths(List<_FooterGroup> groups) {
+              if (groups.length == 1) return [width];
+              final available = width - groupGap;
+              final second = groups[1];
+              // Reserve room for the first phone in full, even with a long address.
+              final smallestSecond = second.ltr && !second.links
+                  ? labelWidth(second) +
+                      1 +
+                      measure(small(
+                          '${second.values.first}${second.values.length == 1 ? '' : ' (+${second.values.length - 1})'}',
+                          ltr: true))
+                  : 0.0;
+              final first = math.min(
+                math.min(ideal(groups[0]) + 1,
+                    math.max(available * .55, available - ideal(second) - 1)),
+                available - math.min(smallestSecond, available * .65),
+              );
+              return [first, available - first];
+            }
+
+            final all = [...contacts, ...identity];
+            final fitWidths = all.map((g) => ideal(g) + 1).toList();
+            if (fitWidths.reduce((a, b) => a + b) +
+                    groupGap * (all.length - 1) <=
+                width) {
+              return line(all, fitWidths);
+            }
+            return pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+              children: [
+                if (contacts.isNotEmpty) line(contacts, twoWidths(contacts)),
+                if (contacts.isNotEmpty) pw.SizedBox(height: 2),
+                line(identity, twoWidths(identity)),
+              ],
+            );
+          },
+        ),
+      );
+
+  String lineLabel(String kind) => switch (kind) {
+        'tuition' => t('الرسوم الدراسية', 'Tuition'),
+        'transport' => t('رسوم النقل', 'Transport'),
+        'vat' => t('ضريبة القيمة المضافة', 'VAT'),
+        _ => t('رسوم إضافية', 'Additional fee'),
+      };
+  final legacy = invoice.lines.isEmpty && !invoice.additional;
+  final amounts = invoice.lines.isNotEmpty
+      ? invoice.lines
+          .map((line) => (lineLabel(line.kind), line.amount))
+          .toList()
+      : [
+          (
+            invoice.additional
+                ? lineLabel('additional_fee')
+                : t('إجمالي الرسوم', 'School fees, aggregate'),
+            invoice.gross ?? invoice.net
+          )
+        ];
+  final headers = [
+    t('م', 'No.'),
+    t('اسم البند', 'Fee item'),
+    t('المبلغ', 'Amount')
+  ];
+  const columns = [0.55, 4.0, 2.0];
+  pw.TableRow tableRow(List<String> values, {bool heading = false}) {
+    final cells = [
+      for (final (i, value) in values.indexed)
+        pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          child: text(value,
+              size: heading ? 9 : 10,
+              heavy: heading || i == 2,
+              color: heading ? forest : ink,
+              alignment: i == 1 ? align : pw.TextAlign.center),
+        ),
+    ];
+    return pw.TableRow(
+      repeat: heading,
+      decoration: heading ? const pw.BoxDecoration(color: tableHeader) : null,
+      verticalAlignment: pw.TableCellVerticalAlignment.middle,
+      children: arabic ? cells.reversed.toList() : cells,
+    );
+  }
+
+  pw.Widget meta(String label, String value) => pw.Expanded(
+        child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              text(label, size: 8, color: muted),
+              pw.SizedBox(height: 2),
+              text(value, size: 10, heavy: true),
+            ]),
+      );
+  pw.Widget summary(String label, String value, {bool accent = false}) =>
+      pw.Container(
+        color: accent ? tableHeader : PdfColors.white,
+        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        child: pw.Row(children: [
+          pw.Expanded(
+              child: text(label,
+                  size: 10, heavy: accent, color: accent ? forest : muted)),
+          pw.SizedBox(width: 8),
+          text(value, size: 10, heavy: true, color: accent ? forest : ink),
+        ]),
       );
 
   final doc = pw.Document(title: invoice.number);
@@ -209,121 +487,125 @@ Future<Uint8List> buildInvoicePdf(
     pageFormat: format,
     margin: const pw.EdgeInsets.all(32),
     textDirection: arabic ? pw.TextDirection.rtl : pw.TextDirection.ltr,
-    footer: (_) => pw.Container(
-      padding: const pw.EdgeInsets.all(10),
-      color: cream,
-      child: pw
-          .Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-        footerLine(
-            t('العنوان', 'Address'), text(invoice.address ?? unset, size: 9)),
-        footerLine(
-            t('أرقام الهاتف', 'Phone numbers'),
-            invoice.phones.isEmpty
-                ? text(unset, size: 9)
-                : pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-                    children: [
-                      for (final phone in invoice.phones)
-                        text(phone, size: 9, forceLtr: true),
-                    ],
-                  )),
-        footerLine(
-            t('التواصل الاجتماعي', 'Social media'),
-            safeLinks.isEmpty
-                ? text(unset, size: 9)
-                : pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-                    children: [
-                        for (final link in safeLinks)
-                          pw.UrlLink(
-                              destination: link,
-                              child: pw.Column(
-                                crossAxisAlignment:
-                                    pw.CrossAxisAlignment.stretch,
-                                children: [
-                                  for (var start = 0;
-                                      start < link.length;
-                                      start += 52)
-                                    text(
-                                        link.substring(start,
-                                            math.min(start + 52, link.length)),
-                                        size: 8.5,
-                                        color: forest,
-                                        forceLtr: true),
-                                ],
-                              )),
-                      ])),
-        footerLine(t('المحاسب الذي أصدر الفاتورة', 'Issued by'),
-            text(invoice.issuer ?? unset, size: 9)),
-        pw.SizedBox(height: 5),
-        text(
-            t('نسخة من الفاتورة، وليست إيصال دفع.',
-                'Invoice copy. This is not a payment receipt.'),
-            size: 9,
-            color: muted),
-      ]),
-    ),
+    footer: footer,
     build: (_) => [
-      pw.Container(
-        width: double.infinity,
-        color: forest,
-        padding: const pw.EdgeInsets.symmetric(vertical: 18, horizontal: 16),
-        child: pw.Row(children: [
-          pw.Container(
-            width: 66,
-            height: 58,
-            color: PdfColors.white,
-            padding: const pw.EdgeInsets.all(5),
-            alignment: pw.Alignment.center,
-            child: logo == null
-                ? text(t('شعار المدرسة', 'School logo'),
-                    size: 9, color: muted, alignment: pw.TextAlign.center)
-                : pw.Image(logo, fit: pw.BoxFit.contain),
-          ),
-          pw.SizedBox(width: 14),
-          pw.Expanded(
-              child: pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-                  children: [
-                text(
-                    invoice.institution ??
-                        t('اسم المدرسة غير مسجل', 'School name not provided'),
-                    size: 18,
-                    heavy: true,
-                    color: PdfColors.white),
-                pw.SizedBox(height: 4),
-                text(title, size: 22, heavy: true, color: PdfColors.white),
-                text(t('رقم الفاتورة', 'Invoice number'),
-                    size: 9, color: PdfColors.white),
-                text(invoice.number,
-                    size: 12, heavy: true, color: PdfColors.white),
-              ])),
-        ]),
-      ),
+      pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+        pw.Container(
+          width: 67,
+          height: 62,
+          decoration: pw.BoxDecoration(border: pw.Border.all(color: rule)),
+          padding: const pw.EdgeInsets.all(5),
+          alignment: pw.Alignment.center,
+          child: logo == null
+              ? text(t('شعار المدرسة', 'School logo'),
+                  size: 9, color: muted, alignment: pw.TextAlign.center)
+              : pw.Image(logo, fit: pw.BoxFit.contain),
+        ),
+        pw.SizedBox(width: 16),
+        pw.Expanded(
+            child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+                children: [
+              text(title, size: 29, heavy: true, color: forest),
+              text(
+                  invoice.institution ??
+                      t('اسم المدرسة غير مسجل', 'School name not provided'),
+                  size: 12,
+                  heavy: true),
+            ])),
+        pw.SizedBox(width: 14),
+        pw.Container(width: 77, height: 8, color: tableHeader),
+      ]),
       pw.SizedBox(height: 12),
-      if (invoice.student case final student?)
-        row(t('الطالب', 'Student'), student),
-      if (invoice.branch case final branch?) row(t('الفرع', 'Branch'), branch),
-      if (invoice.year case final year?)
-        row(t('العام الدراسي', 'School year'), year),
-      if (invoice.issued case final date?)
-        row(t('تاريخ الإصدار', 'Issue date'), date),
-      if (invoice.due case final date?)
-        row(t('آخر موعد للدفع', 'Payment due'), date),
-      if (invoice.additional)
-        row(t('نوع الفاتورة', 'Invoice type'),
-            t('رسوم إضافية', 'Additional fees')),
-      if (status != null) row(t('حالة الفاتورة', 'Invoice status'), status),
-      pw.SizedBox(height: 14),
-      if (invoice.gross != null)
-        row(t('المبلغ قبل الخصم', 'Amount before discount'),
-            money(invoice.gross)),
-      if (invoice.discount != null)
-        row(t('الخصم', 'Discount'), money(invoice.discount)),
-      row(t('إجمالي الفاتورة', 'Invoice total'), money(invoice.net)),
-      row(t('المبلغ المدفوع', 'Paid'), money(invoice.paid)),
-      row(t('المبلغ المتبقي', 'Remaining'), money(invoice.remaining),
-          strong: true),
+      pw.Container(height: 2, color: tableHeader),
+      pw.SizedBox(height: 12),
+      pw.Row(children: [
+        meta(t('رقم الفاتورة', 'Invoice no.'), invoice.number),
+        meta(t('تاريخ الإصدار', 'Issue date'), invoice.issued ?? unset),
+        if (invoice.due case final date?)
+          meta(t('آخر موعد للدفع', 'Payment due'), date),
+      ]),
+      pw.SizedBox(height: 10),
+      if (invoice.student != null ||
+          invoice.branch != null ||
+          invoice.year != null)
+        pw.Row(children: [
+          if (invoice.student case final student?)
+            meta(t('الطالب', 'Student'), student),
+          if (invoice.branch case final branch?)
+            meta(t('الفرع', 'Branch'), branch),
+          if (invoice.year case final year?)
+            meta(t('العام الدراسي', 'School year'), year),
+        ]),
+      pw.SizedBox(height: 18),
+      pw.Table(
+        border: const pw.TableBorder(
+            horizontalInside: pw.BorderSide(color: rule, width: .65),
+            bottom: pw.BorderSide(color: rule, width: .65)),
+        columnWidths: {
+          for (var i = 0; i < columns.length; i++)
+            i: pw.FlexColumnWidth(
+                arabic ? columns[columns.length - 1 - i] : columns[i])
+        },
+        children: [
+          tableRow(headers, heading: true),
+          for (final (index, item) in amounts.indexed)
+            tableRow(['${index + 1}', item.$1, money(item.$2)]),
+        ],
+      ),
+      if (legacy) ...[
+        pw.SizedBox(height: 6),
+        text(
+            t('لم تُسجّل تفاصيل البنود لهذه الفاتورة.',
+                'Item details were not recorded for this invoice.'),
+            size: 8,
+            color: muted),
+      ],
+      pw.SizedBox(height: 13),
+      pw.Align(
+        alignment: arabic ? pw.Alignment.centerLeft : pw.Alignment.centerRight,
+        child: pw.SizedBox(
+            width: 220,
+            child: pw.Column(children: [
+              if (invoice.discount != null && invoice.discount != 0)
+                summary(t('الخصم', 'Discount'), money(invoice.discount)),
+              summary(t('المجموع', 'Invoice total'), money(invoice.net),
+                  accent: true),
+              summary(t('المبلغ المدفوع', 'Paid'), money(invoice.paid)),
+              summary(
+                  t('المبلغ المتبقي', 'Remaining'), money(invoice.remaining),
+                  accent: true),
+            ])),
+      ),
+      pw.SizedBox(height: 13),
+      if (invoice.gross != null &&
+          invoice.net != null &&
+          invoice.gross! - (invoice.discount ?? 0) != invoice.net)
+        text(
+            t('المجموع الحالي بحسب سجل الفاتورة بعد التسويات.',
+                'Current total follows the recorded invoice after adjustments.'),
+            size: 8,
+            color: muted),
+      if (status != null)
+        text(t('حالة الفاتورة: $status', 'Status: $status'),
+            size: 9, color: muted),
+      pw.SizedBox(height: 5),
+      text(
+          t('نسخة من الفاتورة، وليست إيصال دفع.',
+              'Invoice copy. This is not a payment receipt.'),
+          size: 8,
+          color: muted),
+      pw.SizedBox(height: 22),
+      pw.Align(
+        alignment: arabic ? pw.Alignment.centerLeft : pw.Alignment.centerRight,
+        child: pw.SizedBox(
+            width: 151,
+            child: pw.Row(children: [
+              text(t('يعتمد:', 'Approved by:'), size: 10, heavy: true),
+              pw.SizedBox(width: 7),
+              pw.Expanded(child: pw.Container(height: 1, color: rule)),
+            ])),
+      ),
     ],
   ));
   return doc.save();

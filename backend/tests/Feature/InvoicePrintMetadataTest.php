@@ -127,11 +127,13 @@ final class InvoicePrintMetadataTest extends TestCase
         ];
         $this->withToken($this->token('accountant'))->getJson('/api/v1/invoices')->assertOk()
             ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $id)
-            ->assertJsonPath('data.0.issued_by_name', null)->assertJsonPath('data.0.print_contact', $expected)
+            ->assertJsonPath('data.0.issued_by_name', null)->assertJsonPath('data.0.print_lines', [])
+            ->assertJsonPath('data.0.print_contact', $expected)
             ->assertDontSee('Branch two secret marker QA');
         $this->withToken($this->token('guardian'))->getJson('/api/v1/portal/overview')->assertOk()
             ->assertJsonCount(1, 'invoices')->assertJsonPath('invoices.0.id', $id)
-            ->assertJsonPath('invoices.0.issued_by_name', null)->assertJsonPath('invoices.0.print_contact', $expected)
+            ->assertJsonPath('invoices.0.issued_by_name', null)->assertJsonPath('invoices.0.print_lines', [])
+            ->assertJsonPath('invoices.0.print_contact', $expected)
             ->assertDontSee('QA-OTHER-2')->assertDontSee('Branch two secret marker QA');
 
         // Clearing all branch fields inherits the three school defaults.
@@ -140,6 +142,42 @@ final class InvoicePrintMetadataTest extends TestCase
         $this->assertSame('School address QA', $legacy->print_contact['address']);
         $this->assertSame(['https://example.invalid/school'], $legacy->print_contact['social_links']);
         $this->assertNull($legacy->issued_by_name);
+    }
+
+    public function test_fee_lines_are_captured_once_and_do_not_rebuild_from_current_fees(): void
+    {
+        $this->seed(InitialErpSeeder::class);
+        $fees = DB::table('fee_structures')->where('branch_id', 1)->where('grade_level', 'الثالث الثانوي');
+        $fees->update(['tuition_amount' => '200.00', 'transport_fee' => '25.40']);
+        DB::table('students')->where('id', 1)->update(['sibling_discount_percent' => 5]);
+        DB::table('financial_settings')->insert(['branch_id' => 1, 'tax_vat_percent' => 10]);
+        $this->withToken($this->token('accountant'));
+        $withTransport = $this->postJson('/api/v1/invoices', ['student_id' => 1, 'include_transport' => true])
+            ->assertCreated()->assertJsonPath('net_amount', 236.94)->json('id');
+        $expected = [
+            ['kind' => 'tuition', 'amount' => '200.00'],
+            ['kind' => 'transport', 'amount' => '25.40'],
+            ['kind' => 'vat', 'amount' => '21.54'],
+        ];
+        $record = DB::table('invoices')->find($withTransport);
+        $this->assertSame($expected, json_decode($record->print_lines, true));
+        $this->assertEquals(246.94, $record->gross_amount);
+        $this->assertEquals(10.00, $record->discount_amount);
+        $this->assertEquals(0, $record->paid_amount);
+
+        $fees->update(['tuition_amount' => '125.25', 'transport_fee' => '1.00']);
+        DB::table('financial_settings')->where('branch_id', 1)->update(['tax_vat_percent' => 0]);
+        $this->postJson('/api/v1/invoices', [
+            'student_id' => 1, 'include_transport' => false,
+            'print_lines' => [['kind' => 'tuition', 'amount' => '0.01']],
+        ])->assertCreated();
+        $new = [['kind' => 'tuition', 'amount' => '125.25']];
+        $this->getJson('/api/v1/invoices')->assertOk()
+            ->assertJsonPath('data.0.print_lines', $new)
+            ->assertJsonPath('data.1.id', $withTransport)->assertJsonPath('data.1.print_lines', $expected);
+        $this->withToken($this->token('guardian'))->getJson('/api/v1/portal/overview')->assertOk()
+            ->assertJsonPath('invoices.0.print_lines', $new)->assertJsonPath('invoices.1.print_lines', $expected);
+        $this->assertDatabaseCount('payments', 0);
     }
 
     public function test_standard_and_extra_fee_invoices_snapshot_the_authenticated_issuer(): void
@@ -167,6 +205,8 @@ final class InvoicePrintMetadataTest extends TestCase
         $this->assertDatabaseCount('payments', 0);
         $this->withToken($this->token('guardian'))->getJson('/api/v1/portal/overview')->assertOk()
             ->assertJsonPath('invoices.0.issued_by_name', $finance->name)
+            ->assertJsonPath('invoices.0.print_lines', [['kind' => 'additional_fee', 'amount' => '20.10']])
+            ->assertDontSee('Extra fee QA')
             ->assertJsonPath('invoices.1.issued_by_name', $accountant->name);
     }
 }
