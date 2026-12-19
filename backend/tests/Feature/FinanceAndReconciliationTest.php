@@ -115,13 +115,12 @@ class FinanceAndReconciliationTest extends TestCase
         $this->withToken($finToken)->postJson("/api/v1/bank-payments/{$draft}/confirm", ['statement_id' => $statement])
             ->assertOk()->assertJsonPath('match_status', 'matched');
 
+        // The legacy rollover mistook unpaid receivables for income; it cannot run now.
         $this->withToken($finToken)->postJson('/api/v1/fiscal-closings/close-year', [
-            'branch_id' => 1,
-            'closed_year' => '2026-2027',
-            'next_year' => '2027-2028',
-        ])->assertStatus(201)->assertJsonPath('total_carried_balance', 750000);
-
-        $this->assertEquals(750000, (float) DB::table('students')->where('id', 1)->value('opening_balance'));
+            'branch_id' => 1, 'closed_year' => '2026-2027', 'next_year' => '2027-2028',
+        ])->assertUnprocessable();
+        $this->assertEquals(0, (float) DB::table('students')->where('id', 1)->value('opening_balance'));
+        $this->assertDatabaseCount('fiscal_closings', 0);
     }
 
     public function test_financial_settings_drive_payroll_and_stakeholder_reports_respect_roles(): void
