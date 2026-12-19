@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:madar_ui/madar_ui.dart';
+import '../main.dart';
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 
@@ -67,9 +69,22 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ReviewTheme(
+    preferences: staffUiPreferences, lightTheme: AppTheme.light,
+    child: Builder(builder: _buildAttendance),
+  );
+
+  Widget _buildAttendance(BuildContext context) {
+    final palette = ReviewPalette.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text('الحضور والغياب اليومي للطلاب — $_today')),
+      appBar: AppBar(title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(tr(context, 'حضور الطلاب', 'Student attendance')),
+          Text(_today, textDirection: TextDirection.ltr,
+            style: const TextStyle(fontSize: 12)),
+        ],
+      )),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
@@ -77,14 +92,14 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(_error!, style: const TextStyle(color: AppTheme.error)),
+                      Text(_error!, style: TextStyle(color: palette.error)),
                       const SizedBox(height: 12),
-                      FilledButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('إعادة المحاولة')),
+                      FilledButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: Text(tr(context, 'إعادة المحاولة', 'Retry'))),
                     ],
                   ),
                 )
               : _students.isEmpty
-                  ? const Center(child: Text('لا يوجد طلاب مسجلون في هذا النطاق.'))
+                  ? Center(child: Text(tr(context, 'لا يوجد طلاب مسجلون في هذا النطاق.', 'No students in this scope.')))
                   : ListView.separated(
                       padding: const EdgeInsets.all(20),
                       itemCount: _students.length,
@@ -109,15 +124,36 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                     Text(s['grade_level']?.toString() ?? ''),
                                   ],
                                 ),
-                                SegmentedButton<String>(
-                                  segments: const [
-                                    ButtonSegment(value: 'present', label: Text('حاضر')),
-                                    ButtonSegment(value: 'absent', label: Text('غائب')),
-                                    ButtonSegment(value: 'late', label: Text('متأخر')),
-                                    ButtonSegment(value: 'excused', label: Text('بعذر')),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    for (final status in {
+                                      'present': tr(context, 'حاضر', 'Present'),
+                                      'absent': tr(context, 'غائب', 'Absent'),
+                                      'late': tr(context, 'متأخر', 'Late'),
+                                      'excused': tr(context, 'بعذر', 'Excused'),
+                                    }.entries)
+                                      Semantics(
+                                        selected: current == status.key,
+                                        child: OutlinedButton(
+                                          style: OutlinedButton.styleFrom(
+                                            minimumSize: const Size(48, 48),
+                                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                            backgroundColor: current == status.key ? palette.forestTint : null,
+                                            foregroundColor: current == status.key ? palette.academicFg : null,
+                                          ),
+                                          onPressed: () { if (current != status.key) _mark(id, status.key); },
+                                          child: current == status.key
+                                              ? Row(mainAxisSize: MainAxisSize.min, children: [
+                                                  const Icon(Icons.check, size: 16),
+                                                  const SizedBox(width: 4),
+                                                  Flexible(child: Text(status.value)),
+                                                ])
+                                              : Text(status.value),
+                                        ),
+                                      ),
                                   ],
-                                  selected: {current},
-                                  onSelectionChanged: (val) => _mark(id, val.first),
                                 ),
                               ],
                             ),

@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:madar_ui/madar_ui.dart';
+import '../main.dart';
 import '../services/api_client.dart';
 import '../services/biometric_auth_service.dart';
 import '../theme/app_theme.dart';
@@ -18,7 +21,8 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordCtrl = TextEditingController();
   bool _loading = false;
   String? _error;
-  String _institutionName = 'مدار الأفرع';
+  String? _localError;
+  String? _institutionName;
   String? _logoUrl;
   bool _biometricsAvailable = false;
   bool _hasSavedBiometrics = false;
@@ -73,13 +77,14 @@ class _LoginScreenState extends State<LoginScreen> {
     final email = (overrideEmail ?? _emailCtrl.text).trim();
     final password = overridePassword ?? _passwordCtrl.text;
     if (email.isEmpty || password.isEmpty) {
-      setState(() => _error = 'يرجى إدخال البريد الإلكتروني وكلمة المرور.');
+      setState(() { _error = null; _localError = 'fields'; });
       return;
     }
 
     setState(() {
       _loading = true;
       _error = null;
+      _localError = null;
     });
     try {
       final data = await ApiClient.instance.login(email, password);
@@ -88,7 +93,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ApiClient.instance.logout();
         if (!mounted) return;
         setState(() {
-          _error = 'هذا التطبيق مخصص للإدارة والمعلمين والموظفين. يرجى استخدام تطبيق بوابة أولياء الأمور والطلاب.';
+          _localError = 'role';
         });
         return;
       }
@@ -106,7 +111,7 @@ class _LoginScreenState extends State<LoginScreen> {
         if (!changed) {
           ApiClient.instance.logout();
           if (mounted) {
-            setState(() => _error = 'يجب تعيين كلمة مرور جديدة عند أول استخدام قبل الدخول للنظام.');
+            setState(() => _localError = 'passwordChange');
           }
           return;
         }
@@ -116,6 +121,8 @@ class _LoginScreenState extends State<LoginScreen> {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => const DashboardScreen()),
       );
+    } on TimeoutException {
+      if (mounted) setState(() => _localError = 'timeout');
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
@@ -125,7 +132,21 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ReviewTheme(
+    preferences: staffUiPreferences,
+    lightTheme: AppTheme.light,
+    child: Builder(builder: _buildForm),
+  );
+
+  Widget _buildForm(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final error = switch (_localError) {
+      'fields' => tr(context, 'يرجى إدخال البريد الإلكتروني وكلمة المرور.', 'Enter your email and password.'),
+      'role' => tr(context, 'هذا التطبيق مخصص للموظفين. استخدم بوابة الأسرة والطالب.', 'Use the family and student app for guardian or student sign-in.'),
+      'passwordChange' => tr(context, 'عيّن كلمة مرور جديدة قبل الدخول.', 'Set a new password before signing in.'),
+      'timeout' => tr(context, 'الخادم ما رد في الوقت المحدد. تحقق من الاتصال وحاول تاني.', 'The server did not respond in time. Check your connection and try again.'),
+      _ => _error,
+    };
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -145,23 +166,33 @@ class _LoginScreenState extends State<LoginScreen> {
                           InstitutionLogo(logoUrl: _logoUrl, size: 48),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: Text(_institutionName, style: Theme.of(context).textTheme.headlineMedium),
+                            child: Text(_institutionName ?? tr(context, 'مدار الأفرع', 'Madar ERP'), style: Theme.of(context).textTheme.headlineMedium),
                           ),
                         ],
                       ),
                       const SizedBox(height: 8),
-                      const Text('بوابة الإدارة والكادر التعليمي والمالي'),
+                      Text(tr(context, 'بوابة الإدارة والكادر التعليمي والمالي', 'Administration, teaching and finance staff')),
                       const SizedBox(height: 20),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          onPressed: _loading ? null : () => showUiPreferences(context, staffUiPreferences, AppTheme.light),
+                          icon: const Icon(Icons.settings_outlined),
+                          label: Text(tr(context, 'اللغة والمظهر', 'Language and appearance')),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
                       TextField(
                         controller: _emailCtrl,
                         keyboardType: TextInputType.emailAddress,
-                        decoration: const InputDecoration(labelText: 'البريد الإلكتروني'),
+                        textDirection: TextDirection.ltr,
+                        decoration: InputDecoration(labelText: tr(context, 'البريد الإلكتروني', 'Email')),
                       ),
                       const SizedBox(height: 12),
                       TextField(
                         controller: _passwordCtrl,
                         obscureText: true,
-                        decoration: const InputDecoration(labelText: 'كلمة المرور'),
+                        decoration: InputDecoration(labelText: tr(context, 'كلمة المرور', 'Password')),
                         onSubmitted: (_) => _submit(),
                       ),
                       if (_biometricsAvailable)
@@ -170,11 +201,11 @@ class _LoginScreenState extends State<LoginScreen> {
                           dense: true,
                           value: _rememberBiometrics,
                           onChanged: _loading ? null : (v) => setState(() => _rememberBiometrics = v ?? false),
-                          title: const Text('تفعيل الدخول بالمقاييس الحيوية (البصمة / الوجه)', style: TextStyle(fontSize: 13)),
+                          title: Text(tr(context, 'تفعيل الدخول بالمقاييس الحيوية (البصمة / الوجه)', 'Enable fingerprint or face sign-in'), style: const TextStyle(fontSize: 13)),
                         ),
-                      if (_error != null) ...[
+                      if (error != null) ...[
                         const SizedBox(height: 12),
-                        Text(_error!, style: const TextStyle(color: AppTheme.error, fontSize: 13)),
+                        Text(error, style: TextStyle(color: colors.error, fontSize: 13)),
                       ],
                       const SizedBox(height: 20),
                       FilledButton(
@@ -186,7 +217,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 width: 18,
                                 child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                               )
-                            : const Text('دخول للنظام'),
+                            : Text(tr(context, 'دخول للنظام', 'Sign in')),
                       ),
                       if (_biometricsAvailable && _hasSavedBiometrics) ...[
                         const SizedBox(height: 10),
@@ -200,7 +231,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   }
                                 },
                           icon: const Icon(Icons.fingerprint),
-                          label: const Text('الدخول بالبصمة / الوجه'),
+                          label: Text(tr(context, 'الدخول بالبصمة / الوجه', 'Sign in with fingerprint or face')),
                         ),
                       ],
                     ],
