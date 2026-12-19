@@ -159,7 +159,9 @@ class AdminWebDashboardTest extends TestCase
 
         // Super admin sees branch 2 student & approves branch 2 notice
         $this->get('/admin/branches')->assertStatus(200)->assertSee('طالب أم درمان التجريبي');
-        $this->get('/admin/finance')->assertStatus(200)->assertSee('BNK-OMD-777');
+        $this->get('/admin/finance')->assertOk()->assertDontSee('BNK-OMD-777');
+        $this->post("/admin/payment-notices/{$branch2NoticeId}/approve")->assertForbidden();
+        $this->get('/admin/finance?branch_id='.$branch2Id)->assertOk()->assertSee('BNK-OMD-777');
 
         $this->post("/admin/payment-notices/{$branch2NoticeId}/approve")
             ->assertRedirect('/admin/finance')->assertSessionHas('error_msg');

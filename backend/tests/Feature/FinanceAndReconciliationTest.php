@@ -137,7 +137,7 @@ class FinanceAndReconciliationTest extends TestCase
 
         $draft = DB::table('pending_bank_payments')->where('reference_no', 'BNK-771001')->value('id');
         $statement = DB::table('bank_statements')->where('reference_no', 'BNK-771001')->value('id');
-        $this->withToken($finToken)->postJson("/api/v1/bank-payments/{$draft}/confirm", ['statement_id' => $statement])
+        $this->withToken($finToken)->postJson("/api/v1/bank-payments/{$draft}/confirm", ['statement_id' => $statement, 'branch_id' => 1])
             ->assertOk()->assertJsonPath('match_status', 'matched');
 
         // The legacy rollover mistook unpaid receivables for income; it cannot run now.

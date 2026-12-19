@@ -19,6 +19,7 @@ class FinanceCreditAndPeriodLockTest extends TestCase
         $this->withToken($this->postJson('/api/v1/auth/login', [
             'email' => "$role@madar.edu", 'password' => 'password123',
         ])->assertOk()->json('token'));
+        $this->withHeader('X-Branch-Id', '1');
     }
 
     private function invoice(): int

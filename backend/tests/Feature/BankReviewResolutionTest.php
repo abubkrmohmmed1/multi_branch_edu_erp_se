@@ -14,7 +14,7 @@ class BankReviewResolutionTest extends TestCase
     private function signIn(string $email): void
     {
         $token = $this->postJson('/api/v1/auth/login', ['email' => $email, 'password' => 'password123'])->assertOk()->json('token');
-        $this->withToken($token);
+        $this->withToken($token)->withHeader('X-Branch-Id', '1');
     }
 
     private function statement(array $overrides = []): int
