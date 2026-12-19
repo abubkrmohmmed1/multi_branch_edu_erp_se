@@ -367,7 +367,7 @@ class AdminDashboardController extends Controller
             ->join('students', 'invoices.student_id', '=', 'students.id')
             ->join('guardians', 'payment_notices.guardian_id', '=', 'guardians.id')
             ->join('branches', 'payment_notices.branch_id', '=', 'branches.id')
-            ->when($branchId !== null, fn ($q) => $q->where('payment_notices.branch_id', $branchId))
+            ->where('payment_notices.branch_id', $this->canReconcile($user) ? ($branchId ?? 0) : 0)
             ->when($noticeStatus !== '', fn ($q) => $q->where('payment_notices.status', $noticeStatus))
             ->select(
                 'payment_notices.*',
@@ -375,6 +375,7 @@ class AdminDashboardController extends Controller
                 'invoices.currency_code',
                 'invoices.net_amount as invoice_net_amount',
                 'invoices.paid_amount as invoice_paid_amount',
+                'invoices.state as invoice_state', 'invoices.status as invoice_status',
                 'students.full_name as student_name',
                 'guardians.full_name as guardian_name',
                 'branches.name as branch_name'
@@ -391,6 +392,9 @@ class AdminDashboardController extends Controller
         return view('admin.finance', $this->viewData($request, $user, 'finance', [
             'invoices' => $invoices,
             'notices' => $payments->withNoticeEvidence($notices),
+            'canConfirmManually' => in_array($user->role, ['finance_manager', 'super_admin'], true) && $this->canReconcile($user),
+            'bankBranchMissing' => $branchId === null,
+            'canReconcile' => $this->canReconcile($user),
             'filters' => [
                 'invoice_status' => $invoiceStatus,
                 'notice_status' => $noticeStatus,
@@ -410,7 +414,7 @@ class AdminDashboardController extends Controller
             abort(404, 'إشعار الدفع غير موجود.');
         }
 
-        $this->assertBranchAccess($user, (int) $notice->branch_id);
+        $this->assertBankBranch($request, $user, (int) $notice->branch_id);
 
         $path = $notice->receipt_image_path ?? null;
         if (!$path || !Storage::disk('local')->exists($path)) {
@@ -437,7 +441,7 @@ class AdminDashboardController extends Controller
             return redirect('/admin/finance')->with('error_msg', 'إشعار الدفع غير موجود.');
         }
 
-        $this->assertBranchAccess($user, (int) $notice->branch_id);
+        $this->assertBankBranch($request, $user, (int) $notice->branch_id);
 
         $statementId = filter_var($request->input('statement_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         if ($statementId === false) {
@@ -453,6 +457,53 @@ class AdminDashboardController extends Controller
         }
 
         return redirect('/admin/finance')->with('status_msg', "تم اعتماد الإشعار وإصدار سند القبض ({$result['receipt_number']}) بنجاح.");
+    }
+
+    public function confirmPaymentNoticeManually(Request $request, int $id, BankPaymentService $payments): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        abort_unless(in_array($user->role, ['super_admin', 'finance_manager'], true) && $this->canReconcile($user), 403);
+        $notice = DB::table('payment_notices')->find($id);
+        abort_unless($notice, 404);
+        $this->assertBankBranch($request, $user, (int) $notice->branch_id);
+        $result = $payments->confirmNoticeManually((int) $notice->branch_id, $id, (int) $user->id,
+            $request->validate(BankPaymentService::manualConfirmationRules()));
+
+        return isset($result['error']) ? redirect('/admin/finance')->with('error_msg', $result['error'])
+            : redirect('/admin/finance')->with('status_msg', "تم تأكيد التحصيل يدوياً وإصدار سند القبض ({$result['receipt_number']}). مطابقة الكشف لم تتم بعد.");
+    }
+
+    public function reconcileManualPayment(Request $request, int $id, BankPaymentService $payments): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        abort_unless($this->canReconcile($user), 403);
+        $statement = DB::table('bank_statements')->find($id);
+        abort_unless($statement, 404);
+        $this->assertBankBranch($request, $user, (int) $statement->branch_id);
+        $input = $request->validate(['payment_id' => ['required', 'integer', 'min:1']]);
+        $result = $payments->reconcileManualPayment((int) $statement->branch_id, $id, (int) $input['payment_id'], (int) $user->id);
+
+        return isset($result['error']) ? redirect('/admin/finance')->with('error_msg', $result['error'])
+            : redirect('/admin/finance')->with('status_msg', 'تم ربط بند الكشف بسند القبض الحالي دون ترحيل جديد.');
+    }
+
+    private function canReconcile(object $user): bool
+    {
+        return ($user->branch_id !== null || $this->isGlobalScope($user))
+            && ($user->role === 'super_admin' || in_array('payments.reconcile', PermissionCatalog::permissionsForRole($user->role), true));
+    }
+
+    private function assertBankBranch(Request $request, object $user, int $target): void
+    {
+        abort_unless($this->canReconcile($user), 403);
+        $branch = $this->resolveEffectiveBranchId($request, $user);
+        abort_unless($branch !== null && $branch === $target, 403, 'اختر الفرع الذي يتبع له سجل المطابقة البنكية.');
     }
 
     public function rejectPaymentNotice(Request $request, int $id, BankPaymentService $payments): RedirectResponse
@@ -472,7 +523,7 @@ class AdminDashboardController extends Controller
             return redirect('/admin/finance')->with('error_msg', 'إشعار الدفع غير موجود.');
         }
 
-        $this->assertBranchAccess($user, (int) $notice->branch_id);
+        $this->assertBankBranch($request, $user, (int) $notice->branch_id);
 
         $input = $request->validate(['review_notes' => ['nullable', 'string', 'max:255']]);
         $result = $payments->rejectNotice((int) $notice->branch_id, $id, (int) $user->id, $input['review_notes'] ?? null);
