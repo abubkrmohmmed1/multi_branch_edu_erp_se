@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 import 'interactive_visual_widget.dart';
 
 /// Launches a contextual AI generation dialog that immediately reflects
@@ -190,20 +190,20 @@ Future<bool> showAiQuickReflectDialog(
                   ],
                   if (errorMsg != null) ...[
                     const SizedBox(height: 8),
-                    Text(errorMsg!, style: const TextStyle(color: AppTheme.error, fontSize: 12.5)),
+                    Text(errorMsg!, style: TextStyle(color: ReviewPalette.of(context).error, fontSize: 12.5)),
                   ],
                   if (payload != null) ...[
                     const SizedBox(height: 12),
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: AppTheme.academicBg,
+                        color: ReviewPalette.of(context).academicBg,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('معاينة المخرجات الجاهزة للنشر:', style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.academicFg)),
+                          Text('معاينة المخرجات الجاهزة للنشر:', style: TextStyle(fontWeight: FontWeight.bold, color: ReviewPalette.of(context).academicFg)),
                           const SizedBox(height: 6),
                           if (actionType == 'visual_diagram' || actionType == 'visual_illustration')
                             Builder(builder: (_) {
@@ -300,7 +300,7 @@ Future<bool> showAiQuickReflectDialog(
                         }
                       },
                 icon: generating
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: ReviewPalette.of(context).onPrimaryAction))
                     : const Icon(Icons.auto_awesome_outlined),
                 label: const Text('توليد ومعاينة'),
               )
@@ -340,7 +340,7 @@ Future<bool> showAiQuickReflectDialog(
                         }
                       },
                 icon: approving
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: ReviewPalette.of(context).onPrimaryAction))
                     : const Icon(Icons.check_circle_outline),
                 label: Text(
                   draftGen!['status'] == 'approved'

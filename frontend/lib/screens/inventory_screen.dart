@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 
 class InventoryScreen extends StatefulWidget {
   final int? branchId;
@@ -255,8 +255,8 @@ class _InventoryScreenState extends State<InventoryScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppTheme.skyPrimary,
-        foregroundColor: Colors.white,
+        backgroundColor: ReviewPalette.of(context).skyPrimary,
+        foregroundColor: ReviewPalette.of(context).onPrimaryAction,
         onPressed: _showAddItemDialog,
         icon: const Icon(Icons.add_box_outlined),
         label: const Text('إضافة صنف'),
@@ -278,8 +278,8 @@ class _InventoryScreenState extends State<InventoryScreen> {
                         return Card(
                           child: ListTile(
                             leading: CircleAvatar(
-                              backgroundColor: low ? AppTheme.hrBg : AppTheme.inventoryBg,
-                              child: Icon(Icons.inventory_2_outlined, color: low ? AppTheme.hrFg : AppTheme.inventoryFg),
+                              backgroundColor: low ? ReviewPalette.of(context).hrBg : ReviewPalette.of(context).inventoryBg,
+                              child: Icon(Icons.inventory_2_outlined, color: low ? ReviewPalette.of(context).hrFg : ReviewPalette.of(context).inventoryFg),
                             ),
                             title: Text('${item['name']} (${item['sku']})'),
                             subtitle: Text('الرصيد الحالي: ${item['quantity_on_hand']} • الحد الأدنى: ${item['min_threshold']}'),
@@ -317,9 +317,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
                         final returned = c['status'] == 'returned';
                         return Card(
                           child: ListTile(
-                            leading: const CircleAvatar(
-                              backgroundColor: AppTheme.academicBg,
-                              child: Icon(Icons.laptop_chromebook_outlined, color: AppTheme.academicFg),
+                            leading: CircleAvatar(
+                              backgroundColor: ReviewPalette.of(context).academicBg,
+                              child: Icon(Icons.laptop_chromebook_outlined, color: ReviewPalette.of(context).academicFg),
                             ),
                             title: Text('${c['asset_name']} (${c['asset_tag']})'),
                             subtitle: Text('الموظف: ${c['employee_name']}'),

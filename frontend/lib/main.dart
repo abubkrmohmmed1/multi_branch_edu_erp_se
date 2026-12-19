@@ -27,6 +27,8 @@ class MadarErpApp extends StatelessWidget {
               : 'Madar ERP — Multi-Branch School Management',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
+          darkTheme: reviewDarkTheme,
+          themeMode: staffUiPreferences.mode,
           locale: locale,
           supportedLocales: const [Locale('ar'), Locale('en')],
           localizationsDelegates: const [

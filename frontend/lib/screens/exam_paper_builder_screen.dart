@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 import '../utils/file_saver.dart';
 import '../widgets/ai_quick_reflect_sheet.dart';
 import '../widgets/institution_logo.dart';
@@ -359,8 +359,8 @@ class _ExamPaperBuilderScreenState extends State<ExamPaperBuilderScreen> {
       ),
       floatingActionButton: _canEdit
           ? FloatingActionButton.extended(
-              backgroundColor: AppTheme.skyPrimary,
-              foregroundColor: Colors.white,
+              backgroundColor: ReviewPalette.of(context).skyPrimary,
+              foregroundColor: ReviewPalette.of(context).onPrimaryAction,
               onPressed: _showAddQuestionDialog,
               icon: const Icon(Icons.add),
               label: const Text('إضافة سؤال من القالب'),
@@ -375,9 +375,9 @@ class _ExamPaperBuilderScreenState extends State<ExamPaperBuilderScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.lock_outline, size: 42, color: AppTheme.error),
+                        Icon(Icons.lock_outline, size: 42, color: ReviewPalette.of(context).error),
                         const SizedBox(height: 12),
-                        Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.error)),
+                        Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: ReviewPalette.of(context).error)),
                       ],
                     ),
                   ),
@@ -417,7 +417,7 @@ class _ExamPaperBuilderScreenState extends State<ExamPaperBuilderScreen> {
                               width: double.infinity,
                               padding: const EdgeInsets.all(8),
                               decoration: BoxDecoration(
-                                color: AppTheme.academicBg,
+                                color: ReviewPalette.of(context).academicBg,
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: const Text(
@@ -443,7 +443,7 @@ class _ExamPaperBuilderScreenState extends State<ExamPaperBuilderScreen> {
                                 : 'مغلق: تبقى الورقة مسودة لدى المعلم ولا يمكن لمكتب الامتحانات طباعتها.',
                           ),
                           value: allowPrint,
-                          activeThumbColor: AppTheme.skyPrimary,
+                          activeThumbColor: ReviewPalette.of(context).skyPrimary,
                           onChanged: _toggleExamOfficePrint,
                         ),
                       ),
@@ -515,7 +515,7 @@ class _ExamPaperBuilderScreenState extends State<ExamPaperBuilderScreen> {
                                     padding: const EdgeInsets.only(bottom: 4),
                                     child: Text(
                                       q['section_title'].toString(),
-                                      style: const TextStyle(color: AppTheme.skyPrimary, fontWeight: FontWeight.w600, fontSize: 12),
+                                      style: TextStyle(color: ReviewPalette.of(context).skyPrimary, fontWeight: FontWeight.w600, fontSize: 12),
                                     ),
                                   ),
                                 Row(
@@ -530,7 +530,7 @@ class _ExamPaperBuilderScreenState extends State<ExamPaperBuilderScreen> {
                                     Chip(label: Text('${_templateLabels[type] ?? type} • ${q['marks']} د')),
                                     if (_canEdit)
                                       IconButton(
-                                        icon: const Icon(Icons.delete_outline, color: AppTheme.error),
+                                        icon: Icon(Icons.delete_outline, color: ReviewPalette.of(context).error),
                                         onPressed: () => _deleteQuestion(int.parse(q['id'].toString())),
                                       ),
                                   ],

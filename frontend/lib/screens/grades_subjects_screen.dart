@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 
 class GradesSubjectsScreen extends StatefulWidget {
   final int branchId;
@@ -228,9 +228,9 @@ class _GradesSubjectsScreenState extends State<GradesSubjectsScreen> with Single
         ],
         bottom: TabBar(
           controller: _tabCtrl,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
-          indicatorColor: Colors.white,
+          labelColor: ReviewPalette.of(context).onBar,
+          unselectedLabelColor: ReviewPalette.of(context).onBarMuted,
+          indicatorColor: ReviewPalette.of(context).onBar,
           tabs: [
             Tab(text: 'الصفوف الدراسية (${_grades.length})'),
             Tab(text: 'المواد المسجلة (${_courses.length})'),
@@ -240,8 +240,8 @@ class _GradesSubjectsScreenState extends State<GradesSubjectsScreen> with Single
       floatingActionButton: AnimatedBuilder(
         animation: _tabCtrl,
         builder: (context, _) => FloatingActionButton.extended(
-          backgroundColor: AppTheme.skyPrimary,
-          foregroundColor: Colors.white,
+          backgroundColor: ReviewPalette.of(context).skyPrimary,
+          foregroundColor: ReviewPalette.of(context).onPrimaryAction,
           onPressed: _tabCtrl.index == 0 ? _addGradeDialog : _addSubjectDialog,
           icon: const Icon(Icons.add),
           label: Text(_tabCtrl.index == 0 ? 'إضافة صف' : 'إضافة مادة'),
@@ -281,15 +281,15 @@ class _GradesSubjectsScreenState extends State<GradesSubjectsScreen> with Single
                               final gid = int.tryParse(g['id']?.toString() ?? '');
                               return Card(
                                 child: ListTile(
-                                  leading: const CircleAvatar(
-                                    backgroundColor: AppTheme.academicBg,
-                                    child: Icon(Icons.class_outlined, color: AppTheme.academicFg),
+                                  leading: CircleAvatar(
+                                    backgroundColor: ReviewPalette.of(context).academicBg,
+                                    child: Icon(Icons.class_outlined, color: ReviewPalette.of(context).academicFg),
                                   ),
                                   title: Text(g['name'].toString()),
                                   subtitle: Text('المرحلة: ${g['stage'] ?? 'عام'}'),
                                   trailing: gid != null
                                       ? IconButton(
-                                          icon: const Icon(Icons.delete_outline, color: AppTheme.error),
+                                          icon: Icon(Icons.delete_outline, color: ReviewPalette.of(context).error),
                                           onPressed: () async {
                                             await ApiClient.instance.deleteGrade(gid);
                                             _load();
@@ -310,9 +310,9 @@ class _GradesSubjectsScreenState extends State<GradesSubjectsScreen> with Single
                               final c = _courses[i];
                               return Card(
                                 child: ListTile(
-                                  leading: const CircleAvatar(
-                                    backgroundColor: AppTheme.financeBg,
-                                    child: Icon(Icons.menu_book_outlined, color: AppTheme.financeFg),
+                                  leading: CircleAvatar(
+                                    backgroundColor: ReviewPalette.of(context).financeBg,
+                                    child: Icon(Icons.menu_book_outlined, color: ReviewPalette.of(context).financeFg),
                                   ),
                                   title: Text('${c['subject_name']} — ${c['grade_level']}'),
                                   subtitle: Text('المعلم: ${c['teacher_name']}'),

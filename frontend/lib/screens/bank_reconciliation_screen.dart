@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:madar_ui/madar_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 
 class BankReconciliationScreen extends StatefulWidget {
   final int branchId;
@@ -302,15 +302,15 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                 ),
                 Text(
                   '${notice['bank_name'] ?? ''} • مرجع: ${notice['reference_no'] ?? ''}',
-                  style: const TextStyle(fontSize: 12.5, color: AppTheme.navySecondary),
+                  style: TextStyle(fontSize: 12.5, color: ReviewPalette.of(context).navySecondary),
                 ),
                 const SizedBox(height: 12),
                 Container(
                   height: 320,
                   decoration: BoxDecoration(
-                    color: AppTheme.canvas,
+                    color: ReviewPalette.of(context).canvas,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppTheme.borderPrimary),
+                    border: Border.all(color: ReviewPalette.of(context).borderPrimary),
                   ),
                   child: FutureBuilder<Uint8List>(
                     future: futureBytes,
@@ -324,7 +324,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                             padding: const EdgeInsets.all(16),
                             child: Text(
                               snapshot.error.toString().replaceFirst('Exception: ', ''),
-                              style: const TextStyle(color: AppTheme.error),
+                              style: TextStyle(color: ReviewPalette.of(context).error),
                             ),
                           ),
                         );
@@ -526,7 +526,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                       }
                     },
               child: submitting
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: ReviewPalette.of(context).onPrimaryAction))
                   : const Text('رفع للمطابقة'),
             ),
           ],
@@ -647,9 +647,9 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
         bottom: TabBar(
           controller: _tabCtrl,
           isScrollable: true,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
-          indicatorColor: Colors.white,
+          labelColor: ReviewPalette.of(context).onBar,
+          unselectedLabelColor: ReviewPalette.of(context).onBarMuted,
+          indicatorColor: ReviewPalette.of(context).onBar,
           tabs: [
             Tab(text: 'إشعارات التحويل (${_notices.where((n) => n['status'] == 'pending').length})'),
             const Tab(text: 'كشوف البنك'),
@@ -658,8 +658,8 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppTheme.skyPrimary,
-        foregroundColor: Colors.white,
+        backgroundColor: ReviewPalette.of(context).skyPrimary,
+        foregroundColor: ReviewPalette.of(context).onPrimaryAction,
         onPressed: _showImportDialog,
         icon: const Icon(Icons.upload_file_outlined),
         label: const Text('استيراد بند للمراجعة'),
@@ -759,11 +759,11 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
                         children: [
                           Row(
                             children: [
-                              Expanded(child: _statCard('مطابق', _summary['matched'].toString(), AppTheme.academicBg, AppTheme.academicFg)),
+                              Expanded(child: _statCard('مطابق', _summary['matched'].toString(), ReviewPalette.of(context).academicBg, ReviewPalette.of(context).academicFg)),
                               const SizedBox(width: 12),
-                              Expanded(child: _statCard('غير مسجل', _summary['unmatched'].toString(), AppTheme.hrBg, AppTheme.hrFg)),
+                              Expanded(child: _statCard('غير مسجل', _summary['unmatched'].toString(), ReviewPalette.of(context).hrBg, ReviewPalette.of(context).hrFg)),
                               const SizedBox(width: 12),
-                              Expanded(child: _statCard('للمراجعة', ((_summary['review'] as int? ?? 0) + (_summary['ready'] as int? ?? 0) + (_summary['amount_mismatch'] as int? ?? 0) + (_summary['manual_link_ready'] as int? ?? 0)).toString(), AppTheme.inventoryBg, AppTheme.inventoryFg)),
+                              Expanded(child: _statCard('للمراجعة', ((_summary['review'] as int? ?? 0) + (_summary['ready'] as int? ?? 0) + (_summary['amount_mismatch'] as int? ?? 0) + (_summary['manual_link_ready'] as int? ?? 0)).toString(), ReviewPalette.of(context).inventoryBg, ReviewPalette.of(context).inventoryFg)),
                             ],
                           ),
                           const SizedBox(height: 16),
@@ -835,7 +835,7 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
         children: [
           Text(label, style: TextStyle(color: fg, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
-          Text(val, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppTheme.navyPrimary)),
+          Text(val, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: ReviewPalette.of(context).navyPrimary)),
         ],
       ),
     );

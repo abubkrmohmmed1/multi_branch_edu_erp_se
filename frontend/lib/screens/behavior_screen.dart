@@ -1,7 +1,7 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 
 class BehaviorScreen extends StatefulWidget {
   final int? branchId;
@@ -125,8 +125,8 @@ class _BehaviorScreenState extends State<BehaviorScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('السلوك والملاحظات وتنبيهات الأسرة')),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppTheme.skyPrimary,
-        foregroundColor: Colors.white,
+        backgroundColor: ReviewPalette.of(context).skyPrimary,
+        foregroundColor: ReviewPalette.of(context).onPrimaryAction,
         onPressed: _showAddDialog,
         icon: const Icon(Icons.add_comment_outlined),
         label: const Text('تسجيل ملاحظة'),
@@ -147,17 +147,17 @@ class _BehaviorScreenState extends State<BehaviorScreen> {
                         return Card(
                           child: ListTile(
                             leading: CircleAvatar(
-                              backgroundColor: isPositive ? AppTheme.academicBg : AppTheme.hrBg,
+                              backgroundColor: isPositive ? ReviewPalette.of(context).academicBg : ReviewPalette.of(context).hrBg,
                               child: Icon(
                                 isPositive ? Icons.star_outline : Icons.warning_amber_rounded,
-                                color: isPositive ? AppTheme.academicFg : AppTheme.hrFg,
+                                color: isPositive ? ReviewPalette.of(context).academicFg : ReviewPalette.of(context).hrFg,
                               ),
                             ),
                             title: Text(r['title']?.toString() ?? ''),
                             subtitle: Text('${r['student_name']} • هاتف ولي الأمر: ${r['guardian_phone'] ?? 'غير مسجل'}'),
                             trailing: IconButton(
                               tooltip: 'نسخ رسالة واتساب لولي الأمر',
-                              icon: const Icon(Icons.chat_outlined, color: AppTheme.academicFg),
+                              icon: Icon(Icons.chat_outlined, color: ReviewPalette.of(context).academicFg),
                               onPressed: () {
                                 final msg = 'السلام عليكم، إشعار من المدرسة بخصوص الطالب ${r['student_name']}: ${r['title']}';
                                 Clipboard.setData(ClipboardData(text: msg));

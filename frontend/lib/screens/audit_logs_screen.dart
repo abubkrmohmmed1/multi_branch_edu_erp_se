@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 
 class AuditLogsScreen extends StatefulWidget {
   final int? branchId;
@@ -92,7 +92,7 @@ class _AuditLogsScreenState extends State<AuditLogsScreen> {
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : _error != null
-                    ? Center(child: Text(_error!, style: const TextStyle(color: AppTheme.error)))
+                    ? Center(child: Text(_error!, style: TextStyle(color: ReviewPalette.of(context).error)))
                     : _logs.isEmpty
                         ? const Center(child: Text('لا توجد سجلات مراجعة مطابقة.'))
                         : ListView.separated(
@@ -112,9 +112,9 @@ class _AuditLogsScreenState extends State<AuditLogsScreen> {
 
                               return Card(
                                 child: ListTile(
-                                  leading: const CircleAvatar(
-                                    backgroundColor: AppTheme.academicBg,
-                                    child: Icon(Icons.history_edu, color: AppTheme.academicFg),
+                                  leading: CircleAvatar(
+                                    backgroundColor: ReviewPalette.of(context).academicBg,
+                                    child: Icon(Icons.history_edu, color: ReviewPalette.of(context).academicFg),
                                   ),
                                   title: Text('$actor ($role) — $action'),
                                   subtitle: Text(

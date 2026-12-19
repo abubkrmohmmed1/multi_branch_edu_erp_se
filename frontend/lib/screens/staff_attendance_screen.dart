@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 
 /// Separated Staff Barcode & Daily Attendance Screen (managed strictly by General Director & HR).
 class StaffAttendanceScreen extends StatefulWidget {
@@ -126,9 +126,9 @@ class _StaffAttendanceScreenState extends State<StaffAttendanceScreen> with Sing
         title: Text('حضور الموظفين بالباركود — $_today'),
         bottom: TabBar(
           controller: _tabCtrl,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
-          indicatorColor: Colors.white,
+          labelColor: ReviewPalette.of(context).onBar,
+          unselectedLabelColor: ReviewPalette.of(context).onBarMuted,
+          indicatorColor: ReviewPalette.of(context).onBar,
           tabs: const [
             Tab(icon: Icon(Icons.qr_code_scanner_outlined), text: 'الباركود والمسح الفوري'),
             Tab(icon: Icon(Icons.edit_calendar_outlined), text: 'السجل اليومي والتعديل'),
@@ -142,7 +142,7 @@ class _StaffAttendanceScreenState extends State<StaffAttendanceScreen> with Sing
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(_error!, style: const TextStyle(color: AppTheme.error)),
+                      Text(_error!, style: TextStyle(color: ReviewPalette.of(context).error)),
                       const SizedBox(height: 12),
                       FilledButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('إعادة المحاولة')),
                     ],
@@ -200,14 +200,14 @@ class _StaffAttendanceScreenState extends State<StaffAttendanceScreen> with Sing
                         const SizedBox(height: 12),
                         if (_branchBarcode != null)
                           Card(
-                            color: AppTheme.academicBg,
+                            color: ReviewPalette.of(context).academicBg,
                             child: Padding(
                               padding: const EdgeInsets.all(16),
                               child: Column(
                                 children: [
                                   Text(
                                     'باركود البوابة اليومي — ${_branchBarcode!['branch_name']}',
-                                    style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.academicFg),
+                                    style: TextStyle(fontWeight: FontWeight.bold, color: ReviewPalette.of(context).academicFg),
                                   ),
                                   const SizedBox(height: 10),
                                   _BarcodeBox(code: _branchBarcode!['branch_barcode']?.toString() ?? ''),
@@ -323,7 +323,7 @@ class _BarcodeBox extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppTheme.borderPrimary),
+        border: Border.all(color: ReviewPalette.of(context).borderPrimary),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -335,7 +335,7 @@ class _BarcodeBox extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             code,
-            style: TextStyle(fontFamily: 'monospace', fontSize: compact ? 11 : 13, fontWeight: FontWeight.w700),
+            style: TextStyle(color: const Color(0xFF1D2923), fontFamily: 'monospace', fontSize: compact ? 11 : 13, fontWeight: FontWeight.w700),
           ),
         ],
       ),
@@ -349,7 +349,8 @@ class _BarcodePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = AppTheme.navyPrimary;
+    // A scanner-safe barcode is fixed dark ink on white in either theme.
+    final paint = Paint()..color = const Color(0xFF1D2923);
     final bytes = value.codeUnits;
     if (bytes.isEmpty) return;
 

@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 
 class EmployeesScreen extends StatefulWidget {
   final int branchId;
@@ -171,8 +171,8 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('ملفات الموظفين والعقود')),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppTheme.skyPrimary,
-        foregroundColor: Colors.white,
+        backgroundColor: ReviewPalette.of(context).skyPrimary,
+        foregroundColor: ReviewPalette.of(context).onPrimaryAction,
         onPressed: _showAddDialog,
         icon: const Icon(Icons.person_add_outlined),
         label: const Text('إضافة موظف'),
@@ -193,9 +193,9 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                         final roleAr = e['role_name_ar']?.toString();
                         return Card(
                           child: ListTile(
-                            leading: const CircleAvatar(
-                              backgroundColor: AppTheme.hrBg,
-                              child: Icon(Icons.badge_outlined, color: AppTheme.hrFg),
+                            leading: CircleAvatar(
+                              backgroundColor: ReviewPalette.of(context).hrBg,
+                              child: Icon(Icons.badge_outlined, color: ReviewPalette.of(context).hrFg),
                             ),
                             title: Text('${e['full_name']} (${e['employee_code']})'),
                             subtitle: Text(

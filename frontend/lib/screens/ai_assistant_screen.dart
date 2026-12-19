@@ -1,7 +1,7 @@
 import 'dart:async';
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 import '../widgets/interactive_visual_widget.dart';
 
 class AiAssistantScreen extends StatefulWidget {
@@ -265,7 +265,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(_error!, style: const TextStyle(color: AppTheme.error)),
+                      Text(_error!, style: TextStyle(color: ReviewPalette.of(context).error)),
                       const SizedBox(height: 12),
                       FilledButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('إعادة المحاولة')),
                     ],
@@ -276,9 +276,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                   children: [
                     Card(
                       child: ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: AppTheme.academicBg,
-                          child: Icon(Icons.shield_outlined, color: AppTheme.academicFg),
+                        leading: CircleAvatar(
+                          backgroundColor: ReviewPalette.of(context).academicBg,
+                          child: Icon(Icons.shield_outlined, color: ReviewPalette.of(context).academicFg),
                         ),
                         title: Text(
                           'حصة المؤسسة (${_quota['usage_month'] ?? ''}): ${_quota['requests_used'] ?? 0} / ${_quota['requests_limit'] ?? 100} طلب',
@@ -411,7 +411,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                             FilledButton.icon(
                               onPressed: _submitting ? null : _generate,
                               icon: _submitting
-                                  ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                  ? SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: ReviewPalette.of(context).onPrimaryAction))
                                   : const Icon(Icons.auto_awesome_outlined),
                               label: const Text('توليد مسودة للمراجعة'),
                             ),
@@ -456,7 +456,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                                   ],
                                 ),
                                 if (g['error_message'] != null)
-                                  Text(g['error_message'].toString(), style: const TextStyle(color: AppTheme.error)),
+                                  Text(g['error_message'].toString(), style: TextStyle(color: ReviewPalette.of(context).error)),
                                 if (payload != null) ...[
                                   const SizedBox(height: 8),
                                   if ((type == 'visual_diagram' || type == 'visual_illustration') &&
@@ -484,7 +484,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                                       payload.toString(),
                                       maxLines: 6,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 12, color: AppTheme.navySecondary),
+                                      style: TextStyle(fontSize: 12, color: ReviewPalette.of(context).navySecondary),
                                     ),
                                 ],
                                 if (status == 'draft') ...[

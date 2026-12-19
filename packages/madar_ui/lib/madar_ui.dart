@@ -61,8 +61,7 @@ final reviewDarkTheme = ThemeData(
   navigationBarTheme: const NavigationBarThemeData(height: 72),
 );
 
-/// Opt in screen by screen. Old pages contain hard-coded light backgrounds
-/// and foregrounds; a root-level switch would make their controls unreadable.
+/// Preserves appearance for embedded views and preference dialogs.
 class ReviewTheme extends StatelessWidget {
   const ReviewTheme({
     super.key,
@@ -205,8 +204,8 @@ class _PreferencesPanel extends StatelessWidget {
                     Text(
                       tr(
                         context,
-                        'نسخة مراجعة: بعض الشاشات لسه بتظهر بالعربي وبالمظهر الفاتح.',
-                        'Review build: some screens still use Arabic and the light theme.',
+                        'بعض عبارات التطبيق ما زالت بالعربية عند اختيار الإنجليزية.',
+                        'Some app text is still in Arabic when English is selected.',
                       ),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
@@ -329,6 +328,11 @@ class ReviewPalette {
   Color get bar => dark ? scheme.surface : const Color(0xFF1B4332);
   Color get onBar => dark ? scheme.onSurface : Colors.white;
   Color get surface => dark ? scheme.surface : Colors.white;
+  Color get surfaceSecondary =>
+      dark ? scheme.surfaceContainer : const Color(0xFFF3EFE4);
+  Color get goldAccent => dark ? scheme.tertiary : const Color(0xFFC8963E);
+  Color get onPrimaryAction => dark ? scheme.onPrimary : Colors.white;
+  Color get onBarMuted => dark ? scheme.onSurfaceVariant : Colors.white70;
 }
 
 /// Informational label, without Chip's fixed text baseline on narrow screens.

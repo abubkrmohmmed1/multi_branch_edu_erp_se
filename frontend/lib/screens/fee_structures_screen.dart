@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 import '../widgets/catalog_dialogs.dart';
 
 class FeeStructuresScreen extends StatefulWidget {
@@ -88,7 +88,7 @@ class _FeeStructuresScreenState extends State<FeeStructuresScreen> {
                     ),
                     IconButton(
                       tooltip: 'إضافة صف جديد',
-                      icon: const Icon(Icons.add_circle_outline, color: AppTheme.skyPrimary),
+                      icon: Icon(Icons.add_circle_outline, color: ReviewPalette.of(context).skyPrimary),
                       onPressed: () async {
                         final added = await showQuickAddGradeDialog(ctx, widget.branchId);
                         if (added != null) {
@@ -166,8 +166,8 @@ class _FeeStructuresScreenState extends State<FeeStructuresScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('هياكل الرسوم والخصومات')),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppTheme.skyPrimary,
-        foregroundColor: Colors.white,
+        backgroundColor: ReviewPalette.of(context).skyPrimary,
+        foregroundColor: ReviewPalette.of(context).onPrimaryAction,
         onPressed: _showAddDialog,
         icon: const Icon(Icons.add),
         label: const Text('إضافة هيكل رسوم'),
@@ -186,9 +186,9 @@ class _FeeStructuresScreenState extends State<FeeStructuresScreen> {
                         final f = _fees[index];
                         return Card(
                           child: ListTile(
-                            leading: const CircleAvatar(
-                              backgroundColor: AppTheme.academicBg,
-                              child: Icon(Icons.payments_outlined, color: AppTheme.academicFg),
+                            leading: CircleAvatar(
+                              backgroundColor: ReviewPalette.of(context).academicBg,
+                              child: Icon(Icons.payments_outlined, color: ReviewPalette.of(context).academicFg),
                             ),
                             title: Text('${f['grade_level']} (${f['academic_year']})'),
                             subtitle: Text(

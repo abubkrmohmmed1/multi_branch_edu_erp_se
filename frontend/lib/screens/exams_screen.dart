@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 import '../widgets/catalog_dialogs.dart';
 import 'exam_paper_builder_screen.dart';
 
@@ -94,7 +94,7 @@ class _ExamsScreenState extends State<ExamsScreen> {
                     ),
                     IconButton(
                       tooltip: 'إضافة صف جديد',
-                      icon: const Icon(Icons.add_circle_outline, color: AppTheme.skyPrimary),
+                      icon: Icon(Icons.add_circle_outline, color: ReviewPalette.of(context).skyPrimary),
                       onPressed: () async {
                         final added = await showQuickAddGradeDialog(ctx, widget.branchId);
                         if (added != null) {
@@ -121,7 +121,7 @@ class _ExamsScreenState extends State<ExamsScreen> {
                     if (selectedGrade != null)
                       IconButton(
                         tooltip: 'إضافة مادة جديدة',
-                        icon: const Icon(Icons.add_circle_outline, color: AppTheme.skyPrimary),
+                        icon: Icon(Icons.add_circle_outline, color: ReviewPalette.of(context).skyPrimary),
                         onPressed: () async {
                           final added = await showQuickAddSubjectDialog(
                             ctx,
@@ -363,7 +363,7 @@ class _ExamsScreenState extends State<ExamsScreen> {
                 const Divider(),
                 Text(
                   'المعدل العام: ${summary['average_percent']}% • النتيجة: ${summary['standing']}',
-                  style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.academicFg),
+                  style: TextStyle(fontWeight: FontWeight.bold, color: ReviewPalette.of(context).academicFg),
                 ),
               ],
             ),
@@ -398,8 +398,8 @@ class _ExamsScreenState extends State<ExamsScreen> {
       ),
       floatingActionButton: _canManage
           ? FloatingActionButton.extended(
-              backgroundColor: AppTheme.skyPrimary,
-              foregroundColor: Colors.white,
+              backgroundColor: ReviewPalette.of(context).skyPrimary,
+              foregroundColor: ReviewPalette.of(context).onPrimaryAction,
               onPressed: _showCreateExamDialog,
               icon: const Icon(Icons.note_add_outlined),
               label: const Text('إنشاء امتحان'),
@@ -426,19 +426,19 @@ class _ExamsScreenState extends State<ExamsScreen> {
                               children: [
                                 ListTile(
                                   contentPadding: EdgeInsets.zero,
-                                  leading: const CircleAvatar(
-                                    backgroundColor: AppTheme.academicBg,
-                                    child: Icon(Icons.assignment_turned_in_outlined, color: AppTheme.academicFg),
+                                  leading: CircleAvatar(
+                                    backgroundColor: ReviewPalette.of(context).academicBg,
+                                    child: Icon(Icons.assignment_turned_in_outlined, color: ReviewPalette.of(context).academicFg),
                                   ),
                                   title: Text('${e['title']}'),
                                   subtitle: Text(
                                     '${e['subject_name'] ?? 'عام'} • ${e['grade_level']} • أسئلة: ${e['questions_count'] ?? 0} • الدرجة: ${e['max_score']}',
                                   ),
                                   trailing: Chip(
-                                    backgroundColor: allowPrint ? AppTheme.academicBg : AppTheme.hrBg,
+                                    backgroundColor: allowPrint ? ReviewPalette.of(context).academicBg : ReviewPalette.of(context).hrBg,
                                     label: Text(
                                       allowPrint ? 'مسموح لمكتب الامتحانات' : 'مسودة المعلم',
-                                      style: TextStyle(fontSize: 12, color: allowPrint ? AppTheme.academicFg : AppTheme.hrFg),
+                                      style: TextStyle(fontSize: 12, color: allowPrint ? ReviewPalette.of(context).academicFg : ReviewPalette.of(context).hrFg),
                                     ),
                                   ),
                                 ),
