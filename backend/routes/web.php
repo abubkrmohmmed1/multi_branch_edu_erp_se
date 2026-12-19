@@ -36,6 +36,8 @@ Route::prefix('admin')->middleware('audit.mutation')->group(function () {
     Route::get('/finance', [AdminDashboardController::class, 'finance']);
     Route::get('/payment-notices/{id}/receipt', [AdminDashboardController::class, 'paymentNoticeReceipt']);
     Route::post('/payment-notices/{id}/approve', [AdminDashboardController::class, 'approvePaymentNotice']);
+    Route::post('/payment-notices/{id}/confirm-manually', [AdminDashboardController::class, 'confirmPaymentNoticeManually']);
+    Route::post('/bank-reconciliations/{id}/link-payment', [AdminDashboardController::class, 'reconcileManualPayment']);
     Route::post('/payment-notices/{id}/reject', [AdminDashboardController::class, 'rejectPaymentNotice']);
 
     Route::get('/hr', [AdminDashboardController::class, 'hr']);
