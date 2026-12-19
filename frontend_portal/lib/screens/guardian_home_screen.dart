@@ -592,6 +592,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                       final st = n['status']?.toString() ?? 'pending';
                       final statusLabel = switch (st) {
                         'approved' when n['match_confirmed'] == true => tr(context, 'تم تأكيد المطابقة', 'Match confirmed'),
+                        'approved' when n['manually_confirmed'] == true => tr(context, 'تم تأكيد التحصيل، والمطابقة البنكية لاحقاً', 'Payment confirmed; bank reconciliation pending'),
                         'approved' => tr(context, 'اعتماد سابق، المطابقة غير مؤكدة', 'Previously approved; match unverified'),
                         'rejected' => tr(context, 'مرفوض من المحاسب', 'Rejected by accountant'),
                         _ => tr(context, 'قيد المراجعة والمطابقة', 'Awaiting review'),
