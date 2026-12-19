@@ -160,7 +160,7 @@ class AdminDashboardController extends Controller
             ->where('status', 'active')
             ->count();
 
-        $currencyTotals = DB::table('invoices')
+        $currencyTotals = DB::table('invoices')->where(fn ($q) => $q->whereNull('state')->orWhere('state', '!=', 'draft'))
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
             ->selectRaw('currency_code, COALESCE(SUM(net_amount), 0) as billed, COALESCE(SUM(paid_amount), 0) as collected')
             ->groupBy('currency_code')
@@ -1157,7 +1157,7 @@ class AdminDashboardController extends Controller
 
     private function buildAggregatedReportSummary(?int $branchId): array
     {
-        $financialByCurrency = DB::table('invoices')
+        $financialByCurrency = DB::table('invoices')->where(fn ($q) => $q->whereNull('state')->orWhere('state', '!=', 'draft'))
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
             ->selectRaw('currency_code, COUNT(*) as invoice_count, COALESCE(SUM(net_amount), 0) as billed, COALESCE(SUM(paid_amount), 0) as collected')
             ->groupBy('currency_code')
