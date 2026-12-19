@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\AttendanceController;
 use App\Http\Controllers\Api\V1\AuditLogController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BankReconciliationController;
+use App\Http\Controllers\Api\V1\BankReviewController;
 use App\Http\Controllers\Api\V1\BehaviorController;
 use App\Http\Controllers\Api\V1\BranchController;
 use App\Http\Controllers\Api\V1\CourseController;
@@ -123,6 +124,16 @@ Route::prefix('v1')->group(function () {
             ->middleware('permission:payments.reconcile');
         Route::post('/bank-reconciliations/import', [BankReconciliationController::class, 'import'])
             ->middleware('permission:payments.reconcile');
+        Route::post('/bank-payments/{id}/confirm', [BankReconciliationController::class, 'confirmDirect'])
+            ->middleware('permission:payments.reconcile');
+        Route::prefix('bank-review')->middleware(['permission:payments.reconcile', 'role:finance_manager,super_admin'])->group(function () {
+            Route::get('/', [BankReviewController::class, 'index']);
+            Route::post('/statements/{id}/exclude', [BankReviewController::class, 'excludeStatement']);
+            Route::post('/statements/{id}/restore', [BankReviewController::class, 'restoreStatement']);
+            Route::post('/statements/{id}/complete-evidence', [BankReviewController::class, 'completeEvidence']);
+            Route::post('/direct-drafts/{id}/revise', [BankReviewController::class, 'reviseDraft']);
+            Route::post('/direct-drafts/{id}/cancel', [BankReviewController::class, 'cancelDraft']);
+        });
         Route::get('/payment-notices', [BankReconciliationController::class, 'paymentNotices'])
             ->middleware('permission:payments.reconcile');
         Route::post('/payment-notices', [BankReconciliationController::class, 'submitByStaff'])
