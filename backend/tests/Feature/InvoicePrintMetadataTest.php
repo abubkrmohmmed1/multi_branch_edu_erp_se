@@ -38,6 +38,30 @@ final class InvoicePrintMetadataTest extends TestCase
         ]);
     }
 
+    public function test_contact_settings_stay_on_the_browser_origin_behind_tls_termination(): void
+    {
+        $this->seed(InitialErpSeeder::class);
+        config(['app.url' => 'https://erp.example.test']);
+        $this->withSession(['admin_user_id' => $this->user('admin')->id]);
+        $origin = 'http://erp.example.test';
+        $proxyHeaders = ['X-Forwarded-Proto' => 'https'];
+
+        $page = $this->get($origin.self::CONTACT.'?print_branch_id=1', $proxyHeaders)->assertOk();
+        preg_match_all('/<form method="(GET|POST)" action="([^"]*invoice-print-contact)"/', $page->getContent(), $forms, PREG_SET_ORDER);
+        $this->assertSame(['GET', 'POST'], array_column($forms, 1));
+        $this->assertSame([self::CONTACT, self::CONTACT], array_column($forms, 2));
+        $this->get($origin.'/admin/institution', $proxyHeaders)->assertOk()
+            ->assertSee('href="'.self::CONTACT.'"', false);
+        $page->assertSee('href="/admin/institution"', false)->assertSee('name="_token"', false);
+
+        $this->post($origin.self::CONTACT, [
+            'print_branch_id' => 1, 'address' => 'Same origin QA address',
+        ], $proxyHeaders)->assertStatus(302)
+            ->assertHeader('Location', self::CONTACT.'?print_branch_id=1')
+            ->assertSessionHas('status_msg');
+        $this->assertDatabaseHas('invoice_print_contacts', ['scope' => 'branch:1', 'branch_id' => 1]);
+    }
+
     public function test_only_a_scoped_super_admin_can_manage_profiles(): void
     {
         $this->seed(InitialErpSeeder::class);
