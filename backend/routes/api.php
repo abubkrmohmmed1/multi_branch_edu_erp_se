@@ -116,6 +116,13 @@ Route::prefix('v1')->group(function () {
         // Core: Invoices, Payments & Bank Reconciliation
         Route::get('/invoices', [InvoiceController::class, 'index'])->middleware('permission:invoices.view');
         Route::post('/invoices', [InvoiceController::class, 'store'])->middleware('permission:invoices.manage');
+        Route::get('/invoices/annual-duplicates', [InvoiceController::class, 'annualDuplicates'])->middleware('permission:invoices.view');
+        Route::put('/invoices/{id}/draft-items', [InvoiceController::class, 'replaceDraftItems'])->middleware('permission:invoices.manage');
+        Route::post('/invoices/{id}/post-draft', [InvoiceController::class, 'postDraft'])->middleware('permission:invoices.manage');
+        Route::post('/invoices/{id}/annual-items', [InvoiceController::class, 'appendAnnualItem'])
+            ->middleware(['permission:invoices.manage', 'role:finance_manager,super_admin']);
+        Route::post('/invoices/{id}/resolve-annual-duplicate', [InvoiceController::class, 'resolveAnnualDuplicate'])
+            ->middleware(['permission:invoices.manage', 'role:finance_manager,super_admin']);
         Route::post('/invoices/{id}/payments', [InvoiceController::class, 'recordPayment'])
             ->middleware('permission:invoices.manage');
         Route::post('/invoices/{id}/credit-note', [InvoiceController::class, 'creditNote'])
