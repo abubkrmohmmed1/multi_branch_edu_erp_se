@@ -89,6 +89,31 @@ class FinanceAndReconciliationTest extends TestCase
         $this->assertDatabaseCount('bank_reconciliation_matches', 2);
     }
 
+    public function test_numeric_only_reference_can_match_a_guardian_notice(): void
+    {
+        $this->seed(InitialErpSeeder::class);
+        $accountant = $this->loginAs('accountant@madar.edu');
+        $guardian = $this->loginAs('guardian@madar.edu');
+        $invoice = $this->withToken($accountant)->postJson('/api/v1/invoices', ['student_id' => 1])->assertCreated()->json('id');
+        // PHP turns this key into an integer when building the grouped reference lookup.
+        $ref = '302607190108';
+        $notice = $this->withToken($guardian)->postJson('/api/v1/portal/payment-notices', [
+            'invoice_id' => $invoice, 'reference_no' => $ref, 'amount' => '100000.15',
+        ])->assertCreated()->json('id');
+        $this->withToken($accountant)->postJson('/api/v1/bank-reconciliations/import', [
+            'branch_id' => 1, 'bank_name' => 'Bankak', 'bank_account_ref' => 'TEST-SDG', 'currency_code' => 'SDG',
+            'entries' => [['reference_no' => $ref, 'amount' => '100000.15', 'transaction_date' => '2026-11-11']],
+        ])->assertCreated()->assertJsonPath('summary.ready', 1);
+        $statement = DB::table('bank_statements')->where('reference_no', $ref)->value('id');
+        $this->assertDatabaseCount('payments', 0);
+        $this->getJson('/api/v1/payment-notices')->assertOk()->assertJsonPath('data.0.id', $notice)
+            ->assertJsonPath('data.0.statement_candidate.id', $statement);
+        $this->postJson("/api/v1/payment-notices/{$notice}/approve", ['statement_id' => $statement])
+            ->assertOk()->assertJsonPath('match_status', 'matched');
+        $this->assertDatabaseHas('payments', ['invoice_id' => $invoice, 'reference_no' => $ref, 'amount' => 100000.15]);
+        $this->assertDatabaseCount('bank_reconciliation_matches', 1);
+    }
+
     public function test_bank_statement_import_and_fiscal_year_closing(): void
     {
         $this->seed(InitialErpSeeder::class);
