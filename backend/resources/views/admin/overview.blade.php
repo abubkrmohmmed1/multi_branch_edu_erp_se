@@ -3,27 +3,16 @@
 @section('title', 'نظرة عامة')
 
 @section('content')
+<div class="section-tag">لوحة الإدارة / نظرة عامة</div>
 <div class="page-head">
     <div>
         <h1>{{ $roleMeta['title'] ?? 'النظرة العامة ومؤشرات الأداء' }}</h1>
         <p>{{ $roleMeta['subtitle'] ?? 'ملخص فوري لحالة العمل حسب صلاحيات حسابك.' }}</p>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        @if(!empty($navVisibility['finance']))
-            <a href="/admin/finance" class="btn">مراجعة إشعارات بنكك ({{ $pendingNoticesCount }})</a>
-        @endif
-        @if(!empty($navVisibility['courses']))
-            <a href="/admin/courses" class="btn">المقررات والمحتوى التفاعلي</a>
-        @endif
-        @if(!empty($navVisibility['hr']))
-            <a href="/admin/hr" class="btn">الموارد البشرية والباركود</a>
-        @endif
-        @if(!empty($navVisibility['reports']))
-            <a href="/admin/reports" class="btn btn-gold">التقارير والمستشار الذكي</a>
-        @endif
-    </div>
+
 </div>
 
+<h2 class="section-heading">مؤشرات العمل</h2>
 <div class="grid grid-4" style="margin-bottom:18px;">
     @if(!empty($navVisibility['branches']) && in_array('branches.view', $permissions ?? [], true))
         <div class="card kpi-accent">
@@ -54,6 +43,26 @@
         </div>
     @endif
 </div>
+
+@if(!empty($navVisibility['finance']) || !empty($navVisibility['courses']) || !empty($navVisibility['hr']) || !empty($navVisibility['reports']))
+<section class="card overview-shortcuts" aria-label="اختصارات العمل">
+    <h2 class="card-title">اختصارات العمل</h2>
+    <div class="action-row">
+        @if(!empty($navVisibility['finance']))
+            <a href="/admin/finance" class="btn">مراجعة إشعارات بنكك ({{ $pendingNoticesCount }})</a>
+        @endif
+        @if(!empty($navVisibility['courses']))
+            <a href="/admin/courses" class="btn btn-outline">المقررات والمحتوى التفاعلي</a>
+        @endif
+        @if(!empty($navVisibility['hr']))
+            <a href="/admin/hr" class="btn btn-outline">الموارد البشرية والباركود</a>
+        @endif
+        @if(!empty($navVisibility['reports']))
+            <a href="/admin/reports" class="btn btn-outline">التقارير والمستشار الذكي</a>
+        @endif
+    </div>
+</section>
+@endif
 
 <div class="grid grid-2" style="margin-bottom:18px;">
     @if(!empty($navVisibility['finance']))
