@@ -31,7 +31,7 @@ class GuardianInvoiceCard extends StatelessWidget {
     final paid = status == 'paid';
     final label = switch (status) {
       'paid' => tr(context, 'مدفوعة', 'Paid'),
-      'partial' => tr(context, 'مدفوعة جزئياً', 'Partly paid'),
+      'partial' => tr(context, 'دُفع جزء منها', 'Partly paid'),
       'unpaid' => tr(context, 'غير مدفوعة', 'Unpaid'),
       _ => null,
     };
@@ -136,7 +136,7 @@ class GuardianInvoiceCard extends StatelessWidget {
               );
             }),
             const Divider(height: 18),
-            _amountRow(context, tr(context, 'الإجمالي', 'Total'), net),
+            _amountRow(context, tr(context, 'مبلغ الفاتورة', 'Total'), net),
             _amountRow(context, tr(context, 'المدفوع', 'Paid'), paidAmount),
             _amountRow(context, tr(context, 'المتبقي', 'Remaining'), balance, emphasize: emphasized),
             if (!paid) ...[
@@ -147,7 +147,7 @@ class GuardianInvoiceCard extends StatelessWidget {
                   Icons.account_balance_wallet_outlined,
                   size: 19,
                 ),
-                label: Text(tr(context, 'إشعار بنكك', 'Bankak notice')),
+                label: Text(tr(context, 'إبلاغ عن تحويل بنكك', 'Bankak notice')),
               ),
             ],
           ],
