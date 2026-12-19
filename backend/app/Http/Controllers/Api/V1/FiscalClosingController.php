@@ -3,12 +3,11 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Services\Accounting\JournalPostingService;
+use App\Services\Accounting\PeriodLockService;
 use App\Traits\EnforcesBranchIsolation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 class FiscalClosingController extends Controller
 {
@@ -16,102 +15,38 @@ class FiscalClosingController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $query = DB::table('fiscal_closings')
-            ->join('branches', 'fiscal_closings.branch_id', '=', 'branches.id')
-            ->select('fiscal_closings.*', 'branches.name as branch_name');
-
-        $branchId = $this->resolveScopedBranchId($request);
-        if ($branchId !== null) {
-            $query->where('fiscal_closings.branch_id', $branchId);
-        }
-
-        return response()->json(['data' => $query->orderByDesc('fiscal_closings.id')->get()]);
-    }
-
-    public function closeYear(Request $request, JournalPostingService $ledger): JsonResponse
-    {
-        $validated = $request->validate([
-            'branch_id' => ['required', 'integer', 'exists:branches,id'],
-            'closed_year' => ['required', 'string', 'max:16'],
-            'next_year' => ['required', 'string', 'max:16'],
-        ]);
-
-        if ($deny = $this->assertBranchAccess($request, (int) $validated['branch_id'])) {
-            return $deny;
-        }
-
-        $alreadyClosed = DB::table('fiscal_closings')
-            ->where('branch_id', $validated['branch_id'])
-            ->where('closed_year', $validated['closed_year'])
-            ->exists();
-
-        if ($alreadyClosed) {
-            return response()->json(['message' => 'تم إغلاق هذه السنة المالية مسبقاً لهذا الفرع.'], 422);
-        }
-
-        $result = DB::transaction(function () use ($validated, $ledger) {
-            $unpaidBalances = DB::table('invoices')
-                ->where('branch_id', $validated['branch_id'])
-                ->where('academic_year', $validated['closed_year'])
-                ->where('status', '!=', 'paid')
-                ->selectRaw('student_id, SUM(net_amount - paid_amount) as balance')
-                ->groupBy('student_id')
-                ->get();
-
-            $totalCarried = 0.0;
-            $count = 0;
-
-            foreach ($unpaidBalances as $row) {
-                $balance = round((float) $row->balance, 2);
-                if ($balance > 0) {
-                    DB::table('students')
-                        ->where('id', $row->student_id)
-                        ->increment('opening_balance', $balance);
-                    $totalCarried += $balance;
-                    $count++;
-                }
-            }
-
-            $id = DB::table('fiscal_closings')->insertGetId([
-                'branch_id' => $validated['branch_id'],
-                'closed_year' => $validated['closed_year'],
-                'next_year' => $validated['next_year'],
-                'students_carried_count' => $count,
-                'total_carried_balance' => round($totalCarried, 2),
-                'closed_at' => now(),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            if (Schema::hasTable('account_moves') && $totalCarried > 0) {
-                $ledger->postFiscalClosingMove(
-                    (int) $validated['branch_id'],
-                    round($totalCarried, 2),
-                    now()->toDateString(),
-                    'SDG',
-                    'CLOSE-' . $validated['closed_year']
-                );
-            }
-
-            DB::table('audit_logs')->insert([
-                'branch_id' => $validated['branch_id'],
-                'action' => 'fiscal_year_closed',
-                'entity_type' => 'fiscal_closing',
-                'entity_id' => $id,
-                'payload' => json_encode(['students_carried' => $count, 'total_carried' => $totalCarried], JSON_UNESCAPED_UNICODE),
-                'created_at' => now(),
-            ]);
-
-            return [
-                'id' => $id,
-                'students_carried_count' => $count,
-                'total_carried_balance' => round($totalCarried, 2),
-            ];
-        });
+        $branch = $this->resolveScopedBranchId($request);
+        $query = fn (string $table) => DB::table($table)
+            ->join('branches', "{$table}.branch_id", '=', 'branches.id')
+            ->when($branch !== null, fn ($q) => $q->where("{$table}.branch_id", $branch))
+            ->select("{$table}.*", 'branches.name as branch_name')->orderByDesc("{$table}.id");
 
         return response()->json([
-            ...$result,
-            'message' => 'تم إغلاق السنة المالية وترحيل الأرصدة المتبقية بنجاح.',
-        ], 201);
+            'data' => $query('fiscal_closings')->get(), // Historical rollover records, not locks.
+            'period_locks' => $query('financial_period_locks')->get(),
+        ]);
+    }
+
+    public function closeYear(): JsonResponse
+    {
+        // The old operation posted outstanding receivables as if they were profit. Do not repeat it.
+        return response()->json(['message' => 'أُوقف الترحيل القديم. استخدم قفل الفترة بعد المراجعة.'], 422);
+    }
+
+    public function lockPeriod(Request $request, PeriodLockService $locks): JsonResponse
+    {
+        $input = $request->validate([
+            'branch_id' => ['required', 'integer', 'exists:branches,id'],
+            'locked_through' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'reason' => ['required', 'string', 'max:255'],
+            'reconciliations_reviewed' => ['required', 'accepted'],
+        ]);
+        $branch = (int) $input['branch_id'];
+        if ($deny = $this->assertBranchAccess($request, $branch)) {
+            return $deny;
+        }
+        $row = $locks->lock($branch, $input['locked_through'], (int) $request->attributes->get('erp_user')['id'], $input['reason']);
+
+        return response()->json($row + ['message' => 'تم قفل الترحيل للفترة لهذا الفرع. لم يُنشأ قيد إقفال تلقائي.'], 201);
     }
 }

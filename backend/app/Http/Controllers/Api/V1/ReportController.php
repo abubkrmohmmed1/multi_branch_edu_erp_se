@@ -308,17 +308,17 @@ HTML;
 
             if ($scopedBranchId !== null) {
                 $invQuery->where('branch_id', $scopedBranchId);
-                $payQuery->where('branch_id', $scopedBranchId);
+                $payQuery->where('payments.branch_id', $scopedBranchId);
                 $noticeQuery->where('branch_id', $scopedBranchId);
                 $bankQuery->where('branch_id', $scopedBranchId);
             }
             if ($fromDate) {
                 $invQuery->whereDate('created_at', '>=', $fromDate);
-                $payQuery->whereDate('paid_at', '>=', $fromDate);
+                $payQuery->whereDate('payments.paid_at', '>=', $fromDate);
             }
             if ($toDate) {
                 $invQuery->whereDate('created_at', '<=', $toDate);
-                $payQuery->whereDate('paid_at', '<=', $toDate);
+                $payQuery->whereDate('payments.paid_at', '<=', $toDate);
             }
 
             $totals = (clone $invQuery)->selectRaw('COALESCE(SUM(net_amount),0) as billed, COALESCE(SUM(paid_amount),0) as collected')->first();
@@ -328,9 +328,15 @@ HTML;
             $collectionRate = $billed > 0 ? round(($collected / $billed) * 100, 1) : 0.0;
 
             $byChannel = (clone $payQuery)
-                ->selectRaw('payment_channel, COALESCE(SUM(amount),0) as total, COUNT(*) as tx_count')
-                ->groupBy('payment_channel')
+                ->join('invoices as payment_invoices', 'payment_invoices.id', '=', 'payments.invoice_id')
+                ->selectRaw('payments.payment_channel, payment_invoices.currency_code, COALESCE(SUM(payments.amount),0) as total, COUNT(*) as tx_count')
+                ->groupBy('payments.payment_channel', 'payment_invoices.currency_code')
                 ->get();
+            // Gross receipts and invoice allocation are different when credits or credit notes exist.
+            $creditsByCurrency = DB::table('student_credit_entries')
+                ->when($scopedBranchId !== null, fn ($q) => $q->where('branch_id', $scopedBranchId))
+                ->selectRaw('currency_code, COALESCE(SUM(available_amount),0) as unallocated_credit')
+                ->groupBy('currency_code')->get();
 
             $overdueInvoices = DB::table('invoices')
                 ->join('students', 'invoices.student_id', '=', 'students.id')
@@ -390,6 +396,7 @@ HTML;
                     'unpaid' => (clone $invQuery)->where('status', 'unpaid')->count(),
                 ],
                 'payments_by_channel' => $byChannel,
+                'student_credit_available_by_currency' => $creditsByCurrency,
                 'notices' => [
                     'pending' => (clone $noticeQuery)->where('status', 'pending')->count(),
                     'approved' => (clone $noticeQuery)->where('status', 'approved')->count(),

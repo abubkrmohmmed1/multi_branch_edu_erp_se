@@ -83,9 +83,14 @@ class BankReconciliationController extends Controller
         if ($deny = $this->assertBranchAccess($request, (int) $record->branch_id)) {
             return $deny;
         }
-        $input = $request->validate(['statement_id' => ['required', 'integer', 'min:1']]);
+        $input = $request->validate([
+            'statement_id' => ['required', 'integer', 'min:1'],
+            'expected_student_credit' => ['bail', 'nullable', PaymentAmount::positiveRule()],
+        ]);
         $user = $request->attributes->get('erp_user');
-        $result = $payments->confirmDirect((int) $record->branch_id, $id, (int) $input['statement_id'], $user['id'] ?? null);
+        $result = $payments->confirmDirect((int) $record->branch_id, $id, (int) $input['statement_id'], $user['id'] ?? null,
+            PaymentAmount::cents($input['expected_student_credit'] ?? null) ?? 0,
+        );
 
         return $this->confirmationResponse($result);
     }
@@ -166,9 +171,14 @@ class BankReconciliationController extends Controller
         if ($deny = $this->assertBranchAccess($request, (int) $notice->branch_id)) {
             return $deny;
         }
-        $input = $request->validate(['statement_id' => ['required', 'integer', 'min:1']]);
+        $input = $request->validate([
+            'statement_id' => ['required', 'integer', 'min:1'],
+            'expected_student_credit' => ['bail', 'nullable', PaymentAmount::positiveRule()],
+        ]);
         $user = $request->attributes->get('erp_user');
-        $result = $payments->confirmNotice((int) $notice->branch_id, $id, (int) $input['statement_id'], $user['id'] ?? null);
+        $result = $payments->confirmNotice((int) $notice->branch_id, $id, (int) $input['statement_id'], $user['id'] ?? null,
+            PaymentAmount::cents($input['expected_student_credit'] ?? null) ?? 0,
+        );
 
         return $this->confirmationResponse($result);
     }
