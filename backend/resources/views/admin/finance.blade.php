@@ -6,7 +6,7 @@
 <div class="page-head">
     <div>
         <h1>المالية ومراجعة إيصالات بنكك</h1>
-        <p>مراجعة إشعارات التحويل وكشوف البنك. لا يصدر سند القبض قبل تأكيد المطابقة.</p>
+        <p>سند القبض يصدر بعد التحقق من السداد. يمكن مطابقة التحصيل المؤكد يدوياً مع كشف البنك لاحقاً.</p>
     </div>
 </div>
 
@@ -86,6 +86,33 @@
                                     @else
                                         <small>بانتظار المراجعة: لا يوجد بند كشف مؤهل للتأكيد.</small>
                                     @endif
+                                    @if($canConfirmManually && $n->manual_confirmation)
+                                        <details>
+                                            <summary>تأكيد التحصيل يدوياً</summary>
+                                            <p><small>راجع المرجع والمبلغ والعملة والفاتورة. اختر دليل التحقق الفعلي؛ هذا الإجراء يصدر سند قبض ويرحّل السداد الآن، ولا يطابق كشف البنك.</small></p>
+                                            <form method="POST" action="/admin/payment-notices/{{ $n->id }}/confirm-manually" style="display:grid;gap:6px;">
+                                                @csrf
+                                                <label>دليل التحقق
+                                                    <select name="evidence_source" required>
+                                                        <option value="">اختر الدليل</option>
+                                                        @if($n->has_receipt_image)<option value="receipt_image">راجعت صورة الإيصال المرفقة</option>@endif
+                                                        <option value="branch_account">تحققت من القيد في حساب الفرع</option>
+                                                    </select>
+                                                </label>
+                                                <label>رمز حساب الفرع (مطلوب عند مراجعة الحساب)
+                                                    <input type="text" name="bank_account_ref" maxlength="64" />
+                                                </label>
+                                                <label>سبب التأكيد
+                                                    <input type="text" name="reason" minlength="5" maxlength="255" required />
+                                                </label>
+                                                @if($n->manual_confirmation['student_credit'] !== '0.00')
+                                                    <small>للفاتورة: <bdi>{{ $n->manual_confirmation['applied_amount'] }}</bdi>، رصيد دائن للطالب: <bdi>{{ $n->manual_confirmation['student_credit'] }} {{ $n->currency_code }}</bdi></small>
+                                                    <input type="hidden" name="expected_student_credit" value="{{ $n->manual_confirmation['student_credit'] }}" />
+                                                @endif
+                                                <button type="submit" class="btn btn-sm">تأكيد وإصدار سند القبض</button>
+                                            </form>
+                                        </details>
+                                    @endif
                                     <form method="POST" action="/admin/payment-notices/{{ $n->id }}/reject" style="display:flex;gap:4px;margin:0;">
                                         @csrf
                                         <input type="text" name="review_notes" placeholder="سبب الرفض (اختياري)" style="width:130px;padding:4px 7px;font-size:12px;" />
@@ -93,7 +120,22 @@
                                     </form>
                                 </div>
                             @elseif($n->status === 'approved')
-                                <span class="pill pill-green">معتمد</span>
+                                @if($n->manual_payment_id)
+                                    <span class="pill pill-green">{{ $n->match_confirmed ? 'تحصيل يدوي، طُوبق مع الكشف' : 'تحصيل مؤكد يدوياً، لم يطابق الكشف' }}</span>
+                                    @if($canReconcile && $n->manual_link_candidate)
+                                        @php
+                                            $link = $n->manual_link_candidate;
+                                        @endphp
+                                        <small>السند <bdi>{{ $link['receipt_number'] }}</bdi>، الحساب <bdi>{{ $link['bank_account_ref'] }}</bdi>، التاريخ <bdi>{{ $link['transaction_date'] }}</bdi></small>
+                                        <form method="POST" action="/admin/bank-reconciliations/{{ $link['id'] }}/link-payment">
+                                            @csrf
+                                            <input type="hidden" name="payment_id" value="{{ $link['payment_id'] }}" />
+                                            <button type="submit" class="btn btn-sm">ربط الكشف بالسند الموجود دون ترحيل</button>
+                                        </form>
+                                    @endif
+                                @else
+                                    <span class="pill pill-green">{{ $n->match_confirmed ? 'مطابق للكشف' : 'معتمد' }}</span>
+                                @endif
                             @else
                                 <span class="pill pill-danger">مرفوض</span>
                                 @if($n->review_notes)
@@ -104,7 +146,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="7" style="text-align:center;color:var(--text-muted);">لا توجد إشعارات دفع حالياً.</td>
+                        <td colspan="7" style="text-align:center;color:var(--text-muted);">{{ $bankBranchMissing ? 'اختر فرعاً من قائمة الأفرع لعرض إشعاراته ومراجعتها.' : 'لا توجد إشعارات دفع حالياً.' }}</td>
                     </tr>
                 @endforelse
             </tbody>
