@@ -9,6 +9,45 @@ use Illuminate\Validation\ValidationException;
 /** Display metadata only. Does not create or update a payment or journal entry. */
 final class InvoicePrintMetadata
 {
+    private const CHARGES = ['tuition', 'transport', 'vat', 'additional_fee'];
+
+    /** Capture the values already used to issue the invoice, not its payment transactions. */
+    public static function snapshotLines(array $charges): string
+    {
+        $lines = [];
+        foreach (self::CHARGES as $kind) {
+            if (isset($charges[$kind])) {
+                $lines[] = ['kind' => $kind, 'amount' => number_format((float) $charges[$kind], 2, '.', '')];
+            }
+        }
+
+        return json_encode($lines, JSON_THROW_ON_ERROR);
+    }
+
+    /** @return list<array{kind: string, amount: string}> */
+    private static function decodeLines(?string $snapshot): array
+    {
+        $lines = json_decode($snapshot ?? '', true);
+        if (! is_array($lines) || ! array_is_list($lines)) {
+            return [];
+        }
+
+        $valid = [];
+        $seen = [];
+        foreach ($lines as $line) {
+            $kind = $line['kind'] ?? null;
+            $amount = $line['amount'] ?? null;
+            if (! in_array($kind, self::CHARGES, true) || isset($seen[$kind])
+                || ! is_string($amount) || ! preg_match('/\A-?[0-9]{1,10}\.[0-9]{2}\z/', $amount)) {
+                return []; // A partial or invalid snapshot must not masquerade as itemized.
+            }
+            $seen[$kind] = true;
+            $valid[] = ['kind' => $kind, 'amount' => $amount];
+        }
+
+        return $valid;
+    }
+
     /** @return array{address: ?string, phones: list<string>, social_links: list<string>} */
     public static function decode(?string $stored): array
     {
@@ -75,6 +114,7 @@ final class InvoicePrintMetadata
                 'phones' => $branchValues['phones'] ?: $school['phones'],
                 'social_links' => $branchValues['social_links'] ?: $school['social_links'],
             ];
+            $invoice->print_lines = self::decodeLines($invoice->print_lines ?? null);
             $invoice->branch_name ??= $branchNames->get($invoice->branch_id);
         });
     }
