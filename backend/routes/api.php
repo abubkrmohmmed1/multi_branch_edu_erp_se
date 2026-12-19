@@ -153,6 +153,8 @@ Route::prefix('v1')->group(function () {
             ->middleware(['permission:payments.reconcile', 'role:finance_manager,super_admin', 'bank.branch:payment_notices']);
         Route::post('/payment-notices/{id}/reject', [BankReconciliationController::class, 'rejectNotice'])
             ->middleware(['permission:payments.reconcile', 'bank.branch:payment_notices']);
+        Route::post('/payment-notices/{id}/analyze-receipt', [BankReconciliationController::class, 'analyzeReceipt'])
+            ->middleware(['permission:payments.reconcile', 'bank.branch:payment_notices', 'throttle:6,1']);
         Route::get('/payment-notices/{id}/receipt', [BankReconciliationController::class, 'receiptImage'])
             ->middleware(['permission:payments.reconcile', 'bank.branch:payment_notices']);
 
