@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'screens/portal_login_screen.dart';
 import 'theme/app_theme.dart';
 
-final ValueNotifier<Locale> portalAppLocale = ValueNotifier(const Locale('ar'));
+final portalUiPreferences = UiPreferences('portal');
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await portalUiPreferences.restore();
   runApp(const MadarPortalApp());
 }
 
@@ -14,9 +17,10 @@ class MadarPortalApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<Locale>(
-      valueListenable: portalAppLocale,
-      builder: (context, locale, _) {
+    return ListenableBuilder(
+      listenable: portalUiPreferences,
+      builder: (context, _) {
+        final locale = portalUiPreferences.locale;
         return MaterialApp(
           title: locale.languageCode == 'ar'
               ? 'مدار الأفرع — بوابة الأسرة والطالب'
