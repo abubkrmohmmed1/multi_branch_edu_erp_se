@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:madar_invoice/madar_invoice.dart';
 import 'package:madar_ui/madar_ui.dart';
 import '../main.dart';
 import '../services/portal_api_client.dart';
@@ -548,6 +549,15 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                         GuardianInvoiceCard(
                           invoice: invoice,
                           showCurrency: sharedCurrency.isEmpty,
+                          printAction: InvoicePrintButton(invoice: InvoicePrintData.fromInvoice(invoice,
+                            institution: PortalApiClient.instance.institution?['name']?.toString(),
+                              logoSource: PortalApiClient.instance.institution?['logo_url']?.toString(),
+                            student: selectedId != null && invoice['student_id'] == selectedId
+                                ? (selectedStudent?['full_name']?.toString()) : null,
+                            branch: selectedStudent?['branch_id'] != null &&
+                                selectedStudent?['branch_id'] == invoice['branch_id']
+                                ? (selectedStudent?['branch_name']?.toString()) : null,
+                          )),
                           onBankakNotice: () =>
                               _showBankakNoticeDialog(context, invoice),
                         ),
