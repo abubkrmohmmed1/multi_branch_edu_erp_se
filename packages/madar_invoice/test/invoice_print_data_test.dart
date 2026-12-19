@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,7 +43,31 @@ void main() {
         isNull);
   });
 
-  test('builds an Arabic and English PDF with bundled fonts', () async {
+  test('uses only a complete recorded fee snapshot and keeps exact cents', () {
+    final invoice = InvoicePrintData.fromInvoice({
+      'print_lines': [
+        {'kind': 'tuition', 'amount': '200.00'},
+        {'kind': 'transport', 'amount': '25.40'},
+        {'kind': 'vat', 'amount': '21.54'},
+      ],
+    });
+    expect(invoice.lines.map((item) => item.kind),
+        ['tuition', 'transport', 'vat']);
+    expect(invoice.lines.map((item) => item.amount), [20000, 2540, 2154]);
+    expect(InvoicePrintData.fromInvoice({}).lines, isEmpty);
+    expect(
+        InvoicePrintData.fromInvoice({
+          'print_lines': [
+            {'kind': 'tuition', 'amount': '200.00'},
+            {'kind': 'payment', 'amount': '1.00'},
+          ]
+        }).lines,
+        isEmpty);
+  });
+
+  test(
+      'keeps long Arabic and English invoices on one A4 page with link targets',
+      () async {
     final data = InvoicePrintData.fromInvoice({
       'invoice_number': 'INV-REVIEW-001',
       'currency_code': 'SDG',
@@ -53,8 +78,11 @@ void main() {
       'print_contact': {
         'address': List.filled(5, 'شارع المثال، مبنى ١٠٥').join(' '),
         'phones': List.generate(4, (i) => '+249 000 00$i'),
-        'social_links': List.generate(
-            4, (i) => 'https://example.invalid/${List.filled(125, i).join()}'),
+        'social_links': [
+          for (var i = 0; i < 4; i++)
+            'https://example.invalid/${List.filled(125, i).join()}',
+          'http://example.invalid/unsafe',
+        ],
       },
     }, institution: 'مدرسة تجريبية', student: 'مريم أحمد محمد عبدالله');
     final regular = ByteData.sublistView(
@@ -66,6 +94,12 @@ void main() {
           arabic: arabic, regularFont: regular, boldFont: bold);
       expect(String.fromCharCodes(pdf.take(5)), '%PDF-');
       expect(pdf.length, greaterThan(1000));
+      final pdfSource = latin1.decode(pdf);
+      expect(RegExp(r'/Type\s*/Page\b').allMatches(pdfSource), hasLength(1));
+      for (final link in data.socialLinks.take(4)) {
+        expect(pdfSource, contains('/URI($link)'));
+      }
+      expect(pdfSource, isNot(contains('http://example.invalid/unsafe')));
     }
   });
 }
