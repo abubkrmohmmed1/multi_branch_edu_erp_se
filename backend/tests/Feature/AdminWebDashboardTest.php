@@ -162,11 +162,26 @@ class AdminWebDashboardTest extends TestCase
         $this->get('/admin/finance')->assertStatus(200)->assertSee('BNK-OMD-777');
 
         $this->post("/admin/payment-notices/{$branch2NoticeId}/approve")
+            ->assertRedirect('/admin/finance')->assertSessionHas('error_msg');
+        $this->assertDatabaseCount('payments', 0);
+        $statement = DB::table('bank_statements')->insertGetId([
+            'branch_id' => $branch2Id, 'bank_name' => 'بنكك', 'bank_account_ref' => 'OMD-SDG',
+            'currency_code' => 'SDG', 'reference_no' => 'BNK-OMD-777',
+            'amount' => '250000.00', 'transaction_date' => '2026-12-01',
+        ]);
+        $this->get('/admin/finance')->assertOk()->assertSee('OMD-SDG');
+        $this->post("/admin/payment-notices/{$branch2NoticeId}/approve", ['statement_id' => $statement])
             ->assertRedirect('/admin/finance');
 
         $this->assertEquals('approved', DB::table('payment_notices')->where('id', $branch2NoticeId)->value('status'));
         $this->assertEquals('partial', DB::table('invoices')->where('id', $branch2InvoiceId)->value('status'));
         $this->assertEquals(250000.0, (float) DB::table('invoices')->where('id', $branch2InvoiceId)->value('paid_amount'));
+        $receipt = DB::table('payments')->where('reference_no', 'BNK-OMD-777')->value('receipt_number');
+        $this->assertNotNull($receipt);
+        $move = DB::table('account_moves')->where('ref', $receipt)->value('id');
+        $this->assertNotNull($move);
+        $this->assertSame(2, DB::table('account_move_lines')->where('move_id', $move)->count());
+        $this->assertDatabaseHas('bank_statements', ['id' => $statement, 'move_id' => $move, 'match_status' => 'matched']);
     }
 
     public function test_super_admin_can_create_branch_and_update_role_permissions(): void

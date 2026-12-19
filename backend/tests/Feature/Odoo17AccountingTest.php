@@ -121,9 +121,11 @@ class Odoo17AccountingTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        DB::table('bank_statements')->insert([
+        $statementId = DB::table('bank_statements')->insertGetId([
             'branch_id' => $ctx['branch_id'],
             'bank_name' => 'بنكك',
+            'bank_account_ref' => 'MAIN-SDG',
+            'currency_code' => 'SDG',
             'reference_no' => 'BNK-REF-991',
             'amount' => 600,
             'transaction_date' => now()->toDateString(),
@@ -144,7 +146,7 @@ class Odoo17AccountingTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        $approveRes = $this->withHeaders($ctx['headers'])->postJson("/api/v1/payment-notices/{$noticeId}/approve");
+        $approveRes = $this->withHeaders($ctx['headers'])->postJson("/api/v1/payment-notices/{$noticeId}/approve", ['statement_id' => $statementId]);
         $approveRes->assertStatus(200)->assertJsonPath('invoice_status', 'paid');
         $this->assertDatabaseHas('bank_statements', [
             'branch_id' => $ctx['branch_id'],
