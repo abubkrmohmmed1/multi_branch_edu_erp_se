@@ -64,7 +64,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
   Future<void> _showBankakNoticeDialog(Map<String, dynamic> inv) async {
     final refCtrl = TextEditingController();
     final amountCtrl = TextEditingController(
-      text: (num.parse(inv['net_amount'].toString()) - num.parse(inv['paid_amount'].toString())).toStringAsFixed(0),
+      text: (num.parse(inv['net_amount'].toString()) - num.parse(inv['paid_amount'].toString())).toStringAsFixed(2),
     );
     Uint8List? receiptBytes;
     String? receiptBase64;
@@ -83,7 +83,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
               children: [
                 TextField(
                   controller: amountCtrl,
-                  keyboardType: TextInputType.number,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(labelText: 'المبلغ المحوّل'),
                 ),
                 const SizedBox(height: 10),
@@ -185,7 +185,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                       try {
                         final msg = await PortalApiClient.instance.submitPaymentNotice(
                           invoiceId: int.parse(inv['id'].toString()),
-                          amount: amount,
+                          amount: amountCtrl.text.trim(),
                           referenceNo: ref,
                           receiptImageBase64: receiptBase64,
                         );
@@ -415,7 +415,8 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                     ..._notices.map((n) {
                       final st = n['status']?.toString() ?? 'pending';
                       final statusLabel = switch (st) {
-                        'approved' => 'تم الاعتماد والمطابقة ✅',
+                        'approved' when n['match_confirmed'] == true => 'تم تأكيد المطابقة ✅',
+                        'approved' => 'اعتماد سابق، المطابقة غير مؤكدة في النظام الجديد',
                         'rejected' => 'مرفوض من المحاسب ❌',
                         _ => 'قيد المراجعة والمطابقة ⏳',
                       };
