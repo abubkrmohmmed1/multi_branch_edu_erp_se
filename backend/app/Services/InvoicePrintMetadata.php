@@ -76,17 +76,23 @@ final class InvoicePrintMetadata
     public static function fromForm(array $fields): array
     {
         $phones = self::lines($fields['phones'] ?? '');
-        $links = self::lines($fields['social_links'] ?? '');
+        $links = [];
+        $linkLines = self::lines($fields['social_links'] ?? '');
         foreach ($phones as $phone) {
             if (mb_strlen($phone) > 36 || ! preg_match('/^(?=.*\p{Nd})[+\p{Nd} ().-]+$/uD', $phone)) {
                 throw ValidationException::withMessages(['phones' => 'أدخل رقم هاتف صحيحاً في كل سطر.']);
             }
         }
-        foreach ($links as $link) {
-            if (! self::safeHttpsLink($link) || mb_strlen($link) > 160) {
-                throw ValidationException::withMessages(['social_links' => 'أدخل رابط HTTPS صالحاً (حتى 160 حرفاً) في كل سطر.']);
+        foreach ($linkLines as $link) {
+            $normalized = self::normalizeHttpsLink($link);
+            if ($normalized === null || mb_strlen($normalized) > 160) {
+                throw ValidationException::withMessages([
+                    'social_links' => 'أدخل رابط تواصل صالحاً في كل سطر (حتى 160 حرفاً بعد إضافة HTTPS).',
+                ]);
             }
+            $links[] = $normalized;
         }
+        $links = array_values(array_unique($links));
         if (count($phones) > 4 || count($links) > 4) {
             throw ValidationException::withMessages(['print_contact' => 'أدخل حتى 4 أرقام و4 روابط.']);
         }
@@ -122,6 +128,20 @@ final class InvoicePrintMetadata
     public static function scope(?int $branchId): string
     {
         return $branchId === null ? 'school' : 'branch:'.$branchId;
+    }
+
+    /** Accept an omitted scheme only for a URL beginning with a dotted domain. */
+    private static function normalizeHttpsLink(string $link): ?string
+    {
+        if (preg_match('~\Ahttps://~i', $link)) {
+            $link = 'https://'.substr($link, strlen('https://'));
+        } elseif (preg_match('~\A[a-z0-9][a-z0-9.-]*\.[a-z][a-z0-9-]*(?::[0-9]{1,5})?(?:[/?#]|\z)~i', $link)) {
+            $link = 'https://'.$link;
+        } else {
+            return null;
+        }
+
+        return self::safeHttpsLink($link) ? $link : null;
     }
 
     private static function safeHttpsLink(string $link): bool
