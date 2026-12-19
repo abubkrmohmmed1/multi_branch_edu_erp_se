@@ -11,6 +11,8 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  madar_ui:
+    path: ../packages/madar_ui
   http: ^1.2.2
   google_fonts: ^6.2.1
   file_picker: ^13.4.1
