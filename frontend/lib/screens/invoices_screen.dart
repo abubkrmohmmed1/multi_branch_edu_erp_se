@@ -254,9 +254,9 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                       onChanged: (v) => setDialogState(() => selectedFeeId = v),
                     )
                   else
-                    const Text(
+                    Text(
                       'تنبيه: لا يوجد هيكل رسوم مضاف لهذا الفرع بعد.',
-                      style: TextStyle(color: AppTheme.error, fontSize: 12.5),
+                      style: TextStyle(color: ReviewPalette.of(context).error, fontSize: 12.5),
                     ),
                   const SizedBox(height: 10),
                   CheckboxListTile(

@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 import '../widgets/ai_quick_reflect_sheet.dart';
 import '../widgets/catalog_dialogs.dart';
 
@@ -83,7 +83,7 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
                     ),
                     IconButton(
                       tooltip: 'إضافة صف جديد',
-                      icon: const Icon(Icons.add_circle_outline, color: AppTheme.skyPrimary),
+                      icon: Icon(Icons.add_circle_outline, color: ReviewPalette.of(context).skyPrimary),
                       onPressed: () async {
                         final added = await showQuickAddGradeDialog(ctx, widget.branchId);
                         if (added != null) {
@@ -110,7 +110,7 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
                     if (grade != null)
                       IconButton(
                         tooltip: 'إضافة مادة جديدة',
-                        icon: const Icon(Icons.add_circle_outline, color: AppTheme.skyPrimary),
+                        icon: Icon(Icons.add_circle_outline, color: ReviewPalette.of(context).skyPrimary),
                         onPressed: () async {
                           final added = await showQuickAddSubjectDialog(
                             ctx,
@@ -192,7 +192,7 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
         actions: [
           if (canAi)
             TextButton.icon(
-              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              style: TextButton.styleFrom(foregroundColor: ReviewPalette.of(context).onBar),
               onPressed: () async {
                 final ok = await showAiQuickReflectDialog(
                   context,
@@ -208,8 +208,8 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppTheme.skyPrimary,
-        foregroundColor: Colors.white,
+        backgroundColor: ReviewPalette.of(context).skyPrimary,
+        foregroundColor: ReviewPalette.of(context).onPrimaryAction,
         onPressed: _showAddDialog,
         icon: const Icon(Icons.quiz_outlined),
         label: const Text('إضافة سؤال'),
@@ -228,9 +228,9 @@ class _QuestionBankScreenState extends State<QuestionBankScreen> {
                         final q = _questions[i];
                         return Card(
                           child: ListTile(
-                            leading: const CircleAvatar(
-                              backgroundColor: AppTheme.inventoryBg,
-                              child: Icon(Icons.quiz_outlined, color: AppTheme.inventoryFg),
+                            leading: CircleAvatar(
+                              backgroundColor: ReviewPalette.of(context).inventoryBg,
+                              child: Icon(Icons.quiz_outlined, color: ReviewPalette.of(context).inventoryFg),
                             ),
                             title: Text(q['question_text']?.toString() ?? ''),
                             subtitle: Text('${q['subject_name']} • ${q['grade_level']} • الإجابة: ${q['answer_key'] ?? '-'}'),

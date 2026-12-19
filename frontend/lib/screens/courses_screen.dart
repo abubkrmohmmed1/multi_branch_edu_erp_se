@@ -103,7 +103,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
                     ),
                     IconButton(
                       tooltip: 'إضافة صف جديد',
-                      icon: const Icon(Icons.add_circle_outline, color: AppTheme.skyPrimary),
+                      icon: Icon(Icons.add_circle_outline, color: ReviewPalette.of(context).skyPrimary),
                       onPressed: () async {
                         final added = await showQuickAddGradeDialog(ctx, widget.branchId);
                         if (added != null) {
@@ -673,7 +673,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.stretch,
                                     children: [
-                                      Theme(data: AppTheme.light, child: InteractiveVisualWidget.fromAsset(
+                                      InteractiveVisualWidget.fromAsset(
                                         v,
                                         loadImageBytes: (kind == 'raster' && visualId != null)
                                             ? () => ApiClient.instance.fetchCourseVisualImageBytes(courseId, visualId)
@@ -685,7 +685,7 @@ class _CoursesScreenState extends State<CoursesScreen> {
                                             SnackBar(content: Text(tr(context, 'تم حفظ الصورة: $saved', 'Saved image: $saved'))),
                                           );
                                         },
-                                      )),
+                                      ),
                                       if (kind == 'raster')
                                         Align(
                                           alignment: AlignmentDirectional.centerEnd,

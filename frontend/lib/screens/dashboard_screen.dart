@@ -144,16 +144,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   Text('ولي الأمر: ${s['guardian_name'] ?? ''}'),
                   Text('إيميل الدخول (ولي الأمر): $gEmail', style: const TextStyle(fontWeight: FontWeight.w600)),
                   if (gPass != null)
-                    Text('كلمة المرور المؤقتة الجديدة: $gPass', style: const TextStyle(color: AppTheme.academicFg, fontWeight: FontWeight.bold)),
+                    Text('كلمة المرور المؤقتة الجديدة: $gPass', style: TextStyle(color: ReviewPalette.of(context).academicFg, fontWeight: FontWeight.bold)),
                   const Divider(height: 20),
                   Text('الطالب: ${s['full_name']} (${s['academic_code']})'),
                   Text('إيميل الدخول (الطالب): $sEmail', style: const TextStyle(fontWeight: FontWeight.w600)),
                   if (sPass != null)
-                    Text('كلمة المرور المؤقتة الجديدة: $sPass', style: const TextStyle(color: AppTheme.academicFg, fontWeight: FontWeight.bold)),
+                    Text('كلمة المرور المؤقتة الجديدة: $sPass', style: TextStyle(color: ReviewPalette.of(context).academicFg, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 12),
-                  const Text(
+                  Text(
                     'يسجّل ولي الأمر والطالب الدخول عبر تطبيق (بوابة الأسرة والطالب) باستخدام البريد الإلكتروني أعلاه وكلمة المرور المؤقتة.',
-                    style: TextStyle(fontSize: 12, color: AppTheme.navySecondary),
+                    style: TextStyle(fontSize: 12, color: ReviewPalette.of(context).navySecondary),
                   ),
                 ],
               ),
@@ -200,7 +200,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         }
                       },
                 child: resetting
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: ReviewPalette.of(context).onPrimaryAction))
                     : const Text('إصدار / إعادة ضبط كلمة المرور'),
               ),
               TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق')),
@@ -287,8 +287,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           title: tr(context, 'الشؤون الأكاديمية', 'Academics'),
           subtitle: tr(context, 'الطلاب والحضور والجداول', 'Students, attendance and schedules'),
           icon: Icons.school_outlined,
-          background: AppTheme.academicBg,
-          foreground: AppTheme.academicFg,
+          background: ReviewPalette.of(context).academicBg,
+          foreground: ReviewPalette.of(context).academicFg,
           services: [
             if (api.hasPermission('branches.manage'))
               _DashboardService(
@@ -420,8 +420,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           title: tr(context, 'المالية والأقساط', 'Finance and installments'),
           subtitle: tr(context, 'الفواتير والمطابقة البنكية', 'Invoices and bank reconciliation'),
           icon: Icons.account_balance_outlined,
-          background: AppTheme.financeBg,
-          foreground: const Color(0xFF674A19),
+          background: ReviewPalette.of(context).financeBg,
+          foreground: ReviewPalette.of(context).dark ? ReviewPalette.of(context).financeFg : const Color(0xFF674A19),
           services: [
             if (api.hasPermission('invoices.view'))
               _DashboardService(
@@ -500,8 +500,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           title: tr(context, 'الموارد البشرية', 'Human resources'),
           subtitle: tr(context, 'الموظفون والرواتب', 'Staff and payroll'),
           icon: Icons.badge_outlined,
-          background: const Color(0xFFF5EBDD),
-          foreground: const Color(0xFF674520),
+          background: ReviewPalette.of(context).dark ? ReviewPalette.of(context).financeBg : const Color(0xFFF5EBDD),
+          foreground: ReviewPalette.of(context).dark ? ReviewPalette.of(context).financeFg : const Color(0xFF674520),
           services: [
             if (api.hasAddonFeature('hr_payroll') &&
                 api.hasPermission('hr.attendance'))
@@ -544,8 +544,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           title: tr(context, 'المخازن والخدمات', 'Inventory and services'),
           subtitle: tr(context, 'المخازن والعهد والترحيل', 'Inventory, custody and transport'),
           icon: Icons.inventory_2_outlined,
-          background: AppTheme.inventoryBg,
-          foreground: AppTheme.inventoryFg,
+          background: ReviewPalette.of(context).inventoryBg,
+          foreground: ReviewPalette.of(context).inventoryFg,
           services: [
             if (api.hasAddonFeature('inventory') &&
                 api.hasPermission('inventory.manage'))
@@ -742,7 +742,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       .titleLarge
       ?.copyWith(
         color: Theme.of(context).brightness == Brightness.dark
-            ? Theme.of(context).colorScheme.onSurface : AppTheme.forestPrimary,
+            ? Theme.of(context).colorScheme.onSurface : ReviewPalette.of(context).forestPrimary,
         fontWeight: FontWeight.w800,
       );
 
@@ -1004,7 +1004,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       _DashboardIcon(
                         icon: section.icon,
                         foreground: ink,
-                        background: dark ? colors.surface : AppTheme.surfacePrimary,
+                        background: dark ? colors.surface : ReviewPalette.of(context).surface,
                       ),
                       Icon(
                         Icons.arrow_forward_ios_rounded,
@@ -1048,10 +1048,10 @@ class _DashboardBranch extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Row(
             children: [
-              const _DashboardIcon(
+              _DashboardIcon(
                 icon: Icons.apartment_outlined,
-                foreground: AppTheme.forestPrimary,
-                background: AppTheme.forestTint,
+                foreground: ReviewPalette.of(context).forestPrimary,
+                background: ReviewPalette.of(context).forestTint,
               ),
               const SizedBox(width: 10),
               Expanded(

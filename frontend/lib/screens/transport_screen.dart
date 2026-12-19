@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 
 class TransportScreen extends StatefulWidget {
   final int branchId;
@@ -96,8 +96,8 @@ class _TransportScreenState extends State<TransportScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('إدارة خطوط الترحيل والباصات')),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppTheme.skyPrimary,
-        foregroundColor: Colors.white,
+        backgroundColor: ReviewPalette.of(context).skyPrimary,
+        foregroundColor: ReviewPalette.of(context).onPrimaryAction,
         onPressed: _showAddDialog,
         icon: const Icon(Icons.directions_bus_outlined),
         label: const Text('إضافة خط ترحيل'),
@@ -116,9 +116,9 @@ class _TransportScreenState extends State<TransportScreen> {
                         final r = _routes[i];
                         return Card(
                           child: ListTile(
-                            leading: const CircleAvatar(
-                              backgroundColor: AppTheme.hrBg,
-                              child: Icon(Icons.directions_bus_outlined, color: AppTheme.hrFg),
+                            leading: CircleAvatar(
+                              backgroundColor: ReviewPalette.of(context).hrBg,
+                              child: Icon(Icons.directions_bus_outlined, color: ReviewPalette.of(context).hrFg),
                             ),
                             title: Text('${r['route_name']} (${r['vehicle_plate']})'),
                             subtitle: Text('السائق: ${r['driver_name']} • ${r['driver_phone']} • الاشتراك: ${r['monthly_fee']} ${r['currency_code']}'),

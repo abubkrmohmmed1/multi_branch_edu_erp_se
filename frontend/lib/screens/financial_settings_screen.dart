@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 
 class FinancialSettingsScreen extends StatefulWidget {
   final int? branchId;
@@ -149,9 +149,9 @@ class _FinancialSettingsScreenState extends State<FinancialSettingsScreen> {
                   padding: const EdgeInsets.all(20),
                   children: [
                     Card(
-                      color: AppTheme.financeBg,
+                      color: ReviewPalette.of(context).financeBg,
                       child: ListTile(
-                        leading: const Icon(Icons.account_balance_outlined, color: AppTheme.financeFg),
+                        leading: Icon(Icons.account_balance_outlined, color: ReviewPalette.of(context).financeFg),
                         title: Text(widget.branchId == null ? 'الإعدادات المالية الافتراضية للمؤسسة' : 'إعدادات الفرع رقم #${widget.branchId}'),
                         subtitle: Text(
                           _hasBranchOverride
@@ -324,10 +324,10 @@ class _FinancialSettingsScreenState extends State<FinancialSettingsScreen> {
                       FilledButton.icon(
                         onPressed: _saving ? null : _save,
                         icon: _saving
-                            ? const SizedBox(
+                            ? SizedBox(
                                 width: 16,
                                 height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                child: CircularProgressIndicator(strokeWidth: 2, color: ReviewPalette.of(context).onPrimaryAction),
                               )
                             : const Icon(Icons.save_outlined),
                         label: const Text('حفظ الإعدادات المالية'),

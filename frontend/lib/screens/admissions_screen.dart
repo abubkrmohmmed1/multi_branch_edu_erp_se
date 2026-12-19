@@ -1,7 +1,7 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 import '../widgets/catalog_dialogs.dart';
 
 class AdmissionsScreen extends StatefulWidget {
@@ -250,7 +250,7 @@ class _AdmissionsScreenState extends State<AdmissionsScreen> {
                           const SizedBox(width: 8),
                           IconButton(
                             tooltip: 'إضافة صف جديد',
-                            icon: const Icon(Icons.add_circle_outline, color: AppTheme.skyPrimary),
+                            icon: Icon(Icons.add_circle_outline, color: ReviewPalette.of(context).skyPrimary),
                             onPressed: () async {
                               final added = await showQuickAddGradeDialog(context, _selectedBranchId);
                               if (added != null) {
@@ -273,10 +273,10 @@ class _AdmissionsScreenState extends State<AdmissionsScreen> {
                         onPressed: _isSubmitting ? null : _submitAdmission,
                         style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
                         child: _isSubmitting
-                            ? const SizedBox(
+                            ? SizedBox(
                                 height: 20,
                                 width: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                child: CircularProgressIndicator(strokeWidth: 2, color: ReviewPalette.of(context).onPrimaryAction),
                               )
                             : const Text('تسجيل الطالب'),
                       ),
@@ -316,9 +316,9 @@ class _AdmissionsScreenState extends State<AdmissionsScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppTheme.financeBg,
+        color: ReviewPalette.of(context).financeBg,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.skyPrimary),
+        border: Border.all(color: ReviewPalette.of(context).skyPrimary),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -326,9 +326,9 @@ class _AdmissionsScreenState extends State<AdmissionsScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
+              Text(
                 'تم إنشاء بيانات دخول تطبيق البوابة',
-                style: TextStyle(fontWeight: FontWeight.w700, color: AppTheme.navyPrimary),
+                style: TextStyle(fontWeight: FontWeight.w700, color: ReviewPalette.of(context).navyPrimary),
               ),
               TextButton.icon(
                 onPressed: () async {
@@ -357,16 +357,16 @@ class _AdmissionsScreenState extends State<AdmissionsScreen> {
     final IconData icon;
 
     if (status == 'exact_match') {
-      bgColor = AppTheme.academicBg;
-      borderColor = AppTheme.academicFg;
+      bgColor = ReviewPalette.of(context).academicBg;
+      borderColor = ReviewPalette.of(context).academicFg;
       icon = Icons.verified_user_outlined;
     } else if (status == 'needs_review') {
-      bgColor = AppTheme.hrBg;
-      borderColor = AppTheme.hrFg;
+      bgColor = ReviewPalette.of(context).hrBg;
+      borderColor = ReviewPalette.of(context).hrFg;
       icon = Icons.warning_amber_rounded;
     } else {
-      bgColor = AppTheme.financeBg;
-      borderColor = AppTheme.financeFg;
+      bgColor = ReviewPalette.of(context).financeBg;
+      borderColor = ReviewPalette.of(context).financeFg;
       icon = Icons.person_add_alt_1_outlined;
     }
 
@@ -388,12 +388,12 @@ class _AdmissionsScreenState extends State<AdmissionsScreen> {
               children: [
                 Text(
                   result['message']?.toString() ?? '',
-                  style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.navyPrimary),
+                  style: TextStyle(fontWeight: FontWeight.w600, color: ReviewPalette.of(context).navyPrimary),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   'ولي الأمر: ${result['matched_guardian']} • عدد الأبناء المسجلين: ${result['siblings_count']}',
-                  style: const TextStyle(fontSize: 12, color: AppTheme.navySecondary),
+                  style: TextStyle(fontSize: 12, color: ReviewPalette.of(context).navySecondary),
                 ),
               ],
             ),

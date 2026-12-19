@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 
 class BranchesScreen extends StatefulWidget {
   const BranchesScreen({super.key});
@@ -107,8 +107,8 @@ class _BranchesScreenState extends State<BranchesScreen> {
       appBar: AppBar(title: const Text('إدارة الأفرع')),
       floatingActionButton: ApiClient.instance.hasPermission('branches.manage')
           ? FloatingActionButton.extended(
-              backgroundColor: AppTheme.skyPrimary,
-              foregroundColor: Colors.white,
+              backgroundColor: ReviewPalette.of(context).skyPrimary,
+              foregroundColor: ReviewPalette.of(context).onPrimaryAction,
               onPressed: _showAddDialog,
               icon: const Icon(Icons.add),
               label: const Text('إضافة فرع'),
@@ -129,10 +129,10 @@ class _BranchesScreenState extends State<BranchesScreen> {
                         return Card(
                           child: ListTile(
                             leading: CircleAvatar(
-                              backgroundColor: AppTheme.financeBg,
+                              backgroundColor: ReviewPalette.of(context).financeBg,
                               child: Text(
                                 b['currency_code']?.toString() ?? 'SDG',
-                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.financeFg),
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: ReviewPalette.of(context).financeFg),
                               ),
                             ),
                             title: Text(b['name']?.toString() ?? ''),

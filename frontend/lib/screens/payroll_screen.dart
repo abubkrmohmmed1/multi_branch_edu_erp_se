@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 import 'financial_settings_screen.dart';
 
 class PayrollScreen extends StatefulWidget {
@@ -62,9 +62,9 @@ class _PayrollScreenState extends State<PayrollScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
+              Text(
                 'تُحسب البدلات والاستقطاعات وخصم الغياب تلقائياً من الإعدادات المالية للمؤسسة/الفرع.',
-                style: TextStyle(fontSize: 12.5, color: AppTheme.navySecondary),
+                style: TextStyle(fontSize: 12.5, color: ReviewPalette.of(context).navySecondary),
               ),
               const SizedBox(height: 10),
               TextField(
@@ -142,7 +142,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
                     ),
                     trailing: Text(
                       '${item['net_salary']}',
-                      style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.academicFg),
+                      style: TextStyle(fontWeight: FontWeight.bold, color: ReviewPalette.of(context).academicFg),
                     ),
                     isThreeLine: true,
                   ),
@@ -179,8 +179,8 @@ class _PayrollScreenState extends State<PayrollScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppTheme.skyPrimary,
-        foregroundColor: Colors.white,
+        backgroundColor: ReviewPalette.of(context).skyPrimary,
+        foregroundColor: ReviewPalette.of(context).onPrimaryAction,
         onPressed: _generateDialog,
         icon: const Icon(Icons.calculate_outlined),
         label: const Text('إصدار مسير شهر'),
@@ -194,9 +194,9 @@ class _PayrollScreenState extends State<PayrollScreen> {
                   children: [
                     if (_policy != null)
                       Card(
-                        color: AppTheme.hrBg,
+                        color: ReviewPalette.of(context).hrBg,
                         child: ListTile(
-                          leading: const Icon(Icons.tune_outlined, color: AppTheme.hrFg),
+                          leading: Icon(Icons.tune_outlined, color: ReviewPalette.of(context).hrFg),
                           title: const Text('سياسة احتساب الرواتب المفعّلة'),
                           subtitle: Text(
                             'بدل السكن: ${_policy!['payroll_housing_allowance_percent']}% • الترحيل: ${_policy!['payroll_transport_allowance_fixed']} • '
@@ -213,9 +213,9 @@ class _PayrollScreenState extends State<PayrollScreen> {
                             child: Card(
                               child: ListTile(
                                 onTap: () => _showDetails(int.parse(p['id'].toString())),
-                                leading: const CircleAvatar(
-                                  backgroundColor: AppTheme.hrBg,
-                                  child: Icon(Icons.payments_outlined, color: AppTheme.hrFg),
+                                leading: CircleAvatar(
+                                  backgroundColor: ReviewPalette.of(context).hrBg,
+                                  child: Icon(Icons.payments_outlined, color: ReviewPalette.of(context).hrFg),
                                 ),
                                 title: Text('${p['branch_name']} — شهر ${p['payroll_month']}'),
                                 subtitle: Text(

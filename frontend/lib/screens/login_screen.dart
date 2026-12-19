@@ -212,10 +212,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         onPressed: _loading ? null : () => _submit(),
                         style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
                         child: _loading
-                            ? const SizedBox(
+                            ? SizedBox(
                                 height: 18,
                                 width: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                child: CircularProgressIndicator(strokeWidth: 2, color: ReviewPalette.of(context).onPrimaryAction),
                               )
                             : Text(tr(context, 'دخول للنظام', 'Sign in')),
                       ),

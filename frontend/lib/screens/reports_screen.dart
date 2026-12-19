@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 import '../utils/file_saver.dart';
 
 class ReportsScreen extends StatefulWidget {
@@ -72,16 +72,16 @@ class _ReportsScreenState extends State<ReportsScreen> {
         'تنبيه حوكمة: هذه التوصيات استرشادية مبنية على مؤشرات مجمعة بدون بيانات شخصية، وتخضع للمراجعة الإدارية والمالية قبل اتخاذ أي إجراء.';
 
     final (healthLabel, healthBg, healthFg) = switch (health) {
-      'good' => ('وضع مستقر وجيد', AppTheme.academicBg, AppTheme.academicFg),
-      'critical' => ('يتطلب تدخلاً عاجلاً', const Color(0xFFFEE2E2), AppTheme.error),
-      _ => ('يحتاج متابعة وانتباهاً', AppTheme.hrBg, AppTheme.hrFg),
+      'good' => ('وضع مستقر وجيد', ReviewPalette.of(context).academicBg, ReviewPalette.of(context).academicFg),
+      'critical' => ('يتطلب تدخلاً عاجلاً', ReviewPalette.of(context).errorBg, ReviewPalette.of(context).errorFg),
+      _ => ('يحتاج متابعة وانتباهاً', ReviewPalette.of(context).hrBg, ReviewPalette.of(context).hrFg),
     };
 
     return Card(
-      color: AppTheme.surfacePrimary,
+      color: ReviewPalette.of(context).surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: AppTheme.goldAccent, width: 1.2),
+        side: BorderSide(color: ReviewPalette.of(context).goldAccent, width: 1.2),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -90,42 +90,46 @@ class _ReportsScreenState extends State<ReportsScreen> {
           children: [
             Row(
               children: [
-                const CircleAvatar(
-                  backgroundColor: AppTheme.goldTint,
-                  child: Icon(Icons.psychology_alt_outlined, color: AppTheme.forestPrimary),
+                CircleAvatar(
+                  backgroundColor: ReviewPalette.of(context).goldTint,
+                  child: Icon(Icons.psychology_alt_outlined, color: ReviewPalette.of(context).forestPrimary),
                 ),
                 const SizedBox(width: 10),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'تحليل واقتراحات الذكاء الاصطناعي',
-                        style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
+                        style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: ReviewPalette.of(context).textPrimary),
                       ),
                       Text(
                         'مستشار تنفيذي للمؤشرات المجمعة (بدون بيانات شخصية)',
-                        style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                        style: TextStyle(fontSize: 12, color: ReviewPalette.of(context).navySecondary),
                       ),
                     ],
                   ),
                 ),
-                FilledButton.icon(
-                  onPressed: _loadingAi ? null : _loadAiInsights,
-                  icon: _loadingAi
-                      ? const SizedBox(
-                          width: 15,
-                          height: 15,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Icon(Icons.auto_awesome_outlined, size: 18),
-                  label: Text(insights == null ? 'تحليل الآن' : 'تحديث التحليل'),
-                ),
               ],
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FilledButton.icon(
+              onPressed: _loadingAi ? null : _loadAiInsights,
+              icon: _loadingAi
+                  ? SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: ReviewPalette.of(context).onPrimaryAction),
+                    )
+                  : const Icon(Icons.auto_awesome_outlined, size: 18),
+              label: Text(insights == null ? 'تحليل الآن' : 'تحديث التحليل'),
+            ),
             ),
             if (_aiError != null) ...[
               const SizedBox(height: 10),
-              Text(_aiError!, style: const TextStyle(color: AppTheme.error, fontSize: 12.5)),
+              Text(_aiError!, style: TextStyle(color: ReviewPalette.of(context).error, fontSize: 12.5)),
             ],
             if (insights != null) ...[
               const SizedBox(height: 12),
@@ -140,7 +144,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
               ),
               if (headline.isNotEmpty) ...[
                 const SizedBox(height: 8),
-                Text(headline, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+                Text(headline, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: ReviewPalette.of(context).textPrimary)),
               ],
               if (alerts.isNotEmpty) ...[
                 const SizedBox(height: 10),
@@ -149,15 +153,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 ...alerts.map((a) {
                   final sev = a['severity']?.toString() ?? 'medium';
                   final sevColor = sev == 'high'
-                      ? AppTheme.error
-                      : (sev == 'low' ? AppTheme.academicFg : AppTheme.hrFg);
+                      ? ReviewPalette.of(context).error
+                      : (sev == 'low' ? ReviewPalette.of(context).academicFg : ReviewPalette.of(context).hrFg);
                   return Container(
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: AppTheme.canvas,
+                      color: ReviewPalette.of(context).canvas,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppTheme.borderPrimary),
+                      border: Border.all(color: ReviewPalette.of(context).borderPrimary),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -180,7 +184,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           const SizedBox(height: 4),
                           Text(
                             'الإجراء المقترح: ${a['action_ar']}',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.forestPrimary),
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: ReviewPalette.of(context).forestPrimary),
                           ),
                         ],
                       ],
@@ -197,7 +201,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('• ', style: TextStyle(color: AppTheme.goldAccent, fontWeight: FontWeight.bold)),
+                          Text('• ', style: TextStyle(color: ReviewPalette.of(context).goldAccent, fontWeight: FontWeight.bold)),
                           Expanded(child: Text(w, style: const TextStyle(fontSize: 12.5))),
                         ],
                       ),
@@ -207,12 +211,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: AppTheme.surfaceSecondary,
+                  color: ReviewPalette.of(context).surfaceSecondary,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   disclaimer,
-                  style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
+                  style: TextStyle(fontSize: 11.5, color: ReviewPalette.of(context).navySecondary),
                 ),
               ),
             ],
@@ -288,7 +292,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   children: [
                     Card(
                       child: ListTile(
-                        leading: const Icon(Icons.analytics_outlined, color: AppTheme.skyPrimary),
+                        leading: Icon(Icons.analytics_outlined, color: ReviewPalette.of(context).skyPrimary),
                         title: Text('النطاق: ${scope['branch_label'] ?? ''}'),
                         subtitle: Text(
                           'التقارير المصرّح بها لدورك: ${(_report?['available_sections'] as List? ?? []).length} أقسام • ${_report?['generated_at'] ?? ''}',
@@ -303,13 +307,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         spacing: 10,
                         runSpacing: 10,
                         children: [
-                          _statBox('الأفرع ضمن النطاق', '${exec['branches_count'] ?? 0}', AppTheme.financeBg, AppTheme.financeFg),
+                          _statBox('الأفرع ضمن النطاق', '${exec['branches_count'] ?? 0}', ReviewPalette.of(context).financeBg, ReviewPalette.of(context).financeFg),
                           if (exec['active_students'] != null)
-                            _statBox('الطلاب النشطون', '${exec['active_students']}', AppTheme.academicBg, AppTheme.academicFg),
+                            _statBox('الطلاب النشطون', '${exec['active_students']}', ReviewPalette.of(context).academicBg, ReviewPalette.of(context).academicFg),
                           if (exec['collection_rate_percent'] != null)
-                            _statBox('نسبة التحصيل المالي', '${exec['collection_rate_percent']}%', AppTheme.financeBg, AppTheme.financeFg),
+                            _statBox('نسبة التحصيل المالي', '${exec['collection_rate_percent']}%', ReviewPalette.of(context).financeBg, ReviewPalette.of(context).financeFg),
                           if (exec['active_employees'] != null)
-                            _statBox('الموظفون النشطون', '${exec['active_employees']}', AppTheme.hrBg, AppTheme.hrFg),
+                            _statBox('الموظفون النشطون', '${exec['active_employees']}', ReviewPalette.of(context).hrBg, ReviewPalette.of(context).hrFg),
                         ],
                       ),
                     ],
@@ -346,7 +350,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         const SizedBox(height: 8),
                         ...List<Map<String, dynamic>>.from(financial['branch_breakdown'] as List).map((b) => Card(
                               child: ListTile(
-                                leading: const Icon(Icons.apartment_outlined, color: AppTheme.financeFg),
+                                leading: Icon(Icons.apartment_outlined, color: ReviewPalette.of(context).financeFg),
                                 title: Text('${b['branch_name']} (${b['currency_code']})'),
                                 subtitle: Text('مفوتر: ${b['billed']} • محصل: ${b['collected']}'),
                               ),
@@ -402,7 +406,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       const SizedBox(height: 8),
                       Card(
                         child: ListTile(
-                          leading: const Icon(Icons.inventory_2_outlined, color: AppTheme.inventoryFg),
+                          leading: Icon(Icons.inventory_2_outlined, color: ReviewPalette.of(context).inventoryFg),
                           title: Text('أصناف منخفضة المخزون: ${ops['low_stock_count']} • العهد المفتوحة: ${ops['open_custodies_count']}'),
                           subtitle: Text('خطوط الترحيل النشطة: ${ops['transport_routes_count']}'),
                         ),

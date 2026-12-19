@@ -1,6 +1,6 @@
+import 'package:madar_ui/madar_ui.dart';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 import '../widgets/catalog_dialogs.dart';
 
 class TimetableScreen extends StatefulWidget {
@@ -92,7 +92,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                     ),
                     IconButton(
                       tooltip: 'إضافة صف جديد',
-                      icon: const Icon(Icons.add_circle_outline, color: AppTheme.skyPrimary),
+                      icon: Icon(Icons.add_circle_outline, color: ReviewPalette.of(context).skyPrimary),
                       onPressed: () async {
                         final added = await showQuickAddGradeDialog(ctx, widget.branchId);
                         if (added != null) {
@@ -133,7 +133,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                     if (grade != null)
                       IconButton(
                         tooltip: 'إضافة مادة جديدة',
-                        icon: const Icon(Icons.add_circle_outline, color: AppTheme.skyPrimary),
+                        icon: Icon(Icons.add_circle_outline, color: ReviewPalette.of(context).skyPrimary),
                         onPressed: () async {
                           final added = await showQuickAddSubjectDialog(
                             ctx,
@@ -196,7 +196,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
                   if (ctx.mounted) {
                     ScaffoldMessenger.of(ctx).showSnackBar(
                       SnackBar(
-                        backgroundColor: AppTheme.error,
+                        backgroundColor: ReviewPalette.of(context).error,
                         content: Text(e.toString().replaceFirst('Exception: ', '')),
                       ),
                     );
@@ -220,8 +220,8 @@ class _TimetableScreenState extends State<TimetableScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('الجداول الدراسية ومنع التعارض')),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppTheme.skyPrimary,
-        foregroundColor: Colors.white,
+        backgroundColor: ReviewPalette.of(context).skyPrimary,
+        foregroundColor: ReviewPalette.of(context).onPrimaryAction,
         onPressed: _showAddDialog,
         icon: const Icon(Icons.add),
         label: const Text('إضافة حصة'),
@@ -241,9 +241,9 @@ class _TimetableScreenState extends State<TimetableScreen> {
                         final dayLabel = _days[s['day_of_week']] ?? s['day_of_week'];
                         return Card(
                           child: ListTile(
-                            leading: const CircleAvatar(
-                              backgroundColor: AppTheme.hrBg,
-                              child: Icon(Icons.schedule_outlined, color: AppTheme.hrFg),
+                            leading: CircleAvatar(
+                              backgroundColor: ReviewPalette.of(context).hrBg,
+                              child: Icon(Icons.schedule_outlined, color: ReviewPalette.of(context).hrFg),
                             ),
                             title: Text('${s['subject_name']} — ${s['grade_level']}'),
                             subtitle: Text('$dayLabel • الحصة ${s['period_number']} • ${s['teacher_name']} • ${s['room_name']}'),
