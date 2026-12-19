@@ -3,21 +3,24 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 
 class BiometricAuthService {
-  BiometricAuthService._();
-  static final BiometricAuthService instance = BiometricAuthService._();
+  BiometricAuthService(
+      {LocalAuthentication? auth, FlutterSecureStorage? storage})
+      : _localAuth = auth ?? LocalAuthentication(),
+        _storage = storage ?? const FlutterSecureStorage();
+
+  static final BiometricAuthService instance = BiometricAuthService();
 
   static const _keyEmail = 'portal_bio_email';
   static const _keyPassword = 'portal_bio_password';
 
-  final LocalAuthentication _localAuth = LocalAuthentication();
-  final FlutterSecureStorage _storage = const FlutterSecureStorage();
+  final LocalAuthentication _localAuth;
+  final FlutterSecureStorage _storage;
 
   Future<bool> isAvailable() async {
     if (kIsWeb) return false;
     try {
-      final canCheck = await _localAuth.canCheckBiometrics;
-      final isSupported = await _localAuth.isDeviceSupported();
-      return canCheck || isSupported;
+      // Capability or a PIN alone does not mean a fingerprint/face is enrolled.
+      return (await _localAuth.getAvailableBiometrics()).isNotEmpty;
     } catch (_) {
       return false;
     }
@@ -26,9 +29,8 @@ class BiometricAuthService {
   Future<bool> hasSavedCredentials() async {
     if (kIsWeb) return false;
     try {
-      final email = await _storage.read(key: _keyEmail);
-      final pass = await _storage.read(key: _keyPassword);
-      return (email != null && email.isNotEmpty) && (pass != null && pass.isNotEmpty);
+      return await _storage.containsKey(key: _keyEmail) &&
+          await _storage.containsKey(key: _keyPassword);
     } catch (_) {
       return false;
     }
@@ -46,10 +48,11 @@ class BiometricAuthService {
     await _storage.delete(key: _keyPassword);
   }
 
-  Future<({String email, String password})?> authenticateAndGetCredentials() async {
+  Future<({String email, String password})?> authenticateAndGetCredentials(
+      {required String reason}) async {
     if (kIsWeb) return null;
     final ok = await _localAuth.authenticate(
-      localizedReason: 'يرجى التحقق بالمقاييس الحيوية (البصمة / الوجه) لدخول البوابة',
+      localizedReason: reason,
       options: const AuthenticationOptions(
         stickyAuth: true,
         biometricOnly: false,
@@ -59,7 +62,10 @@ class BiometricAuthService {
 
     final email = await _storage.read(key: _keyEmail);
     final password = await _storage.read(key: _keyPassword);
-    if (email == null || email.isEmpty || password == null || password.isEmpty) {
+    if (email == null ||
+        email.isEmpty ||
+        password == null ||
+        password.isEmpty) {
       return null;
     }
     return (email: email, password: password);

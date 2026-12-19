@@ -10,7 +10,9 @@ import 'guardian_home_screen.dart';
 import 'student_home_screen.dart';
 
 class PortalLoginScreen extends StatefulWidget {
-  const PortalLoginScreen({super.key});
+  const PortalLoginScreen({super.key, this.biometricAuth});
+
+  final BiometricAuthService? biometricAuth;
 
   @override
   State<PortalLoginScreen> createState() => _PortalLoginScreenState();
@@ -27,6 +29,10 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
   bool _biometricsAvailable = false;
   bool _hasSavedBiometrics = false;
   bool _rememberBiometrics = false;
+  bool _openingBiometrics = false;
+
+  BiometricAuthService get _biometricAuth =>
+      widget.biometricAuth ?? BiometricAuthService.instance;
 
   @override
   void initState() {
@@ -36,8 +42,8 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
   }
 
   Future<void> _initBiometrics() async {
-    final avail = await BiometricAuthService.instance.isAvailable();
-    final saved = avail ? await BiometricAuthService.instance.hasSavedCredentials() : false;
+    final avail = await _biometricAuth.isAvailable();
+    final saved = avail ? await _biometricAuth.hasSavedCredentials() : false;
     if (mounted) {
       setState(() {
         _biometricsAvailable = avail;
@@ -88,15 +94,17 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
     });
     try {
       final data = await PortalApiClient.instance.login(email, password);
-      if (_biometricsAvailable) {
-        if (_rememberBiometrics) {
-          await BiometricAuthService.instance.saveCredentials(email, password);
-        } else if (overrideEmail == null) {
-          await BiometricAuthService.instance.clearCredentials();
-        }
-      }
+
       final role = data['user']?['role']?.toString() ?? 'guardian';
+      final biometricSaved = overrideEmail != null
+          ? true
+          : await _saveBiometricPreference(email, password, remember: _rememberBiometrics);
       if (!mounted) return;
+      if (!biometricSaved) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(tr(context,
+            'تم الدخول بكلمة المرور، لكن تعذّر حفظ الدخول بالبصمة أو الوجه.',
+            'Password sign-in worked, but fingerprint or face sign-in could not be saved.'))));
+      }
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
           builder: (_) => role == 'student' ? const StudentHomeScreen() : const GuardianHomeScreen(),
@@ -109,6 +117,44 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
       setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<bool> _saveBiometricPreference(String email, String password,
+      {required bool remember}) async {
+    try {
+      if (!remember) {
+        await _biometricAuth.clearCredentials();
+      } else if (_biometricsAvailable) {
+        await _biometricAuth.saveCredentials(email, password);
+      }
+      return true;
+    } catch (_) {
+      // Optional device storage must not block an already verified password.
+      return false;
+    }
+  }
+
+  Future<void> _signInWithBiometrics() async {
+    if (_loading || _openingBiometrics) return;
+    final reason = tr(context, 'أكّد هويتك لتسجيل الدخول', 'Verify your identity to sign in');
+    setState(() {
+      _openingBiometrics = true;
+      _error = null;
+      _localError = null;
+    });
+    try {
+      final creds = await _biometricAuth.authenticateAndGetCredentials(reason: reason);
+      if (!mounted) return;
+      if (creds == null) {
+        setState(() => _localError = 'biometricRetry');
+        return;
+      }
+      await _submit(creds.email, creds.password);
+    } catch (_) {
+      if (mounted) setState(() => _localError = 'biometricRetry');
+    } finally {
+      if (mounted) setState(() => _openingBiometrics = false);
     }
   }
 
@@ -128,6 +174,11 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
       'timeout' => tr(context, 'الخادم ما رد في الوقت المحدد. تحقق من الاتصال وحاول تاني.', 'The server did not respond in time. Check your connection and try again.'),
       _ => _error,
     };
+    final shownError = _localError == 'biometricRetry'
+        ? tr(context,
+            'لم يكتمل الدخول بالبصمة أو الوجه. جرّب مرة أخرى أو استخدم كلمة المرور.',
+            'Fingerprint or face sign-in did not finish. Try again or use your password.')
+        : error;
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -181,7 +232,9 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
                         controller: _passwordCtrl,
                         obscureText: true,
                         decoration: InputDecoration(labelText: tr(context, 'كلمة المرور', 'Password')),
-                        onSubmitted: (_) => _submit(),
+                        onSubmitted: (_) {
+                          if (!_loading && !_openingBiometrics) _submit();
+                        },
                       ),
                       if (_biometricsAvailable)
                         CheckboxListTile(
@@ -191,13 +244,13 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
                           onChanged: _loading ? null : (v) => setState(() => _rememberBiometrics = v ?? false),
                           title: Text(tr(context, 'تفعيل الدخول بالمقاييس الحيوية (البصمة / الوجه)', 'Enable fingerprint or face sign-in'), style: const TextStyle(fontSize: 13)),
                         ),
-                      if (error != null) ...[
+                      if (shownError != null) ...[
                         const SizedBox(height: 12),
-                        Text(error, style: TextStyle(color: colors.error, fontSize: 13)),
+                        Text(shownError, style: TextStyle(color: colors.error, fontSize: 13)),
                       ],
                       const SizedBox(height: 20),
                       FilledButton(
-                        onPressed: _loading ? null : () => _submit(),
+                        onPressed: _loading || _openingBiometrics ? null : () => _submit(),
                         style: FilledButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -213,14 +266,7 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
                       if (_biometricsAvailable && _hasSavedBiometrics) ...[
                         const SizedBox(height: 10),
                         OutlinedButton.icon(
-                          onPressed: _loading
-                              ? null
-                              : () async {
-                                  final creds = await BiometricAuthService.instance.authenticateAndGetCredentials();
-                                  if (creds != null && mounted) {
-                                    await _submit(creds.email, creds.password);
-                                  }
-                                },
+                          onPressed: _loading || _openingBiometrics ? null : _signInWithBiometrics,
                           icon: const Icon(Icons.fingerprint),
                           label: Text(tr(context, 'الدخول بالبصمة / الوجه', 'Sign in with fingerprint or face')),
                         ),
