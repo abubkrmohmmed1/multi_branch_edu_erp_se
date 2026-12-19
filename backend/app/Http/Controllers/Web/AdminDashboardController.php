@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Services\Accounting\BankPaymentService;
+use App\Services\Accounting\PaymentAmount;
 use App\Services\Ai\GeminiProxyService;
 use App\Services\AuditLogger;
 use App\Services\PermissionCatalog;
@@ -442,7 +443,10 @@ class AdminDashboardController extends Controller
         if ($statementId === false) {
             return redirect('/admin/finance')->with('error_msg', 'راجع بند الكشف قبل تأكيد المطابقة.');
         }
-        $result = $payments->confirmNotice((int) $notice->branch_id, $id, $statementId, (int) $user->id);
+        $input = $request->validate(['expected_student_credit' => ['bail', 'nullable', PaymentAmount::positiveRule()]]);
+        $result = $payments->confirmNotice((int) $notice->branch_id, $id, $statementId, (int) $user->id,
+            PaymentAmount::cents($input['expected_student_credit'] ?? null) ?? 0,
+        );
 
         if (isset($result['error'])) {
             return redirect('/admin/finance')->with('error_msg', $result['error']);

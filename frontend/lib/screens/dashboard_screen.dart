@@ -211,6 +211,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  Future<void> _openFiscalLockScreen() async {
+    final assigned = ApiClient.instance.activeBranchId;
+    final choices = _branches.where((branch) => assigned == null || int.tryParse(branch['id'].toString()) == assigned).toList();
+    if (choices.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, 'تعذر التحقق من الفرع. لم يُفتح قفل الفترة.', 'Could not verify the branch. The period lock did not open.'))));
+      return;
+    }
+    final branch = assigned != null
+        ? choices.first
+        : await showDialog<Map<String, dynamic>>(
+            context: context,
+            builder: (ctx) => SimpleDialog(
+              title: Text(tr(ctx, 'اختر الفرع المراد قفل فترته', 'Choose a branch for the posting lock')),
+              children: [
+                for (final candidate in choices)
+                  SimpleDialogOption(onPressed: () => Navigator.pop(ctx, candidate), child: Text(candidate['name'].toString())),
+              ],
+            ),
+          );
+    if (branch == null || !mounted) return;
+    final id = int.tryParse(branch['id'].toString());
+    if (id == null) return;
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => FiscalClosingScreen(branchId: id, branchName: branch['name'].toString()),
+    ));
+  }
+
   int get _effectiveBranchId =>
       _selectedBranchId ??
       ApiClient.instance.activeBranchId ??
@@ -426,16 +453,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ),
               ),
-            if (api.hasPermission('fiscal.close'))
+            if (api.hasPermission('fiscal.close') && ['finance_manager', 'super_admin'].contains(api.currentUser?['role']))
               _DashboardService(
                 icon: Icons.lock_clock_outlined,
-                title: tr(context, 'إغلاق السنة وترحيل الأرصدة', 'Year-end close'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        FiscalClosingScreen(branchId: _effectiveBranchId),
-                  ),
-                ),
+                title: tr(context, 'قفل فترة الترحيل', 'Posting period lock'),
+                onPressed: _openFiscalLockScreen,
               ),
             if (api.hasPermission('reports.view') ||
                 api.hasPermission('setup.manage'))

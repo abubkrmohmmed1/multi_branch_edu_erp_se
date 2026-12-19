@@ -457,15 +457,15 @@ class ApiClient {
     throw Exception('تعذر جلب إشعارات الدفع');
   }
 
-  Future<Map<String, dynamic>> approvePaymentNotice(int noticeId, int statementId) =>
-      _confirmBankMatch('payment-notices/$noticeId/approve', statementId);
+  Future<Map<String, dynamic>> approvePaymentNotice(int noticeId, int statementId, {String? studentCredit}) =>
+      _confirmBankMatch('payment-notices/$noticeId/approve', statementId, studentCredit);
 
-  Future<Map<String, dynamic>> confirmBankPayment(int draftId, int statementId) =>
-      _confirmBankMatch('bank-payments/$draftId/confirm', statementId);
+  Future<Map<String, dynamic>> confirmBankPayment(int draftId, int statementId, {String? studentCredit}) =>
+      _confirmBankMatch('bank-payments/$draftId/confirm', statementId, studentCredit);
 
-  Future<Map<String, dynamic>> _confirmBankMatch(String path, int statementId) async {
+  Future<Map<String, dynamic>> _confirmBankMatch(String path, int statementId, String? studentCredit) async {
     final res = await http.post(Uri.parse('$baseUrl/$path'), headers: _headers,
-        body: jsonEncode({'statement_id': statementId})).timeout(const Duration(seconds: 6));
+        body: jsonEncode({'statement_id': statementId, if (studentCredit != null) 'expected_student_credit': studentCredit})).timeout(const Duration(seconds: 6));
     final decoded = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode == 200) return decoded;
     throw Exception(decoded['message'] ?? 'تعذر تأكيد المطابقة');
@@ -1034,22 +1034,20 @@ class ApiClient {
     final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 6));
     if (res.statusCode == 200) {
       final decoded = jsonDecode(res.body) as Map<String, dynamic>;
-      return List<Map<String, dynamic>>.from(decoded['data'] as List);
+      return List<Map<String, dynamic>>.from(decoded['period_locks'] as List? ?? []);
     }
-    throw Exception('تعذر جلب سجلات الإغلاق المالي');
+    throw Exception('تعذر جلب أقفال الترحيل');
   }
 
-  Future<Map<String, dynamic>> closeFiscalYear(int branchId, String closedYear, String nextYear) async {
-    final res = await http
-        .post(
-          Uri.parse('$baseUrl/fiscal-closings/close-year'),
-          headers: _headers,
-          body: jsonEncode({'branch_id': branchId, 'closed_year': closedYear, 'next_year': nextYear}),
-        )
-        .timeout(const Duration(seconds: 6));
+  Future<Map<String, dynamic>> lockFiscalPeriod(int branchId, String throughDate, String reason) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/fiscal-closings/lock-period'),
+      headers: _headers,
+      body: jsonEncode({'branch_id': branchId, 'locked_through': throughDate, 'reason': reason, 'reconciliations_reviewed': true}),
+    ).timeout(const Duration(seconds: 6));
     final decoded = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode == 201) return decoded;
-    throw Exception(decoded['message'] ?? 'تعذر إغلاق السنة المالية');
+    throw Exception(decoded['message'] ?? 'تعذر قفل الفترة');
   }
 
   // Inventory & Custodies

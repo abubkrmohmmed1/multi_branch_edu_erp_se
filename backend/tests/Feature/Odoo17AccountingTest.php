@@ -170,6 +170,8 @@ class Odoo17AccountingTest extends TestCase
         $inv2Id = $inv2Res->json('id');
 
         $cnRes = $this->withHeaders($ctx['headers'])->postJson("/api/v1/invoices/{$inv2Id}/credit-note", [
+            'amount' => '1000.00',
+            'request_key' => 'feea2621-726c-4e05-84ae-ea04d7590c5a',
             'reason' => 'إلغاء فاتورة',
         ]);
         $cnRes->assertStatus(201);

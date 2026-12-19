@@ -59,12 +59,16 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
   }
 
   Future<void> _confirmMatch(Map<String, dynamic> statement, {int? noticeId}) async {
+    final proposedCredit = statement['candidate_student_credit']?.toString();
+    final credit = proposedCredit == '0.00' ? null : proposedCredit;
+    final split = credit == null ? '' : 'للفاتورة: ${_ltr(statement['candidate_applied_amount'])} • رصيد دائن للطالب: ${_ltr(credit)}\n';
     final agreed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('تأكيد المطابقة والترحيل'),
         content: Text('${_statementDetails(statement)}\n'
             'الفاتورة: ${_ltr(statement['candidate_invoice_number'])}\n'
+            '$split'
             'أكد بعد مراجعة الحساب والمرجع والمبلغ في كشف البنك.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رجوع')),
@@ -77,8 +81,8 @@ class _BankReconciliationScreenState extends State<BankReconciliationScreen> wit
       final api = ApiClient.instance;
       final statementId = int.parse(statement['id'].toString());
       final res = noticeId != null
-          ? await api.approvePaymentNotice(noticeId, statementId)
-          : await api.confirmBankPayment(int.parse(statement['pending_payment_id'].toString()), statementId);
+          ? await api.approvePaymentNotice(noticeId, statementId, studentCredit: credit)
+          : await api.confirmBankPayment(int.parse(statement['pending_payment_id'].toString()), statementId, studentCredit: credit);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${res['message']} (${res['receipt_number']})')),

@@ -48,7 +48,9 @@ class PortalController extends Controller
             $invoices = empty($studentIds) ? collect() : DB::table('invoices')
                 ->whereIn('student_id', $studentIds)
                 ->orderByDesc('id')
-                ->get();
+                ->get(['id', 'branch_id', 'student_id', 'invoice_number', 'academic_year', 'gross_amount',
+                    'discount_amount', 'net_amount', 'paid_amount', 'currency_code', 'status', 'state', 'due_date',
+                    'billing_kind', 'created_at', 'updated_at']);
 
             $attendances = empty($studentIds) ? collect() : DB::table('attendances')
                 ->whereIn('student_id', $studentIds)

@@ -9,7 +9,7 @@ use Illuminate\Support\Str;
 
 final class BankPaymentService
 {
-    public function __construct(private JournalPostingService $ledger) {}
+    public function __construct(private JournalPostingService $ledger, private StudentCreditService $credits) {}
 
     public function excludeStatement(int $branch, int $id, int $user, string $reason): array
     {
@@ -199,19 +199,19 @@ final class BankPaymentService
         });
     }
 
-    public function confirmNotice(int $branch, int $noticeId, int $statementId, ?int $user): array
+    public function confirmNotice(int $branch, int $noticeId, int $statementId, ?int $user, int $expectedCredit = 0): array
     {
-        return $this->confirm($branch, 'payment_notices', $noticeId, $user, $statementId);
+        return $this->confirm($branch, 'payment_notices', $noticeId, $user, $statementId, $expectedCredit);
     }
 
-    public function confirmDirect(int $branch, int $draftId, int $statementId, ?int $user): array
+    public function confirmDirect(int $branch, int $draftId, int $statementId, ?int $user, int $expectedCredit = 0): array
     {
-        return $this->confirm($branch, 'pending_bank_payments', $draftId, $user, $statementId);
+        return $this->confirm($branch, 'pending_bank_payments', $draftId, $user, $statementId, $expectedCredit);
     }
 
-    private function confirm(int $branch, string $source, int $id, ?int $user, int $expectedStatementId): array
+    private function confirm(int $branch, string $source, int $id, ?int $user, int $expectedStatementId, int $expectedCredit): array
     {
-        return $this->inBranch($branch, function () use ($branch, $source, $id, $user, $expectedStatementId) {
+        return $this->inBranch($branch, function () use ($branch, $source, $id, $user, $expectedStatementId, $expectedCredit) {
             $isNotice = $source === 'payment_notices';
             $record = DB::table($source)->where('branch_id', $branch)->where('id', $id)->lockForUpdate()->first();
             if (! $record || ($isNotice ? $record->status !== 'pending' : ($record->payment_id !== null || $record->cancelled_at !== null))) {
@@ -226,8 +226,12 @@ final class BankPaymentService
                 return $this->error('رقم المرجع مفقود. السداد يحتاج إلى مراجعة.');
             }
             $amount = PaymentAmount::cents($record->amount);
-            if (! $amount || $amount > self::remaining($invoice)) {
-                return $this->error('مبلغ السداد غير صالح أو يتجاوز المتبقي. السداد يحتاج إلى مراجعة.');
+            if (! $amount) {
+                return $this->error('مبلغ السداد غير صالح. السداد يحتاج إلى مراجعة.');
+            }
+            $excess = max(0, $amount - self::remaining($invoice));
+            if ($excess !== $expectedCredit || ($excess > 0 && ! $this->credits->hasOriginalInvoiceMove($invoice))) {
+                return $this->error('راجع المبلغ المخصص للفاتورة والرصيد الدائن قبل التأكيد.');
             }
 
             if ($this->referenceInUse($branch, $ref, $source, $id)) {
@@ -270,25 +274,37 @@ final class BankPaymentService
     private function post(object $invoice, int $amount, string $channel, string $ref, ?string $notes, ?int $user, ?int $statementId = null, ?int $noticeId = null): array
     {
         $remaining = self::remaining($invoice);
-        if ($amount <= 0 || $amount > $remaining) {
+        if ($amount <= 0 || ($statementId === null && $amount > $remaining)) {
             return $this->error('المبلغ يتجاوز المتبقي على الفاتورة أو غير صالح.');
         }
         $branch = (int) $invoice->branch_id;
         $now = now();
         // A larger random suffix avoids monthly collisions under normal collection volumes.
         $receipt = 'RCP-'.$now->format('ym').'-'.strtoupper(Str::random(12));
-        $newPaid = PaymentAmount::cents($invoice->paid_amount) + $amount;
-        $status = $amount === $remaining ? 'paid' : 'partial';
+        $allocated = min($amount, $remaining);
+        $excess = $amount - $allocated;
+        $newPaid = PaymentAmount::cents($invoice->paid_amount) + $allocated;
+        $status = $allocated === $remaining ? 'paid' : 'partial';
         $decimal = PaymentAmount::decimal($amount);
         $payment = DB::table('payments')->insertGetId([
             'branch_id' => $branch, 'invoice_id' => $invoice->id, 'receipt_number' => $receipt,
-            'amount' => $decimal, 'payment_channel' => $channel, 'reference_no' => $ref === '' ? null : $ref,
+            'amount' => $decimal, 'applied_amount' => PaymentAmount::decimal($allocated), 'payment_channel' => $channel, 'reference_no' => $ref === '' ? null : $ref,
             'notes' => $notes, 'paid_at' => $now, 'created_at' => $now, 'updated_at' => $now,
         ]);
-        $move = $this->ledger->postPaymentMove(
-            $branch, (float) $decimal, $now->toDateString(), $invoice->currency_code,
-            $channel === 'cash' ? 'CSH' : 'BNK', $receipt, (int) $invoice->student_id,
-        );
+        if ($excess > 0) {
+            $move = $this->ledger->postMove($branch, 'BNK', 'entry', $now->toDateString(), $invoice->currency_code, [
+                ['account_code' => '1020', 'debit' => $decimal, 'credit' => 0],
+                ['account_code' => '1200', 'debit' => 0, 'credit' => PaymentAmount::decimal($allocated)],
+                ['account_code' => '2300', 'debit' => 0, 'credit' => PaymentAmount::decimal($excess)],
+            ], $receipt, 'student', (int) $invoice->student_id);
+            $this->credits->createEntry($invoice, 'bank_payment', $payment, $move, $excess);
+        } else {
+            $move = $this->ledger->postPaymentMove(
+                $branch, $decimal, $now->toDateString(), $invoice->currency_code,
+                $channel === 'cash' ? 'CSH' : 'BNK', $receipt, (int) $invoice->student_id,
+            );
+        }
+        DB::table('payments')->where('id', $payment)->update(['move_id' => $move]);
         DB::table('invoices')->where('id', $invoice->id)->update([
             'paid_amount' => PaymentAmount::decimal($newPaid), 'status' => $status, 'updated_at' => $now,
         ]);
@@ -309,7 +325,8 @@ final class BankPaymentService
 
         return [
             'payment_id' => $payment, 'receipt_number' => $receipt, 'status' => $status,
-            'paid_amount' => $newPaid / 100, 'remaining_amount' => ($remaining - $amount) / 100,
+            'paid_amount' => $newPaid / 100, 'remaining_amount' => ($remaining - $allocated) / 100,
+            'student_credit_amount' => PaymentAmount::decimal($excess),
         ];
     }
 
@@ -390,12 +407,20 @@ final class BankPaymentService
                     $invoice = $invoices->get($record->invoice_id);
                     $amount = PaymentAmount::cents($record->amount);
                     if (! $invoice || ! self::isOpen($invoice) || $bank->currency_code !== $invoice->currency_code
-                        || trim($record->reference_no) !== $bank->reference_no || ! $amount || $amount > self::remaining($invoice)
+                        || trim($record->reference_no) !== $bank->reference_no || ! $amount
                         || ($draft->isNotEmpty() && $record->payment_id !== null) || ($notice->isNotEmpty() && $record->status !== 'pending')) {
                         continue;
                     }
                     $bank->match_status = PaymentAmount::cents($bank->amount) === $amount ? 'ready' : 'amount_mismatch';
                     if ($bank->match_status === 'ready') {
+                        $remaining = self::remaining($invoice);
+                        $excess = max(0, $amount - $remaining);
+                        if ($excess > 0 && ! $this->credits->hasOriginalInvoiceMove($invoice)) {
+                            $bank->match_status = 'review';
+                            continue;
+                        }
+                        $bank->candidate_student_credit = PaymentAmount::decimal($excess);
+                        $bank->candidate_applied_amount = PaymentAmount::decimal(min($amount, $remaining));
                         $bank->candidate_invoice_number = $invoice->invoice_number;
                         $bank->candidate_invoice_id = $invoice->id;
                         $bank->candidate_notice_id = $notice->first()?->id;
@@ -422,6 +447,8 @@ final class BankPaymentService
                             'id' => $row->id, 'bank_name' => $row->bank_name, 'bank_account_ref' => $row->bank_account_ref,
                             'amount' => $row->amount, 'currency_code' => $row->currency_code,
                             'transaction_date' => $row->transaction_date, 'reference_no' => $row->reference_no,
+                            'candidate_student_credit' => $row->candidate_student_credit,
+                            'candidate_applied_amount' => $row->candidate_applied_amount,
                         ]);
                     }
                 }

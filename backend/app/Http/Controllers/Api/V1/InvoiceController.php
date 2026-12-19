@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\Accounting\BankPaymentService;
 use App\Services\Accounting\JournalPostingService;
 use App\Services\Accounting\PaymentAmount;
+use App\Services\Accounting\StudentCreditService;
 use App\Services\FinancialSettingService;
 use App\Traits\EnforcesBranchIsolation;
 use Illuminate\Http\JsonResponse;
@@ -97,49 +98,54 @@ class InvoiceController extends Controller
 
         $currencyCode = $fee->currency_code ?? $settings['default_currency'] ?? $branch->currency_code ?? 'SDG';
 
-        $id = DB::table('invoices')->insertGetId([
-            'branch_id' => $student->branch_id,
-            'student_id' => $student->id,
-            'invoice_number' => $invoiceNumber,
-            'academic_year' => $academicYear,
-            'gross_amount' => $gross + $taxAmount,
-            'discount_amount' => $discountAmount,
-            'net_amount' => $netAmount,
-            'paid_amount' => 0,
-            'currency_code' => $currencyCode,
-            'status' => 'unpaid',
-            'due_date' => $validated['due_date'] ?? now()->addDays($dueDays)->toDateString(),
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        $id = DB::transaction(function () use ($student, $invoiceNumber, $academicYear, $gross, $taxAmount, $discountAmount, $netAmount, $currencyCode, $validated, $dueDays, $ledger) {
+            DB::table('branches')->where('id', $student->branch_id)->lockForUpdate()->first();
+            $id = DB::table('invoices')->insertGetId([
+                'branch_id' => $student->branch_id,
+                'student_id' => $student->id,
+                'invoice_number' => $invoiceNumber,
+                'academic_year' => $academicYear,
+                'gross_amount' => $gross + $taxAmount,
+                'discount_amount' => $discountAmount,
+                'net_amount' => $netAmount,
+                'paid_amount' => 0,
+                'currency_code' => $currencyCode,
+                'status' => 'unpaid',
+                'due_date' => $validated['due_date'] ?? now()->addDays($dueDays)->toDateString(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
 
-        if (Schema::hasTable('account_moves')) {
-            $moveId = $ledger->postInvoiceMove(
-                (int) $student->branch_id,
-                (float) $netAmount,
-                now()->toDateString(),
-                $currencyCode,
-                $invoiceNumber,
-                (int) $student->id
-            );
+            if (Schema::hasTable('account_moves')) {
+                $moveId = $ledger->postInvoiceMove(
+                    (int) $student->branch_id,
+                    (float) $netAmount,
+                    now()->toDateString(),
+                    $currencyCode,
+                    $invoiceNumber,
+                    (int) $student->id
+                );
 
-            if (Schema::hasColumn('invoices', 'move_id')) {
-                DB::table('invoices')->where('id', $id)->update([
-                    'move_id' => $moveId,
-                    'state' => 'posted',
-                    'updated_at' => now(),
-                ]);
+                if (Schema::hasColumn('invoices', 'move_id')) {
+                    DB::table('invoices')->where('id', $id)->update([
+                        'move_id' => $moveId,
+                        'state' => 'posted',
+                        'updated_at' => now(),
+                    ]);
+                }
             }
-        }
 
-        DB::table('audit_logs')->insert([
-            'branch_id' => $student->branch_id,
-            'action' => 'invoice_created',
-            'entity_type' => 'invoice',
-            'entity_id' => $id,
-            'payload' => json_encode(['invoice_number' => $invoiceNumber, 'net_amount' => $netAmount], JSON_UNESCAPED_UNICODE),
-            'created_at' => now(),
-        ]);
+            DB::table('audit_logs')->insert([
+                'branch_id' => $student->branch_id,
+                'action' => 'invoice_created',
+                'entity_type' => 'invoice',
+                'entity_id' => $id,
+                'payload' => json_encode(['invoice_number' => $invoiceNumber, 'net_amount' => $netAmount], JSON_UNESCAPED_UNICODE),
+                'created_at' => now(),
+            ]);
+
+            return $id;
+        }, 3);
 
         return response()->json([
             'id' => $id,
@@ -175,79 +181,23 @@ class InvoiceController extends Controller
         return response()->json($result, 201);
     }
 
-    public function creditNote(Request $request, int $id, JournalPostingService $ledger): JsonResponse
+    public function creditNote(Request $request, int $id, StudentCreditService $credits): JsonResponse
     {
-        $invoice = DB::table('invoices')->where('id', $id)->first();
-        if (!$invoice) {
+        $invoice = DB::table('invoices')->find($id);
+        if (! $invoice) {
             return response()->json(['message' => 'الفاتورة غير موجودة.'], 404);
         }
-        if ($deny = $this->assertBranchAccess($request, (int) $invoice->branch_id)) {
+        $branch = (int) $invoice->branch_id;
+        if ($deny = $this->assertBranchAccess($request, $branch)) {
             return $deny;
         }
-
-        $validated = $request->validate([
-            'amount' => ['nullable', 'numeric', 'min:0.01'],
-            'reason' => ['nullable', 'string', 'max:255'],
+        $input = $request->validate([
+            'amount' => ['bail', 'required', PaymentAmount::positiveRule()],
+            'request_key' => ['required', 'uuid'],
+            'reason' => ['required', 'string', 'max:255'],
         ]);
+        $result = $credits->issueNote($branch, $id, $input, (int) $request->attributes->get('erp_user')['id']);
 
-        $erpUser = $request->attributes->get('erp_user');
-
-        $result = DB::transaction(function () use ($invoice, $validated, $erpUser, $ledger) {
-            $locked = DB::table('invoices')->where('id', $invoice->id)->lockForUpdate()->first();
-            $remaining = round((float) $locked->net_amount - (float) $locked->paid_amount, 2);
-            $creditAmount = isset($validated['amount'])
-                ? min((float) $validated['amount'], (float) $locked->net_amount)
-                : ($remaining > 0 ? $remaining : (float) $locked->net_amount);
-
-            $moveId = $ledger->postCreditNoteMove(
-                (int) $locked->branch_id,
-                $creditAmount,
-                now()->toDateString(),
-                $locked->currency_code ?? 'SDG',
-                'CN-' . $locked->invoice_number,
-                (int) $locked->student_id,
-                isset($locked->move_id) ? (int) $locked->move_id : null
-            );
-
-            $update = ['updated_at' => now()];
-            if ((float) $locked->paid_amount <= 0) {
-                $newStatus = 'paid';
-                $update['net_amount'] = 0;
-                $update['status'] = $newStatus;
-                if (Schema::hasColumn('invoices', 'state')) {
-                    $update['state'] = 'cancel';
-                }
-            } else {
-                $newNet = max(0, round((float) $locked->net_amount - $creditAmount, 2));
-                $newStatus = $newNet <= (float) $locked->paid_amount ? 'paid' : 'partial';
-                $update['net_amount'] = $newNet;
-                $update['status'] = $newStatus;
-            }
-
-            DB::table('invoices')->where('id', $locked->id)->update($update);
-
-            DB::table('audit_logs')->insert([
-                'branch_id' => $locked->branch_id,
-                'user_id' => $erpUser['id'] ?? null,
-                'action' => 'invoice_credit_note',
-                'entity_type' => 'invoice',
-                'entity_id' => $locked->id,
-                'payload' => json_encode([
-                    'move_id' => $moveId,
-                    'credit_amount' => $creditAmount,
-                    'reason' => $validated['reason'] ?? null,
-                ], JSON_UNESCAPED_UNICODE),
-                'created_at' => now(),
-            ]);
-
-            return [
-                'invoice_id' => $locked->id,
-                'move_id' => $moveId,
-                'credit_amount' => $creditAmount,
-                'status' => $newStatus,
-            ];
-        });
-
-        return response()->json($result, 201);
+        return response()->json(['data' => $result['data'], 'message' => 'تم إصدار الإشعار الدائن؛ لم تُصرف أموال.'], $result['created'] ? 201 : 200);
     }
 }
