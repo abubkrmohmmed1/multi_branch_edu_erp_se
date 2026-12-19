@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:madar_ui/madar_ui.dart';
 import '../utils/file_saver.dart';
 
 /// Interactive Visual Curriculum Widget
@@ -87,14 +88,18 @@ class InteractiveVisualWidget extends StatefulWidget {
 }
 
 class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
-  static const Color _forestGreen = Color(0xFF1B4332);
-  static const Color _forestTint = Color(0xFFE6EFEA);
-  static const Color _butterCream = Color(0xFFFAF7F0);
-  static const Color _academicGold = Color(0xFFC8963E);
-  static const Color _goldTint = Color(0xFFF6EFE0);
-  static const Color _charcoal = Color(0xFF1D2923);
-  static const Color _muted = Color(0xFF5C6B63);
-  static const Color _border = Color(0xFFE6E0D3);
+  ReviewPalette get _colors => ReviewPalette.of(context);
+  Color get _forestGreen => _colors.forestPrimary;
+  Color get _forestTint => _colors.forestTint;
+  Color get _butterCream => _colors.canvas;
+  Color get _academicGold => _colors.goldAccent;
+  Color get _goldTint => _colors.goldTint;
+  Color get _charcoal => _colors.textPrimary;
+  Color get _muted => _colors.navySecondary;
+  Color get _border => _colors.borderPrimary;
+  Color get _surface => _colors.surface;
+  Color get _onStrong => _colors.onPrimaryAction;
+  Color get _onAccent => _colors.dark ? _colors.scheme.onTertiary : _charcoal;
 
   int? _selectedNodeIndex;
   int? _selectedHotspotIndex;
@@ -240,7 +245,7 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
               ),
               child: Icon(
                 widget.kind == 'raster' ? Icons.image_outlined : Icons.account_tree_outlined,
-                color: _butterCream,
+                color: _onStrong,
                 size: 18,
               ),
             ),
@@ -248,7 +253,7 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
             Expanded(
               child: Text(
                 (title != null && title.isNotEmpty) ? title : 'محتوى بصري تفاعلي',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 15.5,
                   fontWeight: FontWeight.w800,
                   color: _charcoal,
@@ -265,7 +270,7 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
                 ),
                 child: Text(
                   badge,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: _forestGreen,
@@ -279,12 +284,12 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
                 tooltip: 'تصدير كصورة PNG',
                 visualDensity: VisualDensity.compact,
                 icon: _exportingPng
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 16,
                         height: 16,
                         child: CircularProgressIndicator(strokeWidth: 2, color: _forestGreen),
                       )
-                    : const Icon(Icons.download_outlined, color: _forestGreen, size: 20),
+                    : Icon(Icons.download_outlined, color: _forestGreen, size: 20),
               ),
             ],
           ],
@@ -293,7 +298,7 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
           const SizedBox(height: 6),
           Text(
             subtitle,
-            style: const TextStyle(fontSize: 12.5, color: _muted, height: 1.4),
+            style: TextStyle(fontSize: 12.5, color: _muted, height: 1.4),
           ),
         ],
       ],
@@ -322,9 +327,9 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
           borderRadius: BorderRadius.circular(12),
           child: Container(
             constraints: const BoxConstraints(minHeight: 160, maxHeight: 300),
-            color: Colors.white,
+            color: _surface,
             child: _loadingImage
-                ? const Center(
+                ? Center(
                     child: Padding(
                       padding: EdgeInsets.all(28),
                       child: CircularProgressIndicator(color: _forestGreen),
@@ -337,9 +342,9 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.broken_image_outlined, color: _muted, size: 34),
+                              Icon(Icons.broken_image_outlined, color: _muted, size: 34),
                               const SizedBox(height: 6),
-                              Text(_imageError!, style: const TextStyle(fontSize: 12, color: _muted)),
+                              Text(_imageError!, style: TextStyle(fontSize: 12, color: _muted)),
                               if (widget.loadImageBytes != null) ...[
                                 const SizedBox(height: 8),
                                 TextButton.icon(
@@ -365,7 +370,7 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
                         : Container(
                             padding: const EdgeInsets.all(20),
                             alignment: Alignment.center,
-                            child: const Column(
+                            child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(Icons.auto_awesome, color: _academicGold, size: 32),
@@ -385,19 +390,19 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: _surface,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: _border),
             ),
             child: Text(
               caption,
-              style: const TextStyle(fontSize: 13, color: _charcoal, height: 1.45),
+              style: TextStyle(fontSize: 13, color: _charcoal, height: 1.45),
             ),
           ),
         ],
         if (hotspots.isNotEmpty) ...[
           const SizedBox(height: 10),
-          const Text(
+          Text(
             'نقاط التفاعل والشرح (اضغط على أي عنصر):',
             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _forestGreen),
           ),
@@ -413,10 +418,10 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
                 label: Text(label),
                 selected: selected,
                 selectedColor: _forestGreen,
-                backgroundColor: Colors.white,
+                backgroundColor: _surface,
                 side: BorderSide(color: selected ? _forestGreen : _academicGold),
                 labelStyle: TextStyle(
-                  color: selected ? Colors.white : _charcoal,
+                  color: selected ? _onStrong : _charcoal,
                   fontWeight: FontWeight.w600,
                   fontSize: 12.5,
                 ),
@@ -480,12 +485,12 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
         _buildHeader(title, summary, badge: sceneBadge),
         const SizedBox(height: 10),
         if (nodes.isEmpty)
-          const Text(
+          Text(
             'لا توجد عقد تفاعلية للعرض.',
             style: TextStyle(fontSize: 12.5, color: _muted),
           )
         else ...[
-          const Text(
+          Text(
             'اضغط على أي بطاقة لعرض الشرح التفصيلي:',
             style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _forestGreen),
           ),
@@ -527,7 +532,7 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
         duration: const Duration(milliseconds: 180),
         padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12, vertical: compact ? 8 : 10),
         decoration: BoxDecoration(
-          color: isSelected ? _forestGreen : Colors.white,
+          color: isSelected ? _forestGreen : _surface,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: isSelected ? _academicGold : accent.withOpacity(0.55),
@@ -550,7 +555,7 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
               child: Icon(
                 _resolveIcon(node['icon_key']?.toString()),
                 size: compact ? 15 : 17,
-                color: isSelected ? _charcoal : _forestGreen,
+                color: isSelected ? _onAccent : _forestGreen,
               ),
             ),
             const SizedBox(width: 8),
@@ -564,7 +569,7 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: compact ? 12.5 : 13.5,
-                      color: isSelected ? Colors.white : _charcoal,
+                      color: isSelected ? _onStrong : _charcoal,
                     ),
                   ),
                   if (subtitle.isNotEmpty)
@@ -626,7 +631,7 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(color: _forestGreen.withOpacity(0.3)),
                     ),
-                    child: const Text(
+                    child: Text(
                       'دورة مستمرة',
                       style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _forestGreen),
                     ),
@@ -648,7 +653,7 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                           decoration: BoxDecoration(
-                            color: isSelected ? _forestGreen : Colors.white,
+                            color: isSelected ? _forestGreen : _surface,
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
                               color: isSelected ? _academicGold : _forestGreen,
@@ -663,7 +668,7 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w700,
-                              color: isSelected ? Colors.white : _charcoal,
+                              color: isSelected ? _onStrong : _charcoal,
                             ),
                           ),
                         ),
@@ -687,7 +692,7 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
                       backgroundColor: _goldTint,
                       label: Text(
                         e['label_ar'].toString(),
-                        style: const TextStyle(fontSize: 11, color: _charcoal),
+                        style: TextStyle(fontSize: 11, color: _charcoal),
                       ),
                     ))
                 .toList(),
@@ -827,7 +832,7 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
                             color: _butterCream,
                             child: Text(
                               edgeLabel,
-                              style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: _muted),
+                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: _muted),
                             ),
                           ),
                         )
@@ -878,12 +883,12 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
         children: [
           Row(
             children: [
-              const Icon(Icons.info_outline, size: 16, color: _forestGreen),
+              Icon(Icons.info_outline, size: 16, color: _forestGreen),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: _forestGreen),
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: _forestGreen),
                 ),
               ),
             ],
@@ -891,13 +896,13 @@ class _InteractiveVisualWidgetState extends State<InteractiveVisualWidget> {
           const SizedBox(height: 4),
           Text(
             detail,
-            style: const TextStyle(fontSize: 12.5, color: _charcoal, height: 1.45),
+            style: TextStyle(fontSize: 12.5, color: _charcoal, height: 1.45),
           ),
           if (extra != null && extra.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
               'العلاقات: $extra',
-              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _muted),
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _muted),
             ),
           ],
         ],
@@ -937,7 +942,7 @@ class _CycleConnectorPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CycleConnectorPainter oldDelegate) =>
-      oldDelegate.count != count || oldDelegate.rx != rx || oldDelegate.ry != ry;
+      oldDelegate.count != count || oldDelegate.rx != rx || oldDelegate.ry != ry || oldDelegate.lineColor != lineColor;
 }
 
 class _TimelineRailPainter extends CustomPainter {
@@ -984,7 +989,9 @@ class _TimelineRailPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _TimelineRailPainter oldDelegate) =>
-      oldDelegate.isSelected != isSelected || oldDelegate.isLast != isLast;
+      oldDelegate.isSelected != isSelected || oldDelegate.isLast != isLast ||
+      oldDelegate.isFirst != isFirst || oldDelegate.railColor != railColor ||
+      oldDelegate.dotColor != dotColor;
 }
 
 class _VerticalDividerPainter extends CustomPainter {
@@ -1004,7 +1011,7 @@ class _VerticalDividerPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _VerticalDividerPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _VerticalDividerPainter oldDelegate) => oldDelegate.color != color;
 }
 
 class _DownArrowPainter extends CustomPainter {
@@ -1028,5 +1035,5 @@ class _DownArrowPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DownArrowPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _DownArrowPainter oldDelegate) => oldDelegate.color != color;
 }
