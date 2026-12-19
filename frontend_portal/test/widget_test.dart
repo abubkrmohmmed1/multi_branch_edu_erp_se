@@ -12,7 +12,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('بوابة الأسرة والطالب'), findsOneWidget);
-    expect(find.text('دخول للبوابة'), findsOneWidget);
+    expect(find.text('تسجيل الدخول'), findsOneWidget);
   });
 
   testWidgets('PortalLoginScreen renders cleanly on desktop viewport', (WidgetTester tester) async {
