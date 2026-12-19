@@ -70,10 +70,17 @@
                                         @endphp
                                         <small>بند الكشف: {{ $statement['bank_name'] }}، حساب <bdi>{{ $statement['bank_account_ref'] }}</bdi><br>
                                             التاريخ <bdi dir="ltr">{{ $statement['transaction_date'] }}</bdi>، المبلغ <bdi dir="ltr">{{ number_format((float) $statement['amount'], 2) }} {{ $statement['currency_code'] }}</bdi></small>
+                                        @if($statement['candidate_student_credit'] !== '0.00')
+                                            <small>للفاتورة: <bdi dir="ltr">{{ number_format((float) $statement['candidate_applied_amount'], 2) }}</bdi><br>
+                                                رصيد دائن للطالب: <bdi dir="ltr">{{ number_format((float) $statement['candidate_student_credit'], 2) }} {{ $statement['currency_code'] }}</bdi></small>
+                                        @endif
                                         <small>تحقق من الحساب والمرجع والمبلغ في الكشف قبل التأكيد.</small>
                                         <form method="POST" action="/admin/payment-notices/{{ $n->id }}/approve" style="margin:0;">
                                             @csrf
                                             <input type="hidden" name="statement_id" value="{{ $statement['id'] }}">
+                                            @if($statement['candidate_student_credit'] !== '0.00')
+                                                <input type="hidden" name="expected_student_credit" value="{{ $statement['candidate_student_credit'] }}">
+                                            @endif
                                             <button type="submit" class="btn btn-sm" style="width:100%;">تأكيد المطابقة والترحيل</button>
                                         </form>
                                     @else
