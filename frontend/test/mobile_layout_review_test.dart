@@ -111,6 +111,52 @@ void main() {
     }, _api);
   });
 
+  testWidgets(
+      'draft stays uncollectable and exposes its annual edit and post actions',
+      (tester) async {
+    ApiClient.instance.currentUser = {
+      'role': 'accountant',
+      'branch_id': 1,
+      'permissions': ['invoices.manage', 'notices.submit'],
+    };
+    final api = MockClient((request) async {
+      final response = {
+        'data': [
+          {
+            'id': 1,
+            'student_name': _studentName,
+            'invoice_number': _invoice,
+            'state': 'draft',
+            'status': 'unpaid',
+            'billing_kind': 'standard',
+            'academic_year': '2026-2027',
+            'net_amount': '1000.05',
+            'paid_amount': '0.00',
+            'currency_code': 'SDG',
+            'print_adjustments': [
+              {'kind': 'draft', 'label': 'الزي المدرسي', 'amount': '20.05'}
+            ],
+          }
+        ],
+      };
+      expect(request.method, 'GET');
+      return http.Response(jsonEncode(response), 200,
+          headers: {'content-type': 'application/json; charset=utf-8'});
+    });
+    await http.runWithClient(() async {
+      await _render(tester, const InvoicesScreen());
+      expect(find.text('مسودة'), findsOneWidget);
+      expect(find.text('ترحيل المسودة'), findsOneWidget);
+      expect(find.text('تحصيل'), findsNothing);
+      expect(find.text('رفع إشعار'), findsNothing);
+      await tester.tap(find.text('تعديل البنود'));
+      await tester.pumpAndSettle();
+      expect(find.text('تعديل بنود المسودة'), findsOneWidget);
+      expect(find.text('الزي المدرسي'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }, () => api);
+  });
+
   testWidgets('course assignment controls occupy a separate wrapping row',
       (tester) async {
     await http.runWithClient(() async {
