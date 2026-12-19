@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\V1\QuestionBankController;
 use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\SetupController;
 use App\Http\Controllers\Api\V1\StudentAdmissionController;
+use App\Http\Controllers\Api\V1\StudentCreditController;
 use App\Http\Controllers\Api\V1\TimetableController;
 use App\Http\Controllers\Api\V1\TransportController;
 use App\Http\Middleware\BranchIsolationMiddleware;
@@ -118,7 +119,13 @@ Route::prefix('v1')->group(function () {
         Route::post('/invoices/{id}/payments', [InvoiceController::class, 'recordPayment'])
             ->middleware('permission:invoices.manage');
         Route::post('/invoices/{id}/credit-note', [InvoiceController::class, 'creditNote'])
-            ->middleware('permission:invoices.manage');
+            ->middleware(['permission:invoices.manage', 'role:finance_manager,super_admin']);
+        Route::post('/students/{id}/additional-fee-invoices', [StudentCreditController::class, 'issueAdditionalFee'])
+            ->middleware(['permission:invoices.manage', 'role:finance_manager,super_admin']);
+        Route::prefix('student-credits')->middleware(['permission:invoices.manage', 'role:finance_manager,super_admin'])->group(function () {
+            Route::get('/', [StudentCreditController::class, 'index']);
+            Route::post('/{id}/allocate', [StudentCreditController::class, 'allocate']);
+        });
 
         Route::get('/bank-reconciliations', [BankReconciliationController::class, 'index'])
             ->middleware('permission:payments.reconcile');
@@ -167,9 +174,10 @@ Route::prefix('v1')->group(function () {
             ->middleware('permission:exams.manage,reports.view');
 
         // Core Finance: Fiscal Closing & Opening Balance Rollover
-        Route::middleware('permission:fiscal.close')->group(function () {
+        Route::middleware(['permission:fiscal.close', 'role:finance_manager,super_admin'])->group(function () {
             Route::get('/fiscal-closings', [FiscalClosingController::class, 'index']);
             Route::post('/fiscal-closings/close-year', [FiscalClosingController::class, 'closeYear']);
+            Route::post('/fiscal-closings/lock-period', [FiscalClosingController::class, 'lockPeriod']);
         });
 
         Route::middleware(['feature:hr_payroll'])->group(function () {
