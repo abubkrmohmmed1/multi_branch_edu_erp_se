@@ -108,6 +108,8 @@ Route::prefix('v1')->group(function () {
         // Core: Admissions, Students & Inter-Branch Transfers
         Route::get('/students', [StudentAdmissionController::class, 'index'])->middleware('permission:students.view');
         Route::post('/students', [StudentAdmissionController::class, 'store'])->middleware('permission:students.admit');
+        Route::post('/admissions/guardian-search', [StudentAdmissionController::class, 'guardianSearch'])->middleware(['permission:students.admit', 'throttle:60,1']);
+        Route::post('/admissions/sibling-preview', [StudentAdmissionController::class, 'siblingPreview'])->middleware(['permission:students.admit', 'throttle:60,1']);
         Route::post('/students/{id}/portal-accounts', [StudentAdmissionController::class, 'resetPortalAccounts'])
             ->middleware('permission:students.admit');
         Route::post('/students/{id}/transfer', [StudentAdmissionController::class, 'transfer'])
@@ -119,6 +121,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/invoices/annual-duplicates', [InvoiceController::class, 'annualDuplicates'])->middleware('permission:invoices.view');
         Route::get('/invoices/{id}', [InvoiceController::class, 'show'])->whereNumber('id')->middleware('permission:invoices.view');
         Route::put('/invoices/{id}/draft-items', [InvoiceController::class, 'replaceDraftItems'])->middleware('permission:invoices.manage');
+        Route::put('/invoices/{id}/draft-discount', [InvoiceController::class, 'setDraftDiscount'])->whereNumber('id')->middleware('permission:invoices.manage');
         Route::post('/invoices/{id}/post-draft', [InvoiceController::class, 'postDraft'])->middleware('permission:invoices.manage');
         Route::post('/invoices/{id}/annual-items', [InvoiceController::class, 'appendAnnualItem'])
             ->middleware(['permission:invoices.manage', 'role:finance_manager,super_admin']);

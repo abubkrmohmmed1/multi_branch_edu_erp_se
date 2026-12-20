@@ -30,6 +30,15 @@ Route::prefix('admin')->middleware('audit.mutation')->group(function () {
     Route::post('/branch-switch', [AdminDashboardController::class, 'switchBranch']);
     Route::get('/', [AdminDashboardController::class, 'overview']);
 
+    Route::get('/admissions', [AdminDashboardController::class, 'admissions'])->name('admin.admissions');
+    Route::post('/admissions', [AdminDashboardController::class, 'storeAdmission'])->name('admin.admissions.store');
+    Route::post('/admissions/guardian-search', [AdminDashboardController::class, 'admissionSearch'])->name('admin.admissions.search');
+    Route::post('/admissions/sibling-preview', [AdminDashboardController::class, 'admissionSiblingPreview'])->name('admin.admissions.siblings');
+    Route::post('/admissions/{id}/review', [AdminDashboardController::class, 'reviewAdmissionParent'])->whereNumber('id')->name('admin.admissions.review');
+    Route::post('/finance/invoices/draft-student', [AdminDashboardController::class, 'findStudentForDraft'])->name('admin.invoices.find-student');
+    Route::get('/finance/invoices/student/{student}/new', [AdminDashboardController::class, 'newAdmissionInvoice'])->whereNumber('student')->name('admin.invoices.new');
+    Route::post('/finance/invoices/student/{student}/new', [AdminDashboardController::class, 'storeAdmissionInvoice'])->whereNumber('student')->name('admin.invoices.create-draft');
+
     Route::get('/branches', [AdminDashboardController::class, 'branches']);
     Route::post('/branches', [AdminDashboardController::class, 'storeBranch']);
 
@@ -66,7 +75,7 @@ Route::prefix('admin')->middleware('audit.mutation')->group(function () {
     Route::get('/finance/invoices', [AdminDashboardController::class, 'invoiceRegister'])->name('admin.invoices.index');
     Route::get('/finance/invoices/{id}', [AdminDashboardController::class, 'showInvoice'])->whereNumber('id')->name('admin.invoices.show');
     Route::post('/finance/invoices/{id}/{action}', [AdminDashboardController::class, 'actOnInvoice'])
-        ->whereNumber('id')->whereIn('action', ['draft', 'post', 'append', 'credit', 'payment'])->name('admin.invoices.act');
+        ->whereNumber('id')->whereIn('action', ['draft', 'post', 'append', 'credit', 'payment', 'discount'])->name('admin.invoices.act');
     Route::get('/payment-notices/{id}/receipt', [AdminDashboardController::class, 'paymentNoticeReceipt']);
     Route::post('/payment-notices/{id}/analyze-receipt', [AdminDashboardController::class, 'analyzePaymentNoticeReceipt'])->middleware('throttle:6,1');
     Route::post('/payment-notices/{id}/approve', [AdminDashboardController::class, 'approvePaymentNotice']);
