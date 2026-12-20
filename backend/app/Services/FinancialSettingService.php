@@ -30,11 +30,11 @@ class FinancialSettingService
         $branchRow = $branchId !== null
             ? DB::table('financial_settings')->where('branch_id', $branchId)->first()
             : null;
-        $branchCurrency = $branchId !== null
-            ? DB::table('branches')->where('id', $branchId)->value('currency_code')
-            : null;
+        $branch = $branchId !== null ? DB::table('branches')->where('id', $branchId)->first() : null;
+        $branchCurrency = $branch?->currency_code;
 
         $effective = self::DEFAULTS;
+        $invoiceTaxChoice = isset($branch?->invoice_tax_enabled) ? (bool) $branch->invoice_tax_enabled : null;
         if ($branchCurrency) {
             $effective['default_currency'] = $branchCurrency;
         }
@@ -62,9 +62,29 @@ class FinancialSettingService
             $effective['bank_account_instructions'] = $row->bank_account_instructions ?? $effective['bank_account_instructions'];
         }
 
+        $effective['invoice_tax_enabled'] = $invoiceTaxChoice === true;
+        $effective['invoice_tax_needs_review'] = $invoiceTaxChoice === null && $effective['tax_vat_percent'] > 0;
+        if ($invoiceTaxChoice !== null) {
+            $effective['tax_vat_percent'] = (float) ($branch->invoice_tax_percent ?? 0);
+        }
         $effective['branch_id'] = $branchId;
         $effective['has_branch_override'] = $branchRow !== null;
 
         return $effective;
+    }
+    /** Change only branch tax policy. It does not update historical settings, documents or entries. */
+    public static function saveInvoiceTaxPolicy(int $branchId, bool $enabled, string $rate, int $actor): void
+    {
+        DB::transaction(function () use ($branchId, $enabled, $rate, $actor) {
+            $branch = DB::table('branches')->where('id', $branchId)->lockForUpdate()->first();
+            abort_unless($branch, 404);
+            if ($enabled && ($rate <= 0 || $rate > 50)) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['tax_vat_percent' => 'حدد النسبة المعتمدة لهذا الفرع قبل التفعيل.']);
+            }
+            DB::table('branches')->where('id', $branchId)->update(['invoice_tax_enabled' => $enabled, 'invoice_tax_percent' => $rate, 'updated_at' => now()]);
+            DB::table('audit_logs')->insert(['branch_id' => $branchId, 'user_id' => $actor, 'action' => 'invoice_tax_policy_updated',
+                'entity_type' => 'branch', 'entity_id' => $branchId, 'payload' => json_encode(['enabled' => $enabled, 'rate' => $rate], JSON_THROW_ON_ERROR),
+                'created_at' => now()]);
+        }, 3);
     }
 }
