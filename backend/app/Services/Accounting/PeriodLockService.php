@@ -3,6 +3,7 @@
 namespace App\Services\Accounting;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 final class PeriodLockService
@@ -29,8 +30,12 @@ final class PeriodLockService
                 ->whereDate('created_at', '<=', $date)->where('status', 'pending')->count();
             $pending += BankPaymentService::unlinkedManualNotices()->where('notices.branch_id', $branch)
                 ->whereDate('notices.reviewed_at', '<=', $date)->count();
+            if (Schema::hasTable('other_revenue_receipts')) {
+                $pending += DB::table('other_revenue_receipts')->where('branch_id', $branch)
+                    ->where('received_on', '<=', $date)->where('state', 'draft')->count();
+            }
             if ($pending > 0) {
-                throw ValidationException::withMessages(['locked_through' => 'توجد مطابقة أو دفعات معلّقة قبل نهاية الفترة. راجعها قبل القفل.']);
+                throw ValidationException::withMessages(['locked_through' => 'توجد مطابقة أو دفعات أو سندات إيراد معلّقة قبل نهاية الفترة. راجعها قبل القفل.']);
             }
 
             $row = ['branch_id' => $branch, 'locked_through' => $date, 'approved_by' => $approver, 'reason' => $reason, 'created_at' => now()];

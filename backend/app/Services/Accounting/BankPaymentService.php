@@ -5,6 +5,7 @@ namespace App\Services\Accounting;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Support\Str;
@@ -433,7 +434,19 @@ final class BankPaymentService
     public function classify(Collection $rows): Collection
     {
         $available = collect();
+        $otherIds = $rows->filter(fn ($row) => $row->confirmed_at && ! $row->matched_payment_id && $row->move_id)->pluck('id');
+        $otherReceipts = $otherIds->isNotEmpty() && Schema::hasTable('other_revenue_receipts')
+            ? DB::table('other_revenue_receipts')->where('state', 'posted')->whereIntegerInRaw('bank_statement_id', $otherIds)
+                ->get(['bank_statement_id', 'branch_id', 'move_id', 'receipt_number'])->keyBy('bank_statement_id')
+            : collect();
         foreach ($rows as $row) {
+            $otherReceipt = $otherReceipts->get($row->id);
+            if ($otherReceipt && $row->confirmed_at && $row->reconciled && $row->match_status === 'matched'
+                && (int) $otherReceipt->branch_id === (int) $row->branch_id && (int) $otherReceipt->move_id === (int) $row->move_id) {
+                $row->other_revenue_receipt_number = $otherReceipt->receipt_number;
+
+                continue;
+            }
             if ($row->confirmed_at && $row->match_status === 'matched' && $row->matched_payment_id && $row->move_id && $row->reconciled) {
                 continue;
             }
@@ -648,6 +661,14 @@ final class BankPaymentService
     }
 
     private function referenceInUse(int $branch, string $ref, ?string $exceptTable = null, ?int $exceptId = null): bool
+    {
+        return $this->hasStudentReference($branch, $ref, $exceptTable, $exceptId)
+            || (Schema::hasTable('other_revenue_receipts') && DB::table('other_revenue_receipts')->where([
+                'branch_id' => $branch, 'channel' => 'bank', 'state' => 'posted', 'active_reference_key' => $this->refKey($ref),
+            ])->exists());
+    }
+
+    public function hasStudentReference(int $branch, string $ref, ?string $exceptTable = null, ?int $exceptId = null): bool
     {
         foreach (['payment_notices', 'pending_bank_payments', 'payments'] as $table) {
             $query = $this->byReference($table, $branch, $ref);
