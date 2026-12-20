@@ -7,7 +7,7 @@
 <div class="page-head">
     <div>
         <h1>المالية وبنكك</h1>
-        <p>سند القبض يصدر بعد التحقق من السداد. يمكن مطابقة التحصيل المؤكد يدوياً مع كشف البنك لاحقاً.</p>
+        <p>سند القبض البنكي يصدر بعد مطابقة كشف البنك. يمكن ربط القيود اليدوية القديمة بكشفها دون تغييرها.</p>
     </div>
 </div>
 
@@ -16,10 +16,22 @@
     @if($canViewInvoices)<a href="#invoice-register" class="btn btn-outline">سجل الفواتير</a>@endif
     @if($canEnterExpenses)<a href="{{ route('admin.expenses.index') }}" class="btn btn-outline">الموردون والمنصرفات</a>@endif
     @if($canRecordOtherRevenue)<a href="{{ route('admin.other-revenue.index') }}" class="btn btn-outline">الإيرادات الأخرى</a>@endif
+    @if($canConfigureInvoiceTax)<a href="{{ route('admin.invoice-tax') }}" class="btn btn-outline">ضريبة الفواتير</a>@endif
     @if(!empty($navVisibility['reports']))
         <a href="/admin/reports#currency-report" class="btn btn-outline">التقرير المالي</a>
     @endif
 </nav>
+
+@if($bankDateReview && $bankDateReview->isNotEmpty())
+<section id="bank-date-review" class="card finance-card" style="margin-bottom:14px;">
+    <div class="finance-head"><div><h2>فروقات تاريخية تحتاج مراجعة</h2><p>تاريخ العملية في كشف البنك لا يطابق تاريخ القيد المحفوظ. هذه قائمة للقراءة فقط؛ لم تتغير القيود أو الأرصدة.</p></div></div>
+    <div class="table-wrap"><table class="finance-table"><thead><tr><th>السند</th><th>تاريخ بند الكشف</th><th>تاريخ القيد</th><th>المبلغ</th></tr></thead><tbody>
+    @foreach($bankDateReview as $row)<tr><td data-label="السند"><bdi>{{ $row->receipt_number }}</bdi></td><td data-label="تاريخ الكشف"><bdi>{{ $row->transaction_date }}</bdi></td><td data-label="تاريخ القيد"><bdi>{{ $row->posted_date }}</bdi></td><td data-label="المبلغ"><bdi>{{ number_format((float) $row->amount, 2) }} {{ $row->currency_code }}</bdi></td></tr>@endforeach
+    </tbody></table></div>
+    <div style="padding:10px 18px;">@if($bankDateReview->previousPageUrl())<a class="btn btn-outline" href="{{ $bankDateReview->previousPageUrl() }}">السابق</a>@endif
+    @if($bankDateReview->nextPageUrl())<a class="btn btn-outline" href="{{ $bankDateReview->nextPageUrl() }}">التالي</a>@endif</div>
+</section>
+@endif
 
 <section id="bank-notices" class="card finance-card" style="margin-bottom:14px;" aria-labelledby="bank-notices-title">
     <div class="finance-head">
@@ -105,34 +117,7 @@
                                             <button type="submit" class="btn btn-sm" style="width:100%;">تأكيد المطابقة والترحيل</button>
                                         </form>
                                     @else
-                                        <small>بانتظار المراجعة: لا يوجد بند كشف مؤهل للتأكيد.</small>
-                                    @endif
-                                    @if($canConfirmManually && $n->manual_confirmation)
-                                        <details>
-                                            <summary>تأكيد التحصيل يدوياً</summary>
-                                            <p><small>راجع المرجع والمبلغ والعملة والفاتورة. اختر دليل التحقق الفعلي؛ هذا الإجراء يصدر سند قبض ويرحّل السداد الآن، ولا يطابق كشف البنك.</small></p>
-                                            <form method="POST" action="/admin/payment-notices/{{ $n->id }}/confirm-manually" style="display:grid;gap:6px;">
-                                                @csrf
-                                                <label>دليل التحقق
-                                                    <select name="evidence_source" required>
-                                                        <option value="">اختر الدليل</option>
-                                                        @if($n->has_receipt_image)<option value="receipt_image">راجعت صورة الإيصال المرفقة</option>@endif
-                                                        <option value="branch_account">تحققت من القيد في حساب الفرع</option>
-                                                    </select>
-                                                </label>
-                                                <label>رمز حساب الفرع (مطلوب عند مراجعة الحساب)
-                                                    <input type="text" name="bank_account_ref" maxlength="64" />
-                                                </label>
-                                                <label>سبب التأكيد
-                                                    <input type="text" name="reason" minlength="5" maxlength="255" required />
-                                                </label>
-                                                @if($n->manual_confirmation['student_credit'] !== '0.00')
-                                                    <small>للفاتورة: <bdi>{{ $n->manual_confirmation['applied_amount'] }}</bdi>، رصيد دائن للطالب: <bdi>{{ $n->manual_confirmation['student_credit'] }} {{ $n->currency_code }}</bdi></small>
-                                                    <input type="hidden" name="expected_student_credit" value="{{ $n->manual_confirmation['student_credit'] }}" />
-                                                @endif
-                                                <button type="submit" class="btn btn-sm">تأكيد وإصدار سند القبض</button>
-                                            </form>
-                                        </details>
+                                        <small>{{ $n->accounting_date_issue ?? 'بانتظار المطابقة: لا يوجد بند كشف مؤهل للترحيل.' }}</small>
                                     @endif
                                     <form method="POST" action="/admin/payment-notices/{{ $n->id }}/reject" style="display:flex;gap:4px;margin:0;">
                                         @csrf
