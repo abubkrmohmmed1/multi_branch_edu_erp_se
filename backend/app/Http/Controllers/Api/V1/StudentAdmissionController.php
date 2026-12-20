@@ -58,6 +58,20 @@ class StudentAdmissionController extends Controller
         ]);
     }
 
+    public function grades(Request $request): JsonResponse
+    {
+        $input = $request->validate(['branch_id' => ['required', 'integer', 'exists:branches,id']]);
+        $branch = (int) $input['branch_id'];
+        $this->admissionsActor($request);
+        if ($deny = $this->assertBranchAccess($request, $branch)) {
+            return $deny;
+        }
+        abort_unless(DB::table('branches')->where(['id' => $branch, 'is_active' => true])->exists(), 422, 'اختر فرعاً نشطاً للتسجيل.');
+
+        return response()->json(['data' => DB::table('grade_levels')->where(['branch_id' => $branch, 'is_active' => true])
+            ->orderBy('sort_order')->orderBy('name')->pluck('name')])->header('Cache-Control', 'no-store');
+    }
+
     public function guardianSearch(Request $request, GuardianDirectory $directory): JsonResponse
     {
         $request->attributes->set('audit_logged', true); // Never persist raw autocomplete inputs.
