@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Services\Accounting\BankPaymentService;
+use App\Services\Accounting\FinancialLedgerReport;
+use App\Services\Accounting\FinancialPeriodFigures;
 use App\Services\Ai\GeminiProxyService;
 use App\Services\PermissionCatalog;
 use App\Traits\EnforcesBranchIsolation;
@@ -11,7 +13,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 class ReportController extends Controller
 {
@@ -205,7 +206,12 @@ class ReportController extends Controller
 
         if (isset($sections['financial'])) {
             $f = $sections['financial'];
-            $sectionsHtml .= "<h2>التقرير المالي والمطابقة والتحصيل</h2><table><tr><th>إجمالي المفوتر</th><th>المحصل</th><th>المتبقي غير المسدد</th><th>نسبة التحصيل</th><th>إشعارات بنكك المعلقة</th></tr><tr><td>{$f['total_billed']}</td><td>{$f['total_collected']}</td><td>{$f['total_outstanding']}</td><td>{$f['collection_rate_percent']}%</td><td>{$f['notices']['pending']}</td></tr></table>";
+            $sectionsHtml .= '<h2>التقرير المالي والمطابقة والتحصيل</h2><table><tr><th>العملة</th><th>صافي المفوتر</th><th>المحصل من القيود</th><th>الذمم حتى نهاية الفترة</th></tr>';
+            foreach ($f['currency_totals'] as $row) {
+                $currency = htmlspecialchars($row['currency_code'], ENT_QUOTES, 'UTF-8');
+                $sectionsHtml .= "<tr><td>{$currency}</td><td>{$row['total_billed']}</td><td>{$row['total_collected']}</td><td>{$row['total_outstanding']}</td></tr>";
+            }
+            $sectionsHtml .= '</table>';
         }
         if (isset($sections['academic'])) {
             $a = $sections['academic'];
@@ -274,8 +280,10 @@ HTML;
             ? (string) (DB::table('branches')->where('id', $scopedBranchId)->value('name') ?? "فرع #{$scopedBranchId}")
             : 'جميع الأفرع (الإدارة العليا)';
 
-        $fromDate = $request->input('from_date');
-        $toDate = $request->input('to_date');
+        $dates = $request->validate(['from_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'to_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today', ...($request->filled('from_date') ? ['after_or_equal:from_date'] : [])]]);
+        $fromDate = $dates['from_date'] ?? null;
+        $toDate = $dates['to_date'] ?? now()->toDateString();
 
         $sections = [];
 
@@ -301,37 +309,26 @@ HTML;
         ];
 
         if ($canFinance) {
-            $invQuery = DB::table('invoices')->where(fn ($q) => $q->whereNull('state')->orWhere('state', '!=', 'draft'));
-            $payQuery = DB::table('payments');
+            $invQuery = DB::table('invoices as i')->join('account_moves as issue', 'issue.id', '=', 'i.move_id')->where('issue.state', 'posted')
+                ->whereColumn('issue.branch_id', 'i.branch_id')->whereColumn('issue.currency_code', 'i.currency_code')
+                ->where('issue.date', '<=', $toDate)->when($fromDate !== null, fn ($q) => $q->where('issue.date', '>=', $fromDate));
             $noticeQuery = DB::table('payment_notices');
-            $bankQuery = DB::table('bank_statements')->whereNull('excluded_at');
-
+            $bankQuery = DB::table('bank_statements')->whereNull('excluded_at')->where('transaction_date', '<=', $toDate)
+                ->when($fromDate !== null, fn ($q) => $q->where('transaction_date', '>=', $fromDate));
             if ($scopedBranchId !== null) {
-                $invQuery->where('branch_id', $scopedBranchId);
-                $payQuery->where('payments.branch_id', $scopedBranchId);
+                $invQuery->where('i.branch_id', $scopedBranchId);
                 $noticeQuery->where('branch_id', $scopedBranchId);
                 $bankQuery->where('branch_id', $scopedBranchId);
             }
-            if ($fromDate) {
-                $invQuery->whereDate('created_at', '>=', $fromDate);
-                $payQuery->whereDate('payments.paid_at', '>=', $fromDate);
-            }
-            if ($toDate) {
-                $invQuery->whereDate('created_at', '<=', $toDate);
-                $payQuery->whereDate('payments.paid_at', '<=', $toDate);
-            }
-
-            $totals = (clone $invQuery)->selectRaw('COALESCE(SUM(net_amount),0) as billed, COALESCE(SUM(paid_amount),0) as collected')->first();
-            $billed = round((float) ($totals->billed ?? 0), 2);
-            $collected = round((float) ($totals->collected ?? 0), 2);
-            $outstanding = max(0, round($billed - $collected, 2));
-            $collectionRate = $billed > 0 ? round(($collected / $billed) * 100, 1) : 0.0;
-
-            $byChannel = (clone $payQuery)
-                ->join('invoices as payment_invoices', 'payment_invoices.id', '=', 'payments.invoice_id')
-                ->selectRaw('payments.payment_channel, payment_invoices.currency_code, COALESCE(SUM(payments.amount),0) as total, COUNT(*) as tx_count')
-                ->groupBy('payments.payment_channel', 'payment_invoices.currency_code')
-                ->get();
+            $figures = app(FinancialPeriodFigures::class)->build($scopedBranchId, $fromDate, $toDate);
+            $currencyRows = $figures['currencies'];
+            $mixed = count($currencyRows) > 1;
+            $single = $currencyRows[0] ?? [];
+            $billed = $mixed ? null : ($single['billed'] ?? 0);
+            $collected = $mixed ? null : ($single['collected'] ?? 0);
+            $outstanding = $mixed ? null : ($single['outstanding'] ?? 0);
+            $collectionRate = $mixed ? null : ($single['collection_rate'] ?? null);
+            $byChannel = $figures['channels'];
             // Gross receipts and invoice allocation are different when credits or credit notes exist.
             $creditsByCurrency = DB::table('student_credit_entries')
                 ->when($scopedBranchId !== null, fn ($q) => $q->where('branch_id', $scopedBranchId))
@@ -358,44 +355,26 @@ HTML;
                 ->limit(15)
                 ->get();
 
-            $branchBreakdown = [];
-            if ($scopedBranchId === null) {
-                $branchBreakdown = DB::table('branches')
-                    ->leftJoin('invoices', fn ($join) => $join->on('branches.id', '=', 'invoices.branch_id')
-                        ->where(fn ($q) => $q->whereNull('invoices.state')->orWhere('invoices.state', '!=', 'draft')))
-                    ->selectRaw('branches.id as branch_id, branches.name as branch_name, branches.currency_code, COALESCE(SUM(invoices.net_amount),0) as billed, COALESCE(SUM(invoices.paid_amount),0) as collected')
-                    ->groupBy('branches.id', 'branches.name', 'branches.currency_code')
-                    ->get();
-            }
-
-            $currencyTotals = collect($branchBreakdown)
-                ->groupBy('currency_code')
-                ->map(function ($rows, $currency) {
-                    $b = round((float) $rows->sum('billed'), 2);
-                    $c = round((float) $rows->sum('collected'), 2);
-                    return [
-                        'currency_code' => $currency,
-                        'total_billed' => $b,
-                        'total_collected' => $c,
-                        'total_outstanding' => max(0, round($b - $c, 2)),
-                    ];
-                })
-                ->values();
+            $branchBreakdown = $scopedBranchId === null ? $figures['branches'] : [];
+            $currencyTotals = array_map(fn ($row) => ['currency_code' => $row['currency_code'], 'total_billed' => $row['billed'],
+                'total_collected' => $row['collected'], 'total_outstanding' => $row['outstanding']], $currencyRows);
 
             $statementRows = $bankQuery->get();
             $legacyMatches = $statementRows->where('match_status', 'matched')->whereNull('confirmed_at')->count();
             $reconciliations = BankPaymentService::summarize(app(BankPaymentService::class)->classify($statementRows));
 
             $sections['financial'] = [
+                'scope_has_multiple_currencies' => $mixed,
+                'amounts_basis' => 'posted_effective_date',
                 'total_billed' => $billed,
                 'total_collected' => $collected,
                 'total_outstanding' => $outstanding,
                 'collection_rate_percent' => $collectionRate,
                 'currency_totals' => $currencyTotals,
                 'invoices_status' => [
-                    'paid' => (clone $invQuery)->where('status', 'paid')->count(),
-                    'partial' => (clone $invQuery)->where('status', 'partial')->count(),
-                    'unpaid' => (clone $invQuery)->where('status', 'unpaid')->count(),
+                    'paid' => (clone $invQuery)->where('i.status', 'paid')->count(),
+                    'partial' => (clone $invQuery)->where('i.status', 'partial')->count(),
+                    'unpaid' => (clone $invQuery)->where('i.status', 'unpaid')->count(),
                 ],
                 'payments_by_channel' => $byChannel,
                 'student_credit_available_by_currency' => $creditsByCurrency,
@@ -413,14 +392,14 @@ HTML;
                 'overdue_invoices' => $overdueInvoices,
             ];
 
-            if (Schema::hasTable('account_move_lines') && Schema::hasTable('account_accounts')) {
-                $sections['financial']['trial_balance'] = DB::table('account_move_lines')
-                    ->join('account_accounts', 'account_move_lines.account_id', '=', 'account_accounts.id')
-                    ->when($scopedBranchId !== null, fn ($q) => $q->where('account_move_lines.branch_id', $scopedBranchId))
-                    ->selectRaw('account_accounts.code, account_accounts.name, SUM(account_move_lines.debit) as debit, SUM(account_move_lines.credit) as credit, SUM(account_move_lines.balance) as balance')
-                    ->groupBy('account_accounts.id', 'account_accounts.code', 'account_accounts.name')
-                    ->orderBy('account_accounts.code')
-                    ->get();
+            $sections['financial']['trial_balance'] = [];
+            if ($scopedBranchId !== null && count($currencyRows) === 1 && FinancialLedgerReport::ready()) {
+                $posted = app(FinancialLedgerReport::class)->build($scopedBranchId, $single['currency_code'], ['from' => $fromDate ?? '0001-01-01', 'to' => $toDate], null);
+                if ($posted['valid']) {
+                    $sections['financial']['trial_balance'] = array_values(array_map(fn ($row) => ['code' => $row['code'], 'name' => $row['name'],
+                        'debit' => $row['movement_debit'] / 100, 'credit' => $row['movement_credit'] / 100,
+                        'balance' => $row['closing'] / 100], $posted['accounts']));
+                }
             }
             $sections['executive_summary']['collection_rate_percent'] = $collectionRate;
         }

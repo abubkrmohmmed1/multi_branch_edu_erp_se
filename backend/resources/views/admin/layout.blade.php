@@ -356,9 +356,9 @@
                         <button type="submit" class="btn btn-gold btn-sm">إنهاء الديمو</button>
                     </form>
                 @endif
-                @if($isGlobal && request()->routeIs('admin.invoice-tax'))
-                    <form method="GET" action="{{ route('admin.invoice-tax') }}" style="display:flex;align-items:center;gap:6px;">
-                        <select name="branch_id" onchange="this.form.submit()" aria-label="تبديل فرع ضريبة الفواتير">
+                @if($isGlobal && request()->routeIs('admin.financial-ledger', 'admin.invoice-tax'))
+                    <form method="GET" action="{{ route(request()->route()->getName()) }}" style="display:flex;align-items:center;gap:6px;">
+                        <select name="branch_id" onchange="this.form.submit()" aria-label="{{ request()->routeIs('admin.financial-ledger') ? 'تبديل فرع التقرير' : 'تبديل فرع ضريبة الفواتير' }}">
                             <option value="" disabled @selected($selectedBranchId === null)>اختر فرعاً</option>
                             @foreach($switcherBranches as $b)
                                 <option value="{{ $b->id }}" @selected($selectedBranchId === (int) $b->id)>{{ $b->name }} ({{ $b->currency_code }})</option>
