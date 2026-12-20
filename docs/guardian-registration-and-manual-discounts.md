@@ -14,3 +14,7 @@
 - One indexed directory read per lookup, at least three characters for names, 300 ms debounce in the admin UI, at most 72 name/phone candidates and eight displayed results. Existence of siblings is queried separately after a selection. Searches do not store the raw terms in the audit log. Admission mutations lock a short institution-directory transaction; the national-ID recheck and replay key are independent of the form's front-end controls. Web lookup throttling stores counters outside the application database on the single-node deployment.
 - Rehearse the migration on a backup; identifiers, legacy links and posted amounts must not change. Do not roll back the schema after creating new relationships or recording manual discounts without reconciling/exporting data first.
 - AI providers, prompts, tables, and lesson/assessment permissions are unchanged. No registration query calls AI or sends it family data.
+
+### Staff admissions app
+
+The Staff form uses `GET /api/v1/admissions/grades?branch_id=…` for active grade names in the selected branch. It does not load the older academic catalog or its unmasked guardian list. Guardian search, sibling preview and registration use the same endpoints as the two-parent registration flow. Changing branches discards existing selections; retrying an uncertain save reuses the same request ID and submitted data. The existing separate student portal setup remains available; admission does not create a family account. Deploy the updated API before distributing a matching Staff APK.
