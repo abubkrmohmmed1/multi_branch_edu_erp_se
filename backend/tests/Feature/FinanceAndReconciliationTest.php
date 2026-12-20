@@ -75,8 +75,8 @@ class FinanceAndReconciliationTest extends TestCase
         $this->withToken($accToken)->postJson('/api/v1/bank-reconciliations/import', [
             'branch_id' => 1, 'bank_name' => 'بنكك', 'bank_account_ref' => 'MAIN-SDG', 'currency_code' => 'SDG',
             'entries' => [
-                ['reference_no' => 'BNK-GUARD-01', 'amount' => 500000, 'transaction_date' => '2026-11-30'],
-                ['reference_no' => 'BNK-STAFF-02', 'amount' => 750000, 'transaction_date' => '2026-11-30'],
+                ['reference_no' => 'BNK-GUARD-01', 'amount' => 500000, 'transaction_date' => now()->toDateString()],
+                ['reference_no' => 'BNK-STAFF-02', 'amount' => 750000, 'transaction_date' => now()->toDateString()],
             ],
         ])->assertCreated()->assertJsonPath('summary.ready', 2)->assertJsonPath('summary.matched', 0);
         foreach ([[$n1, 'BNK-GUARD-01', 'partial'], [$n2, 'BNK-STAFF-02', 'paid']] as [$id, $ref, $status]) {
@@ -102,7 +102,7 @@ class FinanceAndReconciliationTest extends TestCase
         ])->assertCreated()->json('id');
         $this->withToken($accountant)->postJson('/api/v1/bank-reconciliations/import', [
             'branch_id' => 1, 'bank_name' => 'Bankak', 'bank_account_ref' => 'TEST-SDG', 'currency_code' => 'SDG',
-            'entries' => [['reference_no' => $ref, 'amount' => '100000.15', 'transaction_date' => '2026-11-11']],
+            'entries' => [['reference_no' => $ref, 'amount' => '100000.15', 'transaction_date' => now()->toDateString()]],
         ])->assertCreated()->assertJsonPath('summary.ready', 1);
         $statement = DB::table('bank_statements')->where('reference_no', $ref)->value('id');
         $this->assertDatabaseCount('payments', 0);
@@ -129,11 +129,11 @@ class FinanceAndReconciliationTest extends TestCase
         DB::table('payment_notices')->where('id', $notice)->update(['reference_no' => '٠٢٢٣٤٥٦٧٨٩١']);
         $statement = DB::table('bank_statements')->insertGetId([
             'branch_id' => 1, 'bank_name' => 'Bankak', 'bank_account_ref' => '٠٠١ ٢٣٤٥', 'currency_code' => 'SDG',
-            'reference_no' => '۰۲۲۳۴۵۶۷۸۹۱', 'amount' => '100000.15', 'transaction_date' => '2026-11-11',
+            'reference_no' => '۰۲۲۳۴۵۶۷۸۹۱', 'amount' => '100000.15', 'transaction_date' => now()->toDateString(),
         ]);
         $this->withToken($accountant)->postJson('/api/v1/bank-reconciliations/import', [
             'branch_id' => 1, 'bank_name' => 'Bankak', 'bank_account_ref' => '0012345', 'currency_code' => 'SDG',
-            'entries' => [['reference_no' => '02234567891', 'amount' => '100000.15', 'transaction_date' => '2026-11-11']],
+            'entries' => [['reference_no' => '02234567891', 'amount' => '100000.15', 'transaction_date' => now()->toDateString()]],
         ])->assertCreated()->assertJsonPath('summary.repeated', 1);
         $this->getJson('/api/v1/payment-notices')->assertOk()->assertJsonPath('data.0.statement_candidate.id', $statement);
         $this->postJson("/api/v1/payment-notices/{$notice}/approve", ['statement_id' => $statement])->assertOk();
@@ -158,8 +158,8 @@ class FinanceAndReconciliationTest extends TestCase
             'branch_id' => 1,
             'bank_name' => 'بنك الخرطوم - بنكك', 'bank_account_ref' => 'MAIN-SDG', 'currency_code' => 'SDG',
             'entries' => [
-                ['reference_no' => 'BNK-771001', 'amount' => 500000, 'transaction_date' => '2026-11-30'],
-                ['reference_no' => 'BNK-999888', 'amount' => 300000, 'transaction_date' => '2026-11-30'],
+                ['reference_no' => 'BNK-771001', 'amount' => 500000, 'transaction_date' => now()->toDateString()],
+                ['reference_no' => 'BNK-999888', 'amount' => 300000, 'transaction_date' => now()->toDateString()],
             ],
         ])->assertStatus(201)->assertJsonPath('summary.ready', 1)->assertJsonPath('summary.unmatched', 1);
 
@@ -178,6 +178,7 @@ class FinanceAndReconciliationTest extends TestCase
 
     public function test_financial_settings_drive_payroll_and_stakeholder_reports_respect_roles(): void
     {
+        $this->travelTo(now()->setDate(2026, 12, 20)->setTime(11, 0));
         $this->seed(InitialErpSeeder::class);
         $finToken = $this->loginAs('finance@madar.edu');
         $accToken = $this->loginAs('accountant@madar.edu');
@@ -193,6 +194,7 @@ class FinanceAndReconciliationTest extends TestCase
             'default_invoice_due_days' => 20,
             'default_sibling_discount_percent' => 15,
             'tax_vat_percent' => 10,
+            'invoice_tax_enabled' => true,
             'late_fee_penalty_percent' => 2,
             'payroll_housing_allowance_percent' => 10,
             'payroll_transport_allowance_fixed' => 20000,

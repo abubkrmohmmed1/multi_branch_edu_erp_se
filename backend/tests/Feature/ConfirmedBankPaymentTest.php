@@ -40,7 +40,7 @@ class ConfirmedBankPaymentTest extends TestCase
     {
         return $this->postJson('/api/v1/bank-reconciliations/import', [
             'branch_id' => 1, 'bank_name' => 'Bankak', 'bank_account_ref' => $account, 'currency_code' => $currency,
-            'entries' => [['reference_no' => $ref, 'amount' => $amount, 'transaction_date' => '2026-11-30']],
+            'entries' => [['reference_no' => $ref, 'amount' => $amount, 'transaction_date' => now()->toDateString()]],
         ]);
     }
 
@@ -90,7 +90,7 @@ class ConfirmedBankPaymentTest extends TestCase
         $this->assertDatabaseHas('invoices', ['id' => $invoice, 'paid_amount' => 29500.15]);
         $move = DB::table('account_moves')->where('ref', $receipt)->value('id');
         $this->assertNotNull($move);
-        $this->assertDatabaseHas('bank_statements', ['id' => $statement, 'move_id' => $move, 'transaction_date' => '2026-11-30']);
+        $this->assertDatabaseHas('bank_statements', ['id' => $statement, 'move_id' => $move, 'transaction_date' => now()->toDateString()]);
         $bank = DB::table('account_accounts')->where('branch_id', 1)->where('code', '1020')->value('id');
         $receivable = DB::table('account_accounts')->where('branch_id', 1)->where('code', '1200')->value('id');
         $this->assertDatabaseHas('account_move_lines', ['move_id' => $move, 'account_id' => $bank, 'debit' => 29500.15, 'credit' => 0]);
@@ -110,7 +110,7 @@ class ConfirmedBankPaymentTest extends TestCase
         $invoice = $this->setupInvoice();
         $draft = $this->record($invoice, '1200.50')->assertCreated()->json('pending_payment_id');
         $this->getJson('/api/v1/bank-reconciliations')->assertJsonPath('pending_payments.0.id', $draft);
-        $entry = ['reference_no' => 'TX-01', 'amount' => '1200.50', 'transaction_date' => '2026-11-30'];
+        $entry = ['reference_no' => 'TX-01', 'amount' => '1200.50', 'transaction_date' => now()->toDateString()];
         $this->postJson('/api/v1/bank-reconciliations/import', [
             'branch_id' => 1, 'bank_name' => 'Bankak', 'bank_account_ref' => 'MAIN-SDG', 'currency_code' => 'SDG',
             'entries' => [$entry, $entry],

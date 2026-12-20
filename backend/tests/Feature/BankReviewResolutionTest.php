@@ -21,7 +21,7 @@ class BankReviewResolutionTest extends TestCase
     {
         return DB::table('bank_statements')->insertGetId($overrides + [
             'branch_id' => 1, 'bank_name' => 'Bankak', 'reference_no' => 'REVIEW-101',
-            'amount' => '29500.15', 'transaction_date' => '2026-12-01',
+            'amount' => '29500.15', 'transaction_date' => now()->toDateString(),
         ]);
     }
 
@@ -40,7 +40,7 @@ class BankReviewResolutionTest extends TestCase
         $this->getJson('/api/v1/bank-review?branch_id=1')->assertOk()->assertJsonPath('statements.data.0.id', $statement);
         $this->postJson("/api/v1/bank-review/statements/{$statement}/complete-evidence", $input)->assertOk();
         $this->assertDatabaseHas('bank_statements', [
-            'id' => $statement, 'amount' => 29500.15, 'transaction_date' => '2026-12-01',
+            'id' => $statement, 'amount' => 29500.15, 'transaction_date' => now()->toDateString(),
             'currency_code' => 'SDG', 'match_status' => 'unmatched', 'confirmed_at' => null,
         ]);
         $this->assertDatabaseCount('payments', 0);

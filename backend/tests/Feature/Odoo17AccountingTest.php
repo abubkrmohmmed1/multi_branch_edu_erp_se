@@ -87,6 +87,7 @@ class Odoo17AccountingTest extends TestCase
 
     public function test_invoice_payment_credit_note_bankak_payroll_and_trial_balance_are_balanced(): void
     {
+        $this->travelTo(now()->setDate(2026, 12, 20)->setTime(11, 0));
         $ctx = $this->seedContext();
 
         // 1. Invoice creation
@@ -107,6 +108,7 @@ class Odoo17AccountingTest extends TestCase
         $payRes = $this->withHeaders($ctx['headers'])->postJson("/api/v1/invoices/{$invoiceId}/payments", [
             'amount' => 400,
             'payment_channel' => 'cash',
+            'reference_no' => 'ODOO-CASH-CONTROL',
         ]);
         $payRes->assertStatus(201)->assertJsonPath('status', 'partial');
         $this->assertLedgerBalanced($ctx['branch_id']);
@@ -200,13 +202,13 @@ class Odoo17AccountingTest extends TestCase
 
         $payrollRes = $this->withHeaders($ctx['headers'])->postJson('/api/v1/payrolls/generate', [
             'branch_id' => $ctx['branch_id'],
-            'payroll_month' => '2026-12',
+            'payroll_month' => '2026-11',
         ]);
         $payrollRes->assertStatus(201);
         $this->assertLedgerBalanced($ctx['branch_id']);
 
         // 6. ReportController trial balance
-        $reportRes = $this->withHeaders($ctx['headers'])->getJson('/api/v1/reports/overview');
+        $reportRes = $this->withHeaders($ctx['headers'])->getJson('/api/v1/reports/overview?branch_id=' . $ctx['branch_id']);
         $reportRes->assertStatus(200);
         $trialBalance = $reportRes->json('sections.financial.trial_balance');
         $this->assertIsArray($trialBalance);

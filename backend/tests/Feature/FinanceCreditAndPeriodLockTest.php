@@ -132,7 +132,7 @@ class FinanceCreditAndPeriodLockTest extends TestCase
         $this->assertDatabaseCount('student_credit_entries', 0);
 
         $paid = $this->additionalFee('100.00');
-        $this->postJson("/api/v1/invoices/{$paid}/payments", ['amount' => '100.00', 'payment_channel' => 'cash'])->assertCreated();
+        $this->postJson("/api/v1/invoices/{$paid}/payments", ['amount' => '100.00', 'payment_channel' => 'cash', 'request_key' => (string) Str::uuid()])->assertCreated();
         $input = ['amount' => '20.15', 'request_key' => (string) Str::uuid(), 'reason' => 'Correction after cash collection'];
         $move = $this->postJson("/api/v1/invoices/{$paid}/credit-note", $input)->assertCreated()->json('data.move_id');
         $this->assertDatabaseHas('invoices', ['id' => $paid, 'net_amount' => 79.85, 'paid_amount' => 79.85, 'status' => 'paid']);
@@ -148,7 +148,7 @@ class FinanceCreditAndPeriodLockTest extends TestCase
         $this->seed(InitialErpSeeder::class);
         $this->login();
         $paid = $this->additionalFee('90.00');
-        $this->postJson("/api/v1/invoices/{$paid}/payments", ['amount' => '90.00', 'payment_channel' => 'cash'])->assertCreated();
+        $this->postJson("/api/v1/invoices/{$paid}/payments", ['amount' => '90.00', 'payment_channel' => 'cash', 'request_key' => (string) Str::uuid()])->assertCreated();
         $this->postJson("/api/v1/invoices/{$paid}/credit-note", [
             'amount' => '25.10', 'request_key' => (string) Str::uuid(), 'reason' => 'Test credit',
         ])->assertCreated();
@@ -192,7 +192,7 @@ class FinanceCreditAndPeriodLockTest extends TestCase
         $secondStudent['academic_code'] = 'STU-LOCK-TEST';
         $otherId = DB::table('students')->insertGetId($secondStudent);
         $this->postJson('/api/v1/invoices', ['student_id' => $otherId])->assertUnprocessable()->assertJsonValidationErrors('posting_date');
-        $this->postJson("/api/v1/invoices/{$invoice}/payments", ['amount' => '10.10', 'payment_channel' => 'cash'])
+        $this->postJson("/api/v1/invoices/{$invoice}/payments", ['amount' => '10.10', 'payment_channel' => 'cash', 'request_key' => (string) Str::uuid()])
             ->assertUnprocessable()->assertJsonValidationErrors('posting_date');
         $this->postJson("/api/v1/invoices/{$invoice}/credit-note", ['amount' => '1.00', 'request_key' => (string) Str::uuid(), 'reason' => 'Locked'])
             ->assertUnprocessable()->assertJsonValidationErrors('posting_date');
@@ -207,7 +207,7 @@ class FinanceCreditAndPeriodLockTest extends TestCase
             $this->assertDatabaseMissing('account_moves', ['ref' => 'BACKDATE']);
         }
         $this->travel(1)->days();
-        $this->postJson("/api/v1/invoices/{$invoice}/payments", ['amount' => '10.10', 'payment_channel' => 'cash'])->assertCreated();
+        $this->postJson("/api/v1/invoices/{$invoice}/payments", ['amount' => '10.10', 'payment_channel' => 'cash', 'request_key' => (string) Str::uuid()])->assertCreated();
         $this->getJson('/api/v1/fiscal-closings?branch_id=1')->assertJsonPath('period_locks.0.locked_through', $date);
     }
 }

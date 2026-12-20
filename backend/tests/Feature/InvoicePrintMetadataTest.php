@@ -175,7 +175,7 @@ final class InvoicePrintMetadataTest extends TestCase
         $fees = DB::table('fee_structures')->where('branch_id', 1)->where('grade_level', 'الثالث الثانوي');
         $fees->update(['tuition_amount' => '200.00', 'transport_fee' => '25.40']);
         DB::table('students')->where('id', 1)->update(['sibling_discount_percent' => 5]);
-        DB::table('financial_settings')->insert(['branch_id' => 1, 'tax_vat_percent' => 10]);
+        DB::table('branches')->where('id', 1)->update(['invoice_tax_enabled' => true, 'invoice_tax_percent' => 10]);
         $this->withToken($this->token('accountant'));
         $withTransport = $this->postJson('/api/v1/invoices', ['student_id' => 1, 'include_transport' => true])
             ->assertCreated()->assertJsonPath('net_amount', 236.94)->json('id');
@@ -191,7 +191,7 @@ final class InvoicePrintMetadataTest extends TestCase
         $this->assertEquals(0, $record->paid_amount);
 
         $fees->update(['tuition_amount' => '125.25', 'transport_fee' => '1.00']);
-        DB::table('financial_settings')->where('branch_id', 1)->update(['tax_vat_percent' => 0]);
+        DB::table('branches')->where('id', 1)->update(['invoice_tax_enabled' => false, 'invoice_tax_percent' => 0]);
         $nextFee = (array) $fees->first();
         unset($nextFee['id']);
         $nextFee['academic_year'] = '2027-2028';
