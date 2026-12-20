@@ -108,6 +108,7 @@ Route::prefix('v1')->group(function () {
         // Core: Admissions, Students & Inter-Branch Transfers
         Route::get('/students', [StudentAdmissionController::class, 'index'])->middleware('permission:students.view');
         Route::post('/students', [StudentAdmissionController::class, 'store'])->middleware('permission:students.admit');
+        Route::get('/admissions/grades', [StudentAdmissionController::class, 'grades'])->middleware('permission:students.admit');
         Route::post('/admissions/guardian-search', [StudentAdmissionController::class, 'guardianSearch'])->middleware(['permission:students.admit', 'throttle:60,1']);
         Route::post('/admissions/sibling-preview', [StudentAdmissionController::class, 'siblingPreview'])->middleware(['permission:students.admit', 'throttle:60,1']);
         Route::post('/students/{id}/portal-accounts', [StudentAdmissionController::class, 'resetPortalAccounts'])
