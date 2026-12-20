@@ -36,7 +36,8 @@ class FinancialSettingController extends Controller
             'active_academic_year' => ['required', 'string', 'max:16'],
             'default_invoice_due_days' => ['required', 'integer', 'min:1', 'max:365'],
             'default_sibling_discount_percent' => ['required', 'numeric', 'min:0', 'max:100'],
-            'tax_vat_percent' => ['required', 'numeric', 'min:0', 'max:50'],
+            'tax_vat_percent' => ['required', 'numeric', 'min:0', 'max:50', 'decimal:0,2'],
+            'invoice_tax_enabled' => ['sometimes', 'required', 'boolean'],
             'late_fee_penalty_percent' => ['required', 'numeric', 'min:0', 'max:50'],
             'payroll_housing_allowance_percent' => ['required', 'numeric', 'min:0', 'max:200'],
             'payroll_transport_allowance_fixed' => ['required', 'numeric', 'min:0'],
@@ -88,26 +89,38 @@ class FinancialSettingController extends Controller
             ? $existingQuery->whereNull('branch_id')
             : $existingQuery->where('branch_id', $targetBranchId);
         $existing = $existingQuery->first();
+        $taxChoiceProvided = array_key_exists('invoice_tax_enabled', $validated);
+        if ($taxChoiceProvided) {
+            abort_unless(in_array($erpUser['role'] ?? '', ['super_admin', 'finance_manager'], true), 403);
+            if ($targetBranchId === null || ($validated['invoice_tax_enabled'] && (float) $validated['tax_vat_percent'] <= 0)) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['invoice_tax_enabled' => 'حدد فرعاً ونسبة ضريبة موجبة قبل التفعيل.']);
+            }
+        }
+        DB::transaction(function () use ($existing, $payload, $targetBranchId, $erpUser, $taxChoiceProvided, $validated) {
+            if ($taxChoiceProvided) {
+                FinancialSettingService::saveInvoiceTaxPolicy((int) $targetBranchId, (bool) $validated['invoice_tax_enabled'],
+                    (string) $validated['tax_vat_percent'], (int) $erpUser['id']);
+            }
+            if ($existing) {
+                DB::table('financial_settings')->where('id', $existing->id)->update($payload);
+            } else {
+                DB::table('financial_settings')->insert([
+                    ...$payload,
+                    'branch_id' => $targetBranchId,
+                    'created_at' => now(),
+                ]);
+            }
 
-        if ($existing) {
-            DB::table('financial_settings')->where('id', $existing->id)->update($payload);
-        } else {
-            DB::table('financial_settings')->insert([
-                ...$payload,
+            DB::table('audit_logs')->insert([
                 'branch_id' => $targetBranchId,
+                'user_id' => $erpUser['id'] ?? null,
+                'action' => 'financial_settings_updated',
+                'entity_type' => 'financial_setting',
+                'entity_id' => $targetBranchId ?? 0,
+                'payload' => json_encode(['currency' => $payload['default_currency'], 'year' => $payload['active_academic_year'], 'tax_vat_percent' => $payload['tax_vat_percent']], JSON_UNESCAPED_UNICODE),
                 'created_at' => now(),
             ]);
-        }
-
-        DB::table('audit_logs')->insert([
-            'branch_id' => $targetBranchId,
-            'user_id' => $erpUser['id'] ?? null,
-            'action' => 'financial_settings_updated',
-            'entity_type' => 'financial_setting',
-            'entity_id' => $targetBranchId ?? 0,
-            'payload' => json_encode(['currency' => $payload['default_currency'], 'year' => $payload['active_academic_year']], JSON_UNESCAPED_UNICODE),
-            'created_at' => now(),
-        ]);
+        }, 3);
 
         return response()->json([
             'message' => 'تم حفظ الإعدادات المالية وسياسة احتساب الرواتب والفواتير بنجاح.',

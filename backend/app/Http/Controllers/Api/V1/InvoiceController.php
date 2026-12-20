@@ -108,7 +108,10 @@ class InvoiceController extends Controller
         $tuition = PaymentAmount::cents($fee->tuition_amount);
         $transport = ($input['include_transport'] ?? false) ? PaymentAmount::cents($fee->transport_fee) : 0;
         $discountBp = PaymentAmount::cents($student->sibling_discount_percent ?? 0);
-        $taxBp = PaymentAmount::cents($settings['tax_vat_percent'] ?? 0);
+        if (! empty($settings['invoice_tax_needs_review']) || (! empty($settings['invoice_tax_enabled']) && ($settings['tax_vat_percent'] ?? 0) <= 0)) {
+            throw ValidationException::withMessages(['invoice_tax_enabled' => 'راجع اختيار تفعيل ضريبة الفواتير ونسبتها لهذا الفرع قبل الإصدار.']);
+        }
+        $taxBp = ! empty($settings['invoice_tax_enabled']) ? PaymentAmount::cents($settings['tax_vat_percent']) : 0;
         if ($tuition === null || $transport === null || $discountBp === null || $taxBp === null || $discountBp > 10000 || $taxBp > 10000) {
             throw ValidationException::withMessages(['fee_structure_id' => 'بيانات المبالغ أو النسب في هيكل الرسوم غير صالحة.']);
         }
@@ -116,7 +119,7 @@ class InvoiceController extends Controller
         $tax = intdiv(($tuition + $transport - $discount) * $taxBp + 5000, 10000);
         $gross = $tuition + $transport + $tax;
         return [
-            'base_gross' => $gross, 'base_net' => $gross - $discount, 'discount' => $discount,
+            'base_gross' => $gross, 'base_net' => $gross - $discount, 'discount' => $discount, 'tax_cents' => $tax,
             'currency_code' => $fee->currency_code ?? $settings['default_currency'] ?? 'SDG',
             'due_date' => $input['due_date'] ?? now()->addDays(max(1, (int) ($settings['default_invoice_due_days'] ?? 30)))->toDateString(),
             'print_lines' => InvoicePrintMetadata::snapshotLines([
@@ -218,6 +221,7 @@ class InvoiceController extends Controller
             'payment_channel' => ['required', 'in:cash,bankak,bank_transfer,cheque'],
             'reference_no' => ['nullable', 'string', 'max:64'],
             'notes' => ['nullable', 'string', 'max:255'],
+            'request_key' => ['nullable', 'uuid'],
         ]);
         $user = $request->attributes->get('erp_user');
         $result = $payments->recordDirect((int) $invoice->branch_id, $id, $validated, $user['id'] ?? null);
@@ -242,6 +246,7 @@ class InvoiceController extends Controller
             'amount' => ['bail', 'required', PaymentAmount::positiveRule()],
             'request_key' => ['required', 'uuid'],
             'reason' => ['required', 'string', 'max:255'],
+            'invoice_tax_amount' => ['nullable', 'decimal:0,2', 'min:0'],
         ]);
         $result = $credits->issueNote($branch, $id, $input, (int) $request->attributes->get('erp_user')['id']);
 

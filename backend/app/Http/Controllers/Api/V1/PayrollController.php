@@ -3,13 +3,16 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Services\Accounting\FinanceControlAccount;
 use App\Services\Accounting\JournalPostingService;
+use App\Services\Accounting\PaymentAmount;
+use App\Services\Accounting\PeriodLockService;
 use App\Services\FinancialSettingService;
 use App\Traits\EnforcesBranchIsolation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 
 class PayrollController extends Controller
 {
@@ -62,43 +65,48 @@ class PayrollController extends Controller
         ]);
     }
 
-    public function generate(Request $request, JournalPostingService $ledger): JsonResponse
+    public function generate(Request $request, JournalPostingService $ledger, PeriodLockService $periods): JsonResponse
     {
         $validated = $request->validate([
             'branch_id' => ['required', 'integer', 'exists:branches,id'],
-            'payroll_month' => ['required', 'regex:/^\d{4}-\d{2}$/'],
-            'default_allowance' => ['nullable', 'numeric', 'min:0'],
-            'default_deduction' => ['nullable', 'numeric', 'min:0'],
+            'payroll_month' => ['required', 'date_format:Y-m'],
+            'default_allowance' => ['nullable', 'decimal:0,2', 'min:0', 'max:9999999999.99'],
+            'default_deduction' => ['nullable', 'decimal:0,2', 'min:0', 'max:9999999999.99'],
         ]);
 
         if ($deny = $this->assertBranchAccess($request, (int) $validated['branch_id'])) {
             return $deny;
         }
 
-        $exists = DB::table('payroll_runs')
-            ->where('branch_id', $validated['branch_id'])
-            ->where('payroll_month', $validated['payroll_month'])
-            ->exists();
-
-        if ($exists) {
-            return response()->json(['message' => 'مسير رواتب هذا الشهر تم إنشاؤه مسبقاً لهذا الفرع.'], 422);
+        $month = \Carbon\CarbonImmutable::createFromFormat('!Y-m', $validated['payroll_month']);
+        $firstDay = $month->startOfMonth()->toDateString();
+        $accountingOn = $month->endOfMonth()->toDateString();
+        if ($accountingOn > now()->toDateString()) {
+            throw ValidationException::withMessages(['payroll_month' => 'لا يرحّل الاستحقاق قبل نهاية شهر الرواتب.']);
         }
-
-        $branch = DB::table('branches')->where('id', $validated['branch_id'])->first();
-        $employees = DB::table('employees')
-            ->where('branch_id', $validated['branch_id'])
-            ->where('status', 'active')
-            ->get();
-
-        if ($employees->isEmpty()) {
-            return response()->json(['message' => 'لا يوجد موظفون نشطون في هذا الفرع.'], 422);
+        if ((float) ($validated['default_deduction'] ?? 0) > 0) {
+            throw ValidationException::withMessages(['default_deduction' => 'لا يمكن ترحيل خصم غير مصنف. راجع نوع الاستقطاع قبل الاعتماد.']);
         }
-
-        $settings = FinancialSettingService::resolveForBranch((int) $validated['branch_id']);
-
-        $result = DB::transaction(function () use ($validated, $branch, $employees, $settings, $ledger) {
+        $branchId = (int) $validated['branch_id'];
+        $result = DB::transaction(function () use ($validated, $branchId, $firstDay, $accountingOn, $ledger, $periods) {
+            $branch = DB::table('branches')->where('id', $branchId)->lockForUpdate()->first();
+            if (DB::table('payroll_runs')->where(['branch_id' => $branchId, 'payroll_month' => $validated['payroll_month']])->exists()) {
+                throw ValidationException::withMessages(['payroll_month' => 'مسير رواتب هذا الشهر تم إنشاؤه مسبقاً لهذا الفرع.']);
+            }
+            $periods->assertPostingOpen($branchId, $accountingOn);
+            $employees = DB::table('employees')->where(['branch_id' => $branchId, 'status' => 'active'])->where('hire_date', '<=', $accountingOn)->get();
+            if ($employees->isEmpty()) {
+                throw ValidationException::withMessages(['payroll_month' => 'لا يوجد موظفون نشطون بتاريخ استحقاق هذا الشهر.']);
+            }
+            if ($employees->contains(fn ($employee) => $employee->hire_date > $firstDay)) {
+                throw ValidationException::withMessages(['payroll_month' => 'يوجد تعيين أثناء الشهر. لا ترحّل راتب شهر كامل قبل مراجعة الاستحقاق الجزئي.']);
+            }
+            $settings = FinancialSettingService::resolveForBranch($branchId);
+            $currency = $settings['default_currency'] ?? $branch->currency_code ?? 'SDG';
+            if ($employees->contains(fn ($employee) => $employee->currency_code !== $currency)) {
+                throw ValidationException::withMessages(['payroll_month' => 'مسير الرواتب لا يجمع عملات مختلفة. راجع عملة رواتب الموظفين.']);
+            }
             $extraAllowance = (float) ($validated['default_allowance'] ?? 0);
-            $extraDeduction = (float) ($validated['default_deduction'] ?? 0);
             $housingPct = (float) ($settings['payroll_housing_allowance_percent'] ?? 0);
             $transportFixed = (float) ($settings['payroll_transport_allowance_fixed'] ?? 0);
             $socialPct = (float) ($settings['payroll_social_insurance_percent'] ?? 0);
@@ -121,14 +129,12 @@ class PayrollController extends Controller
                     ->all();
             }
 
-            $totalGross = 0.0;
-            $totalDeductions = 0.0;
-            $totalNet = 0.0;
+            $totalGross = $totalDeductions = $totalNet = $totalAbsence = $totalTax = $totalInsurance = 0;
 
             $runId = DB::table('payroll_runs')->insertGetId([
                 'branch_id' => $validated['branch_id'],
                 'payroll_month' => $validated['payroll_month'],
-                'currency_code' => $settings['default_currency'] ?? $branch->currency_code ?? 'SDG',
+                'currency_code' => $currency, 'accounting_on' => $accountingOn,
                 'status' => 'approved',
                 'created_at' => now(),
                 'updated_at' => now(),
@@ -146,12 +152,21 @@ class PayrollController extends Controller
                 $dailyRate = $basic / $workingDays;
                 $absenceDed = round($absentDays * $dailyRate * ($absencePenaltyPct / 100), 2);
 
-                $deductions = round($socialIns + $incomeTax + $absenceDed + $extraDeduction, 2);
-                $net = max(0, round($basic + $allowances - $deductions, 2));
-
-                $totalGross += ($basic + $allowances);
+                $grossCents = $this->cents($basic + $allowances);
+                $taxCents = $this->cents($incomeTax);
+                $insuranceCents = $this->cents($socialIns);
+                $absenceCents = $this->cents($absenceDed);
+                $deductions = $taxCents + $insuranceCents + $absenceCents;
+                $net = $grossCents - $deductions;
+                if ($net < 0) {
+                    throw ValidationException::withMessages(['payroll_month' => 'الاستقطاعات تتجاوز المستحق لأحد الموظفين. راجع المسير قبل الترحيل.']);
+                }
+                $totalGross += $grossCents;
                 $totalDeductions += $deductions;
                 $totalNet += $net;
+                $totalAbsence += $absenceCents;
+                $totalTax += $taxCents;
+                $totalInsurance += $insuranceCents;
 
                 DB::table('payroll_items')->insert([
                     'payroll_run_id' => $runId,
@@ -164,30 +179,35 @@ class PayrollController extends Controller
                     'tax_deduction' => $incomeTax,
                     'absence_days' => $absentDays,
                     'absence_deduction' => $absenceDed,
-                    'deductions' => $deductions,
-                    'net_salary' => $net,
+                    'deductions' => PaymentAmount::decimal($deductions),
+                    'net_salary' => PaymentAmount::decimal($net),
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
             }
 
             DB::table('payroll_runs')->where('id', $runId)->update([
-                'total_gross' => round($totalGross, 2),
-                'total_deductions' => round($totalDeductions, 2),
-                'total_net' => round($totalNet, 2),
+                'total_gross' => $totalGross / 100,
+                'total_deductions' => $totalDeductions / 100,
+                'total_net' => $totalNet / 100,
                 'updated_at' => now(),
             ]);
 
-            if (Schema::hasTable('account_moves')) {
-                $currencyCode = $settings['default_currency'] ?? $branch->currency_code ?? 'SDG';
-                $ledger->postPayrollMove(
-                    (int) $validated['branch_id'],
-                    round($totalGross, 2),
-                    now()->toDateString(),
-                    $currencyCode,
-                    'PAY-' . $validated['payroll_month'] . '-' . $runId
-                );
+            $expense = $totalGross - $totalAbsence;
+            if ($expense <= 0 || $expense > 999_999_999_999 || $totalGross > 999_999_999_999) {
+                throw ValidationException::withMessages(['payroll_month' => 'إجمالي مسير الرواتب غير صالح للترحيل.']);
             }
+            $lines = [['account_code' => '5100', 'debit' => PaymentAmount::decimal($expense)]];
+            if ($totalNet > 0) {
+                $lines[] = ['account_code' => '2200', 'credit' => PaymentAmount::decimal($totalNet)];
+            }
+            foreach ([FinanceControlAccount::PAYROLL_TAX => $totalTax, FinanceControlAccount::PAYROLL_INSURANCE => $totalInsurance] as $code => $amount) {
+                if ($amount > 0) {
+                    $lines[] = ['account_id' => FinanceControlAccount::require($branchId, (string) $code), 'credit' => PaymentAmount::decimal($amount)];
+                }
+            }
+            $move = $ledger->postMove($branchId, 'PAY', 'entry', $accountingOn, $currency, $lines,
+                'PAY-'.$validated['payroll_month'].'-'.$runId, 'employee');
 
             DB::table('audit_logs')->insert([
                 'branch_id' => $validated['branch_id'],
@@ -195,8 +215,9 @@ class PayrollController extends Controller
                 'entity_type' => 'payroll_run',
                 'entity_id' => $runId,
                 'payload' => json_encode([
-                    'month' => $validated['payroll_month'],
-                    'total_net' => round($totalNet, 2),
+                    'month' => $validated['payroll_month'], 'accounting_on' => $accountingOn, 'move_id' => $move,
+                    'tax_cents' => $totalTax, 'insurance_cents' => $totalInsurance, 'absence_cents' => $totalAbsence,
+                    'total_net' => $totalNet / 100,
                     'applied_policy' => [
                         'housing_pct' => $housingPct,
                         'social_pct' => $socialPct,
@@ -210,13 +231,22 @@ class PayrollController extends Controller
                 'id' => $runId,
                 'payroll_month' => $validated['payroll_month'],
                 'employees_count' => $employees->count(),
-                'total_gross' => round($totalGross, 2),
-                'total_deductions' => round($totalDeductions, 2),
-                'total_net' => round($totalNet, 2),
-                'currency_code' => $settings['default_currency'] ?? $branch->currency_code ?? 'SDG',
+                'total_gross' => $totalGross / 100,
+                'total_deductions' => $totalDeductions / 100,
+                'total_net' => $totalNet / 100,
+                'currency_code' => $currency, 'accounting_on' => $accountingOn,
             ];
-        });
+        }, 3);
 
         return response()->json($result, 201);
+    }
+    private function cents(float $value): int
+    {
+        $amount = PaymentAmount::cents(number_format($value, 2, '.', ''));
+        if ($amount === null) {
+            throw ValidationException::withMessages(['payroll_month' => 'قيمة غير صالحة في استحقاق أحد الموظفين.']);
+        }
+
+        return $amount;
     }
 }

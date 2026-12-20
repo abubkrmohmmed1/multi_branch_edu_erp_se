@@ -186,7 +186,7 @@ class BankReconciliationController extends Controller
         return $this->confirmationResponse($result);
     }
 
-    public function confirmNoticeManually(Request $request, int $id, BankPaymentService $payments): JsonResponse
+    public function confirmNoticeManually(Request $request, int $id): JsonResponse
     {
         $notice = DB::table('payment_notices')->find($id);
         if (! $notice) {
@@ -195,10 +195,7 @@ class BankReconciliationController extends Controller
         if ($deny = $this->assertBranchAccess($request, (int) $notice->branch_id)) {
             return $deny;
         }
-        $result = $payments->confirmNoticeManually((int) $notice->branch_id, $id, (int) $request->attributes->get('erp_user')['id'],
-            $request->validate(BankPaymentService::manualConfirmationRules()));
-
-        return $this->confirmationResponse($result, 'تم تأكيد التحصيل يدوياً وإصدار سند القبض. مطابقة الكشف لم تتم بعد.');
+        return response()->json(['message' => 'يبقى الإشعار معلّقاً ولا يصدر سند قبض قبل مطابقة بند كشف البنك.', 'match_status' => 'pending_match'], 422);
     }
 
     public function reconcileManualPayment(Request $request, int $id, BankPaymentService $payments): JsonResponse
