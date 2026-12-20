@@ -34,7 +34,7 @@ use Throwable;
  */
 class AdminDashboardController extends Controller
 {
-    use AdminInvoiceTax, AdminOperatingExpenses;
+    use AdminFinancialReports, AdminInvoiceTax, AdminOperatingExpenses;
 
     private const SESSION_USER_KEY = 'admin_user_id';
     private const SESSION_BRANCH_KEY = 'admin_branch_id';
@@ -1082,6 +1082,7 @@ class AdminDashboardController extends Controller
         return view('admin.reports', $this->viewData($request, $user, 'reports', [
             'summary' => $summary,
             'advisorResult' => $advisorResult,
+            'canReadFinancialLedger' => $this->canReadFinancialLedger($user),
             'otherRevenueTotals' => $this->canRecordOtherRevenue($user) && in_array('reports.view', PermissionCatalog::permissionsForRole($user->role), true)
                 ? OtherRevenueService::totals($branchId) : null,
         ]));
@@ -1501,24 +1502,7 @@ class AdminDashboardController extends Controller
 
     private function buildAggregatedReportSummary(?int $branchId): array
     {
-        $financialByCurrency = DB::table('invoices')->where(fn ($q) => $q->whereNull('state')->orWhere('state', '!=', 'draft'))
-            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
-            ->selectRaw('currency_code, COUNT(*) as invoice_count, COALESCE(SUM(net_amount), 0) as billed, COALESCE(SUM(paid_amount), 0) as collected')
-            ->groupBy('currency_code')
-            ->get()
-            ->map(function ($row) {
-                $billed = round((float) $row->billed, 2);
-                $collected = round((float) $row->collected, 2);
-                return [
-                    'currency_code' => $row->currency_code,
-                    'invoice_count' => (int) $row->invoice_count,
-                    'billed' => $billed,
-                    'collected' => $collected,
-                    'outstanding' => max(0, round($billed - $collected, 2)),
-                    'collection_rate' => $billed > 0 ? round(($collected / $billed) * 100, 1) : 0.0,
-                ];
-            })
-            ->all();
+        $financialByCurrency = app(\App\Services\Accounting\FinancialPeriodFigures::class)->build($branchId, null, now()->toDateString())['currencies'];
 
         $pendingNotices = DB::table('payment_notices')
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
