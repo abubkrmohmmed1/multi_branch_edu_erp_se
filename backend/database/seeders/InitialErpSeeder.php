@@ -43,6 +43,7 @@ class InitialErpSeeder extends Seeder
         );
 
         $guardianId = DB::table('guardians')->where('national_id', '11985001234')->value('id');
+        \App\Services\Admissions\GuardianDirectory::indexRecord(DB::table('guardians')->find($guardianId));
 
         DB::table('students')->updateOrInsert(
             ['academic_code' => 'STU-26-1001'],
@@ -61,6 +62,7 @@ class InitialErpSeeder extends Seeder
         );
 
         $studentId = DB::table('students')->where('academic_code', 'STU-26-1001')->value('id');
+        DB::table('student_guardian_links')->insertOrIgnore(['student_id' => $studentId, 'guardian_id' => $guardianId, 'relationship' => 'legacy', 'verified' => false]);
 
         $users = [
             ['email' => 'admin@madar.edu', 'name' => 'د. عبد الرحمن المنصور', 'branch_id' => null, 'guardian_id' => null, 'student_id' => null, 'role' => 'super_admin'],
