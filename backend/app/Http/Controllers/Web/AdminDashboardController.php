@@ -6,6 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Services\Accounting\AnnualInvoiceService;
 use App\Services\Accounting\BankPaymentService;
 use App\Services\Accounting\InvoiceRegister;
+use App\Services\Accounting\OtherRevenueCategoryService;
+use App\Services\Accounting\OtherRevenueCorrectionService;
+use App\Services\Accounting\OtherRevenueService;
 use App\Services\Accounting\StudentCreditService;
 use App\Services\Accounting\PaymentAmount;
 use App\Services\Accounting\PaymentReceiptReviewService;
@@ -394,6 +397,7 @@ class AdminDashboardController extends Controller
         return view('admin.finance', $this->viewData($request, $user, 'finance', [
             'invoices' => $invoices,
             'canViewInvoices' => $canViewInvoices,
+            'canRecordOtherRevenue' => $this->canRecordOtherRevenue($user),
             'notices' => $payments->withNoticeEvidence($notices),
             'canConfirmManually' => in_array($user->role, ['finance_manager', 'super_admin'], true) && $this->canReconcile($user),
             'bankBranchMissing' => $branchId === null,
@@ -404,6 +408,235 @@ class AdminDashboardController extends Controller
                 'notice_status' => $noticeStatus,
             ],
         ]));
+    }
+
+    public function otherRevenueCategories(Request $request): View|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        abort_unless($this->canManageOtherRevenueCategories($user), 403);
+
+        return view('admin.other-revenue-categories', $this->viewData($request, $user, 'finance', [
+            'categories' => OtherRevenueCategoryService::query()->orderByDesc('is_active')->orderBy('name')->simplePaginate(30),
+        ]));
+    }
+
+    public function addOtherRevenueCategory(Request $request, OtherRevenueCategoryService $categories): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        abort_unless($this->canManageOtherRevenueCategories($user), 403);
+        $input = $request->validate(['name' => ['required', 'string', 'max:100'], 'revenue_type' => ['required', 'in:ordinary,external']]);
+        $categories->add($request, $input['name'], $input['revenue_type'] === 'external');
+
+        return redirect()->route('admin.other-revenue.categories')->with('status_msg', 'تمت إضافة التصنيف إلى قائمة المؤسسة.');
+    }
+
+    public function setOtherRevenueCategoryStatus(Request $request, int $id, OtherRevenueCategoryService $categories): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        abort_unless($this->canManageOtherRevenueCategories($user), 403);
+        $input = $request->validate(['status' => ['required', 'in:active,archived']]);
+        $categories->setActive($request, $id, $input['status'] === 'active');
+        $request->attributes->set('audit_logged', true);
+
+        return redirect()->route('admin.other-revenue.categories')->with('status_msg', 'تم تحديث إتاحة التصنيف للمسودات الجديدة.');
+    }
+
+    private function canManageOtherRevenueCategories(object $user): bool
+    {
+        return $this->isGlobalScope($user) && $this->canRecordOtherRevenue($user) && $this->canPostOtherRevenue($user);
+    }
+
+    public function otherRevenue(Request $request): View|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        abort_unless($this->canRecordOtherRevenue($user), 403);
+        $branchId = $this->resolveEffectiveBranchId($request, $user);
+        $filters = $request->validate([
+            'state' => ['nullable', 'in:'.implode(',', array_keys(OtherRevenueService::REGISTER_STATES))],
+            'from_date' => ['nullable', 'date_format:Y-m-d'],
+            'to_date' => ['nullable', 'date_format:Y-m-d', ...($request->filled('from_date') ? ['after_or_equal:from_date'] : [])],
+        ]);
+        $branch = $branchId === null ? null : DB::table('branches')->where('id', $branchId)->firstOrFail();
+        $from = $filters['from_date'] ?? null;
+        $to = $filters['to_date'] ?? null;
+        $rows = OtherRevenueService::filterDates(OtherRevenueService::query($branchId), $from, $to)
+            ->join('branches', 'branches.id', '=', 'other_revenue_receipts.branch_id')
+            ->when($filters['state'] ?? null, function ($q, $status) {
+                $reversed = DB::table('other_revenue_corrections')->select('reversal_receipt_id')->whereNotNull('reversal_receipt_id');
+
+                return match ($status) {
+                    'reversed' => $q->whereIn('other_revenue_receipts.id', $reversed),
+                    'posted' => $q->where('state', 'posted')->whereNotIn('other_revenue_receipts.id', $reversed),
+                    default => $q->where('state', $status),
+                };
+            })
+            ->orderByDesc('other_revenue_receipts.id')->simplePaginate(25, ['other_revenue_receipts.*', 'branches.name as branch_name'])->withQueryString();
+
+        $latestCorrections = DB::table('other_revenue_corrections')
+            ->whereIn('id', DB::table('other_revenue_corrections')->whereIn('receipt_id', $rows->pluck('id'))->groupBy('receipt_id')->selectRaw('MAX(id)'))
+            ->get()->keyBy('receipt_id');
+
+        return view('admin.other-revenue', $this->viewData($request, $user, 'finance', [
+            'branch' => $branch, 'rows' => $rows, 'filters' => $filters,
+            'canManageCategories' => $this->canManageOtherRevenueCategories($user), 'latestCorrections' => $latestCorrections,
+            'categoryNames' => OtherRevenueCategoryService::query()->pluck('name', 'id'),
+            'activeCategories' => OtherRevenueCategoryService::query()->where('is_active', true)->orderBy('name')->get(),
+            'totals' => OtherRevenueService::totals($branchId, $from, $to),
+        ]));
+    }
+
+    public function createOtherRevenue(Request $request, OtherRevenueService $service): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        abort_unless($this->canRecordOtherRevenue($user), 403);
+        $input = $request->validate(OtherRevenueService::createRules());
+        $branch = $this->otherRevenueMutationBranch($request, $user, (int) $input['branch_id']);
+        $id = $service->create($request, $branch, (int) $user->id, $user->name, $input);
+        $request->attributes->set('audit_logged', true);
+
+        return redirect()->route('admin.other-revenue.show', ['id' => $id])->with('status_msg', 'المسودة محفوظة في السجل. لا تُحتسب إيراداً ما لم تُرحّل.');
+    }
+
+    public function showOtherRevenue(Request $request, int $id, OtherRevenueService $service): View|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        $row = $this->otherRevenueForAdmin($request, $user, $id);
+        $branch = $this->resolveEffectiveBranchId($request, $user);
+        $canApprove = $this->canPostOtherRevenue($user);
+        $selected = $branch === (int) $row->branch_id;
+        $needsDifferentApprover = $row->is_external && (int) $row->created_by === (int) $user->id;
+        $hasEvidence = OtherRevenueService::hasEvidence($id);
+
+        return view('admin.other-revenue-detail', $this->viewData($request, $user, 'finance', [
+            'row' => $row, 'canApprove' => $canApprove, 'selected' => $selected,
+            'needsDifferentApprover' => $needsDifferentApprover, 'hasEvidence' => $hasEvidence,
+            'canDiscard' => $selected && ($canApprove || (int) $row->created_by === (int) $user->id),
+            'statement' => $selected && $canApprove && ! $needsDifferentApprover ? $service->matchingStatement($row) : null,
+            'corrections' => OtherRevenueCorrectionService::history((int) $row->branch_id, $id),
+            'categories' => OtherRevenueCategoryService::query()->orderBy('name')->get()->keyBy('id'),
+        ]));
+    }
+
+    public function otherRevenueEvidence(Request $request, int $id): Response|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        $this->otherRevenueForAdmin($request, $user, $id);
+        $evidence = DB::table('other_revenue_evidence')->where('receipt_id', $id)->firstOrFail();
+        $extension = match ($evidence->mime_type) {
+            'application/pdf' => 'pdf', 'image/jpeg' => 'jpg', 'image/png' => 'png', default => abort(404),
+        };
+
+        return response(base64_decode($evidence->content_base64, true), 200, [
+            'Content-Type' => $evidence->mime_type,
+            'Content-Disposition' => 'attachment; filename="receipt-evidence.'.$extension.'"',
+            'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function actOnOtherRevenue(Request $request, int $id, string $action, OtherRevenueService $service): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        $row = $this->otherRevenueForAdmin($request, $user, $id);
+        $branch = $this->otherRevenueMutationBranch($request, $user, (int) $row->branch_id);
+        $canApprove = $this->canPostOtherRevenue($user);
+        $return = redirect()->route('admin.other-revenue.show', ['id' => $id]);
+        if ($action === 'post') {
+            abort_unless($canApprove, 403);
+            $input = $request->validate([
+                'reviewed' => ['required', 'accepted'], 'statement_id' => ['nullable', 'integer', 'min:1'],
+            ]);
+            $number = $service->post($request, $branch, $id, (int) $user->id, $user->name, isset($input['statement_id']) ? (int) $input['statement_id'] : null);
+            $request->attributes->set('audit_logged', true);
+
+            return $return->with('status_msg', 'سند القبض المرحّل: '.$number);
+        }
+        $input = $request->validate(['reason' => ['required', 'string', 'max:255']]);
+        $service->discard($request, $branch, $id, (int) $user->id, $canApprove, $input['reason']);
+        $request->attributes->set('audit_logged', true);
+
+        return $return->with('status_msg', 'تم إلغاء المسودة دون إنشاء قيد مالي.');
+    }
+
+    public function correctOtherRevenue(Request $request, int $id, OtherRevenueCorrectionService $corrections): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        $row = $this->otherRevenueForAdmin($request, $user, $id);
+        abort_unless($this->canPostOtherRevenue($user), 403);
+        $branch = $this->otherRevenueMutationBranch($request, $user, (int) $row->branch_id);
+        $input = $request->validate(OtherRevenueCorrectionService::rules());
+        $corrections->correct($request, $branch, $id, (int) $user->id, $user->name, $input);
+        $request->attributes->set('audit_logged', true);
+
+        return redirect()->route('admin.other-revenue.show', ['id' => $id])
+            ->with('status_msg', 'حُفظ تصحيح مرتبط بالسند الأصلي. لم تُرد أو تُحوّل أموال.');
+    }
+
+    private function canRecordOtherRevenue(object $user): bool
+    {
+        return ($user->branch_id !== null || $this->isGlobalScope($user))
+            && in_array($user->role, ['super_admin', 'finance_manager', 'accountant'], true)
+            && in_array('payments.reconcile', PermissionCatalog::permissionsForRole($user->role), true)
+            && Schema::hasTable('other_revenue_receipts') && Schema::hasTable('other_revenue_corrections')
+            && Schema::hasTable('other_revenue_categories');
+    }
+
+    private function canPostOtherRevenue(object $user): bool
+    {
+        return in_array($user->role, ['super_admin', 'finance_manager'], true)
+            && in_array('fiscal.close', PermissionCatalog::permissionsForRole($user->role), true);
+    }
+
+    private function otherRevenueForAdmin(Request $request, object $user, int $id): object
+    {
+        abort_unless($this->canRecordOtherRevenue($user), 403);
+        if (! $request->isMethod('GET')) {
+            // Body parameters cannot change the selected branch while resolving a mutation target.
+            $scope = $this->isGlobalScope($user) ? $request->session()->get(self::SESSION_BRANCH_KEY) : $user->branch_id;
+        } else {
+            $scope = $this->resolveEffectiveBranchId($request, $user);
+        }
+
+        return OtherRevenueService::query($scope === null ? null : (int) $scope)
+            ->where('other_revenue_receipts.id', $id)->join('branches', 'branches.id', '=', 'other_revenue_receipts.branch_id')
+            ->join('other_revenue_categories as categories', 'categories.id', '=', 'other_revenue_receipts.category_id')
+            ->leftJoin('account_moves as entry', 'entry.id', '=', 'other_revenue_receipts.move_id')
+            ->select('other_revenue_receipts.*', 'branches.name as branch_name', 'branches.is_active as branch_active',
+                'entry.name as move_name', 'categories.is_external')->firstOrFail();
+    }
+
+    private function otherRevenueMutationBranch(Request $request, object $user, int $expected): int
+    {
+        $scope = $this->isGlobalScope($user) ? $request->session()->get(self::SESSION_BRANCH_KEY) : $user->branch_id;
+        abort_unless($scope !== null && (int) $scope === $expected, 403, 'اختر الفرع الصحيح قبل الحفظ أو الترحيل.');
+
+        return $expected;
     }
 
     public function invoiceRegister(Request $request): View|RedirectResponse
@@ -845,6 +1078,8 @@ class AdminDashboardController extends Controller
         return view('admin.reports', $this->viewData($request, $user, 'reports', [
             'summary' => $summary,
             'advisorResult' => $advisorResult,
+            'otherRevenueTotals' => $this->canRecordOtherRevenue($user) && in_array('reports.view', PermissionCatalog::permissionsForRole($user->role), true)
+                ? OtherRevenueService::totals($branchId) : null,
         ]));
     }
 

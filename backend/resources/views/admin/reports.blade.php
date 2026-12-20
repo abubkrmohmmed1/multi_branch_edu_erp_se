@@ -76,6 +76,11 @@
     </div>
 @endif
 
+@if($otherRevenueTotals !== null)
+    @include('admin.other-revenue-totals', ['totals' => $otherRevenueTotals, 'showRevenueRegister' => true,
+        'reportNote' => 'السندات المرحّلة وتصحيحاتها في النطاق المختار، عبر جميع التواريخ. لا تشمل رسوم الطلاب أو المسودات.'])
+@endif
+
 <div class="card" style="margin-bottom:18px;">
     <h2 id="currency-report" class="card-title">التقرير المالي حسب العملة</h2>
     <div class="table-wrap">
