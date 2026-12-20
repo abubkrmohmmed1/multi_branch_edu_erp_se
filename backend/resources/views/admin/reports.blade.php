@@ -16,6 +16,10 @@
     @endif
 </div>
 
+@if($canReadFinancialLedger)
+    <nav class="page-jumps" aria-label="تقارير دفتر الأستاذ"><a href="{{ route('admin.financial-ledger') }}" class="btn btn-outline">التقارير المحاسبية</a></nav>
+@endif
+
 @if($advisorResult)
     @php
         $headline = $advisorResult['headline_ar'] ?? $advisorResult['summary_ar'] ?? '';
@@ -83,6 +87,7 @@
 
 <div class="card" style="margin-bottom:18px;">
     <h2 id="currency-report" class="card-title">التقرير المالي حسب العملة</h2>
+    <p style="font-size:13px;">الأرقام من القيود المرحّلة، ولا تُجمع عملات مختلفة. لمراجعة الأرصدة التاريخية والفجوات استخدم تقارير دفتر الأستاذ.</p>
     <div class="table-wrap">
         <table>
             <thead>
@@ -90,8 +95,8 @@
                     <th>العملة</th>
                     <th>عدد الفواتير</th>
                     <th>إجمالي المفوتر</th>
-                    <th>المحصل</th>
-                    <th>المتبقي</th>
+                    <th>المحصل من السدادات المرحّلة</th>
+                    <th>الذمم حتى اليوم</th>
                     <th>نسبة التحصيل</th>
                 </tr>
             </thead>
@@ -103,7 +108,7 @@
                         <td>{{ number_format($fin['billed'], 2) }}</td>
                         <td style="color:var(--green);font-weight:700;">{{ number_format($fin['collected'], 2) }}</td>
                         <td style="color:var(--danger);font-weight:700;">{{ number_format($fin['outstanding'], 2) }}</td>
-                        <td>{{ $fin['collection_rate'] }}%</td>
+                        <td>{{ $fin['collection_rate'] === null ? 'غير منطبق' : $fin['collection_rate'].'%' }}</td>
                     </tr>
                 @empty
                     <tr><td colspan="6" style="text-align:center;color:var(--text-muted);">لا توجد بيانات مالية.</td></tr>
