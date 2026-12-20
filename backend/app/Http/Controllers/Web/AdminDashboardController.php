@@ -34,7 +34,7 @@ use Throwable;
  */
 class AdminDashboardController extends Controller
 {
-    use AdminFinancialReports, AdminInvoiceTax, AdminOperatingExpenses;
+    use AdminFinancialReports, AdminInvoiceTax, AdminOperatingExpenses, AdminAdmissions;
 
     private const SESSION_USER_KEY = 'admin_user_id';
     private const SESSION_BRANCH_KEY = 'admin_branch_id';
@@ -692,11 +692,16 @@ class AdminDashboardController extends Controller
         $mayReplayCash = $action === 'payment' && $request->input('payment_channel') === 'cash' && is_string($request->input('request_key')) && Str::isUuid($request->input('request_key'))
             && ! $invoice->branch_required && ! $invoice->duplicate_review && ($user->role === 'super_admin' || in_array('invoices.manage', PermissionCatalog::permissionsForRole($user->role), true))
             && DB::table('payments')->where(['invoice_id' => $invoice->id, 'branch_id' => $invoice->branch_id, 'cash_request_key' => strtolower((string) $request->input('request_key'))])->exists();
-        abort_unless(in_array($action, ['draft', 'post', 'append', 'credit', 'payment'], true) && ($invoice->actions[$action] || $mayReplayCash),
+        abort_unless(in_array($action, ['draft', 'post', 'append', 'credit', 'payment', 'discount'], true) && ($invoice->actions[$action === 'discount' ? 'draft' : $action] || $mayReplayCash),
             403, 'هذا الإجراء غير متاح لحالة الفاتورة أو صلاحيات الفرع أو الفترة الحالية.');
         $branch = (int) $invoice->branch_id;
         $actor = (int) $user->id;
         $return = redirect()->route('admin.invoices.show', ['id' => $id]);
+        if ($action === 'discount') {
+            $input = $request->validate(AnnualInvoiceService::discountRules());
+            $annual->setDraftDiscount($branch, $id, $actor, $input);
+            return $return->with('status_msg', 'تم حفظ قرار الخصم؛ راجع الصافي قبل ترحيل الفاتورة.');
+        }
         if ($action === 'draft') {
             $raw = $request->validate(['items' => ['nullable', 'array', 'max:24']])['items'] ?? [];
             $request->merge(['items' => array_values(array_filter($raw, fn ($item) => ! is_array($item) || filled($item['label'] ?? null) || filled($item['amount'] ?? null)))]);
@@ -1399,6 +1404,7 @@ class AdminDashboardController extends Controller
         return [
             'overview' => true,
             'branches' => $has('branches.view', 'branches.manage', 'students.view', 'students.admit', 'students.transfer'),
+            'admissions' => $has('students.admit'),
             'finance' => $has('invoices.view', 'invoices.manage', 'payments.reconcile', 'fees.manage', 'fiscal.close'),
             'hr' => !empty($addons['hr_payroll']) && $has('hr.manage', 'hr.attendance', 'payroll.manage'),
             'courses' => (!empty($addons['courses']) && $has('courses.manage')) || (!empty($addons['ai_assistant']) && $has('ai.use')),
