@@ -256,9 +256,23 @@ class JournalPostingService
         string $currency,
         ?string $ref = null,
         ?int $partnerId = null,
-        string $partnerType = 'student'
+        string $partnerType = 'student',
+        int $taxCents = 0
     ): int {
         $label = $ref ?: 'Customer Invoice';
+
+        $net = self::ledgerCents($amount);
+        if ($taxCents < 0 || $taxCents >= $net) {
+            throw ValidationException::withMessages(['invoice_tax_amount' => 'مبلغ الضريبة أكبر من قيمة الفاتورة أو غير صالح.']);
+        }
+        $lines = [
+            ['account_code' => '1200', 'name' => $label, 'debit' => $amount, 'credit' => 0],
+            ['account_code' => '4000', 'name' => $label, 'debit' => 0, 'credit' => self::ledgerDecimal($net - $taxCents)],
+        ];
+        if ($taxCents > 0) {
+            $lines[] = ['account_id' => FinanceControlAccount::require($branchId, FinanceControlAccount::INVOICE_TAX), 'name' => 'Invoice tax',
+                'debit' => 0, 'credit' => self::ledgerDecimal($taxCents)];
+        }
 
         return $this->postMove(
             $branchId,
@@ -266,10 +280,7 @@ class JournalPostingService
             'out_invoice',
             $date,
             $currency,
-            [
-                ['account_code' => '1200', 'name' => $label, 'debit' => $amount, 'credit' => 0],
-                ['account_code' => '4000', 'name' => $label, 'debit' => 0, 'credit' => $amount],
-            ],
+            $lines,
             $ref,
             $partnerType,
             $partnerId

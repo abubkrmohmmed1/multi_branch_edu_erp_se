@@ -2,6 +2,7 @@
 
 namespace App\Services\Accounting;
 
+use App\Services\FinancialSettingService;
 use App\Services\InvoicePrintMetadata;
 use Closure;
 use Illuminate\Database\Query\Builder;
@@ -73,6 +74,7 @@ final class AnnualInvoiceService
                 'issued_by_name' => $draft ? null : InvoicePrintMetadata::cleanText($name), 'print_lines' => $parts['print_lines'],
                 'currency_code' => $parts['currency_code'], 'gross_amount' => PaymentAmount::decimal($gross),
                 'discount_amount' => PaymentAmount::decimal($parts['discount']), 'net_amount' => PaymentAmount::decimal($net),
+                'invoice_tax_amount' => PaymentAmount::decimal($parts['tax_cents'] ?? 0),
                 'paid_amount' => '0.00', 'status' => 'unpaid', 'state' => 'draft', 'due_date' => $parts['due_date'],
                 'created_at' => $now, 'updated_at' => $now,
             ]);
@@ -204,8 +206,16 @@ final class AnnualInvoiceService
     {
         abort_unless($invoice->state === 'draft' && $invoice->move_id === null, 409, 'الفاتورة ليست مسودة قابلة للترحيل.');
         $branch = (int) $invoice->branch_id;
-        $move = $this->ledger->postInvoiceMove($branch, PaymentAmount::decimal($this->amount(PaymentAmount::cents($invoice->net_amount))),
-            now()->toDateString(), $invoice->currency_code, $invoice->invoice_number, (int) $invoice->student_id);
+        $tax = FinanceControlAccount::invoiceTaxCents($invoice);
+        if ($tax > 0 && ! FinancialSettingService::resolveForBranch($branch)['invoice_tax_enabled']) {
+            $this->invalid('invoice_tax_amount', 'سياسة الضريبة غير مفعّلة الآن لهذا الفرع. راجع مسودة الفاتورة قبل اعتمادها.');
+        }
+        $net = $this->amount(PaymentAmount::cents($invoice->net_amount));
+        if ($tax >= $net) {
+            $this->invalid('invoice_tax_amount', 'مبلغ الضريبة في الفاتورة غير صالح.');
+        }
+        $move = $this->ledger->postInvoiceMove($branch, PaymentAmount::decimal($net), now()->toDateString(),
+            $invoice->currency_code, $invoice->invoice_number, (int) $invoice->student_id, taxCents: $tax);
         DB::table('annual_invoice_items')->where('invoice_id', $invoice->id)->where('kind', 'draft')->update(['kind' => 'initial', 'move_id' => $move]);
         DB::table('invoices')->where('id', $invoice->id)->update([
             'state' => 'posted', 'move_id' => $move, 'issued_by_name' => InvoicePrintMetadata::cleanText($name), 'updated_at' => now(),

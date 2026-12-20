@@ -33,9 +33,11 @@ final class StudentCreditService
     {
         return $this->inBranch($branch, function () use ($branch, $invoiceId, $input, $approver) {
             $amount = PaymentAmount::cents($input['amount']);
+            $taxInput = isset($input['invoice_tax_amount']) ? PaymentAmount::cents($input['invoice_tax_amount']) : null;
             $duplicate = DB::table('invoice_credit_notes')->where('branch_id', $branch)->where('request_key', $input['request_key'])->first();
             if ($duplicate) {
                 if ((int) $duplicate->invoice_id !== $invoiceId || $amount !== PaymentAmount::cents($duplicate->amount)
+                    || ($taxInput ?? 0) !== (PaymentAmount::cents($duplicate->invoice_tax_amount ?? null) ?? 0)
                     || $duplicate->reason !== $input['reason']) {
                     $this->reject('request_key', 'مفتاح الطلب مستخدم لمحتوى آخر.');
                 }
@@ -57,7 +59,30 @@ final class StudentCreditService
             $reduceReceivable = min($open, $amount);
             $addCredit = $amount - $reduceReceivable;
             $number = 'CN-'.now()->format('ym').'-'.strtoupper(Str::random(12));
-            $lines = [['account_code' => '4000', 'debit' => PaymentAmount::decimal($amount), 'credit' => 0]];
+            $originalTax = FinanceControlAccount::invoiceTaxCents($invoice);
+            if ($originalTax > 0) {
+                $taxAccount = FinanceControlAccount::require($branch, FinanceControlAccount::INVOICE_TAX);
+                $recorded = DB::table('account_move_lines')->where(['move_id' => $invoice->move_id, 'branch_id' => $branch,
+                    'currency_code' => $invoice->currency_code, 'account_id' => $taxAccount, 'debit' => 0])->get(['credit']);
+                if ($recorded->count() !== 1 || PaymentAmount::cents($recorded->first()->credit) !== $originalTax) {
+                    $this->reject('invoice_tax_amount', 'مبلغ ضريبة الإصدار لا يطابق قيد الالتزام. راجع القيد قبل إصدار إشعار دائن.');
+                }
+            }
+            $taxRemaining = $originalTax - DB::table('invoice_credit_notes')->where(['branch_id' => $branch, 'invoice_id' => $invoiceId])
+                ->pluck('invoice_tax_amount')->sum(fn ($value) => PaymentAmount::cents($value) ?? 0);
+            if ($taxRemaining < 0 || ($originalTax > 0 && $taxInput === null) || ($taxInput ?? 0) > min($amount, $taxRemaining)
+                || $amount - ($taxInput ?? 0) > $net - $taxRemaining) {
+                $this->reject('invoice_tax_amount', 'حدد جزء الضريبة من الإشعار بما يطابق الفاتورة والرصيد المتبقي. أدخل صفراً صراحة إذا كان التصحيح دون ضريبة.');
+            }
+            $tax = $taxInput ?? 0;
+            $lines = [];
+            if ($amount > $tax) {
+                $lines[] = ['account_code' => '4000', 'debit' => PaymentAmount::decimal($amount - $tax), 'credit' => 0];
+            }
+            if ($tax > 0) {
+                $lines[] = ['account_id' => FinanceControlAccount::require($branch, FinanceControlAccount::INVOICE_TAX),
+                    'debit' => PaymentAmount::decimal($tax), 'credit' => 0];
+            }
             if ($reduceReceivable > 0) {
                 $lines[] = ['account_code' => '1200', 'debit' => 0, 'credit' => PaymentAmount::decimal($reduceReceivable)];
             }
@@ -71,7 +96,7 @@ final class StudentCreditService
             $id = DB::table('invoice_credit_notes')->insertGetId([
                 'branch_id' => $branch, 'invoice_id' => $invoiceId, 'move_id' => $move, 'original_move_id' => $invoice->move_id,
                 'credit_number' => $number, 'currency_code' => $invoice->currency_code, 'request_key' => $input['request_key'],
-                'amount' => PaymentAmount::decimal($amount), 'receivable_credit_amount' => PaymentAmount::decimal($reduceReceivable),
+                'amount' => PaymentAmount::decimal($amount), 'invoice_tax_amount' => PaymentAmount::decimal($tax), 'receivable_credit_amount' => PaymentAmount::decimal($reduceReceivable),
                 'student_credit_amount' => PaymentAmount::decimal($addCredit), 'approved_by' => $approver,
                 'reason' => $input['reason'], 'created_at' => now(),
             ]);
