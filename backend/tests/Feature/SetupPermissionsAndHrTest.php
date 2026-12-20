@@ -101,6 +101,7 @@ class SetupPermissionsAndHrTest extends TestCase
 
     public function test_hr_payroll_inventory_and_custody_workflows(): void
     {
+        $this->travelTo(now()->setDate(2026, 12, 20)->setTime(11, 0));
         $this->seed(InitialErpSeeder::class);
         $hrToken = $this->loginAs('hr@madar.edu');
         $adminToken = $this->loginAs('admin@madar.edu');
@@ -136,7 +137,10 @@ class SetupPermissionsAndHrTest extends TestCase
             'payroll_month' => '2026-11',
             'default_allowance' => 50000,
             'default_deduction' => 20000,
-        ])->assertStatus(201)->assertJsonPath('total_net', 430000);
+        ])->assertUnprocessable()->assertJsonValidationErrors('default_deduction');
+        $this->assertDatabaseCount('payroll_runs', 0);
+        $this->withToken($hrToken)->postJson('/api/v1/payrolls/generate', ['branch_id' => 1, 'payroll_month' => '2026-11', 'default_allowance' => 50000])
+            ->assertCreated()->assertJsonPath('total_net', 450000);
 
         $itemId = $this->withToken($adminToken)->postJson('/api/v1/inventory/items', [
             'branch_id' => 1,

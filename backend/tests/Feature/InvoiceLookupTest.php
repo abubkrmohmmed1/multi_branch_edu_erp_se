@@ -87,7 +87,8 @@ class InvoiceLookupTest extends TestCase
         $this->post("{$url}/credit", ['amount' => '2.10', 'request_key' => (string) Str::uuid(), 'reason' => 'Not allowed'])->assertForbidden();
         $cash = ['amount' => '20.00', 'payment_channel' => 'cash', 'request_key' => (string) Str::uuid()];
         $this->post("{$url}/payment", $cash)->assertRedirect($url);
-        $this->post("{$url}/payment", $cash)->assertSessionHas('error_msg')->assertRedirect($url);
+        $this->post("{$url}/payment", $cash)->assertSessionHas('status_msg')->assertRedirect($url);
+        $this->post("{$url}/payment", array_replace($cash, ['amount' => '21.00']))->assertSessionHas('error_msg')->assertRedirect($url);
         $this->assertDatabaseCount('payments', 1);
         $this->get($url)->assertOk()->assertSee('RCP-');
         $bank = ['amount' => '10.00', 'payment_channel' => 'bankak', 'reference_no' => 'LOOKUP-BANK-01', 'request_key' => (string) Str::uuid()];
@@ -111,7 +112,7 @@ class InvoiceLookupTest extends TestCase
         $this->login('finance');
         $this->withHeader('X-Branch-Id', '1');
         $id = $this->postJson('/api/v1/invoices', ['student_id' => 1])->assertCreated()->json('id');
-        $this->postJson("/api/v1/invoices/{$id}/payments", ['amount' => '1250000.00', 'payment_channel' => 'cash'])->assertCreated();
+        $this->postJson("/api/v1/invoices/{$id}/payments", ['amount' => '1250000.00', 'payment_channel' => 'cash', 'request_key' => (string) Str::uuid()])->assertCreated();
         $detail = "/api/v1/invoices/{$id}?branch_id=1";
         $this->getJson($detail)->assertOk()->assertJsonPath('display_state', 'paid')->assertJsonPath('actions.payment', false)
             ->assertJsonPath('actions.credit', true)->assertJsonPath('actions.append', true);

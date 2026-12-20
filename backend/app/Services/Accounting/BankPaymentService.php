@@ -6,13 +6,12 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\Rule;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 final class BankPaymentService
 {
-    public function __construct(private JournalPostingService $ledger, private StudentCreditService $credits) {}
+    public function __construct(private JournalPostingService $ledger, private StudentCreditService $credits, private PeriodLockService $periods) {}
 
     public function excludeStatement(int $branch, int $id, int $user, string $reason): array
     {
@@ -115,18 +114,27 @@ final class BankPaymentService
             if (! $invoice) {
                 return $this->error('الفاتورة غير موجودة في هذا الفرع.', 404);
             }
-            if (! self::isOpen($invoice)) {
-                return $this->error('لا يمكن تسجيل سداد دون فاتورة مفتوحة.');
-            }
-
             $amount = PaymentAmount::cents($input['amount']);
             $ref = BankIdentifiers::reference($input['reference_no'] ?? '');
+            $key = isset($input['request_key']) ? strtolower($input['request_key']) : null;
             if ($input['payment_channel'] === 'cash') {
+                if ($key !== null && ($seen = DB::table('payments')->where(['branch_id' => $branch, 'cash_request_key' => $key])->first())) {
+                    return $this->cashReplay($seen, $invoice, $amount, $ref, $input['notes'] ?? null);
+                }
+                if ($ref === '' && $key === null) {
+                    return $this->error('يلزم مفتاح محاولة محفوظ أو رقم مرجع فريد لهذا القبض النقدي. لا تعِد تسجيل قبض سبق حفظه.');
+                }
                 if ($ref !== '' && $this->referenceInUse($branch, $ref)) {
                     return $this->error('المرجع مستخدم مسبقاً. راجع العملية الموجودة.');
                 }
+                if (! self::isOpen($invoice)) {
+                    return $this->error('لا يمكن تسجيل سداد دون فاتورة مفتوحة.');
+                }
 
-                return $this->post($invoice, $amount, 'cash', $ref, $input['notes'] ?? null, $user);
+                return $this->post($invoice, $amount, 'cash', $ref, $input['notes'] ?? null, $user, cashKey: $key);
+            }
+            if (! self::isOpen($invoice)) {
+                return $this->error('لا يمكن تسجيل سداد دون فاتورة مفتوحة.');
             }
             if ($ref === '' || $this->referenceInUse($branch, $ref)) {
                 return $this->error('المرجع البنكي مطلوب وغير مكرر. راجع العملية الموجودة قبل إعادة التسجيل.');
@@ -151,6 +159,19 @@ final class BankPaymentService
                 'message' => 'تم تسجيل السداد للمراجعة. لم يُرحّل إلى الحسابات بعد.',
             ];
         });
+    }
+
+    private function cashReplay(object $seen, object $invoice, int $amount, string $ref, ?string $notes): array
+    {
+        if ((int) $seen->invoice_id !== (int) $invoice->id || $seen->payment_channel !== 'cash'
+            || PaymentAmount::cents($seen->amount) !== $amount || BankIdentifiers::reference($seen->reference_no ?? '') !== $ref
+            || $seen->notes !== $notes || ! $seen->move_id) {
+            return $this->error('مفتاح محاولة القبض مستخدم سابقاً لبيانات مختلفة.');
+        }
+
+        return ['payment_id' => $seen->id, 'receipt_number' => $seen->receipt_number, 'status' => $invoice->status,
+            'paid_amount' => (PaymentAmount::cents($invoice->paid_amount) ?? 0) / 100, 'remaining_amount' => self::remaining($invoice) / 100,
+            'student_credit_amount' => '0.00', 'idempotent_replay' => true];
     }
 
     public function submitNotice(int $branch, int $invoiceId, array $input, int $guardian, \Closure $saveReceipt): array
@@ -212,26 +233,9 @@ final class BankPaymentService
         return $this->confirm($branch, 'pending_bank_payments', $draftId, $user, $statementId, $expectedCredit);
     }
 
-    public static function manualConfirmationRules(): array
+    private function confirm(int $branch, string $source, int $id, ?int $user, int $expectedStatementId, int $expectedCredit): array
     {
-        return [
-            'evidence_source' => ['required', Rule::in(['receipt_image', 'branch_account'])],
-            'bank_account_ref' => ['required_if:evidence_source,branch_account', 'nullable', 'string', 'max:64'],
-            'reason' => ['required', 'string', 'min:5', 'max:255'],
-            'expected_student_credit' => ['bail', 'nullable', PaymentAmount::positiveRule()],
-        ];
-    }
-
-    public function confirmNoticeManually(int $branch, int $noticeId, int $user, array $input): array
-    {
-        return $this->confirm($branch, 'payment_notices', $noticeId, $user, null,
-            PaymentAmount::cents($input['expected_student_credit'] ?? null) ?? 0, $input,
-        );
-    }
-
-    private function confirm(int $branch, string $source, int $id, ?int $user, ?int $expectedStatementId, int $expectedCredit, ?array $manual = null): array
-    {
-        return $this->inBranch($branch, function () use ($branch, $source, $id, $user, $expectedStatementId, $expectedCredit, $manual) {
+        return $this->inBranch($branch, function () use ($branch, $source, $id, $user, $expectedStatementId, $expectedCredit) {
             $isNotice = $source === 'payment_notices';
             $record = DB::table($source)->where('branch_id', $branch)->where('id', $id)->lockForUpdate()->first();
             if (! $record || ($isNotice ? $record->status !== 'pending' : ($record->payment_id !== null || $record->cancelled_at !== null))) {
@@ -258,28 +262,20 @@ final class BankPaymentService
                 return $this->error('يوجد سداد آخر لنفس المرجع. لا يمكن تأكيد المطابقة قبل المراجعة.');
             }
             $statements = $this->statements($branch, $ref);
-            $statementId = null;
-            if ($manual !== null) {
-                if ($statements->isNotEmpty()) {
-                    return $this->error('يوجد بند كشف بهذا المرجع. راجع المطابقة أو عالج تعارض الكشف أولاً.');
-                }
-                if ($manual['evidence_source'] === 'receipt_image'
-                    && (! $record->receipt_image_path || ! Storage::disk('local')->exists($record->receipt_image_path))) {
-                    return $this->error('صورة الإيصال غير متوفرة. لا تؤكد إلا بعد التحقق من القيد في حساب الفرع.');
-                }
-            } else {
-                $statement = $statements->first();
-                if ($statements->count() !== 1) {
-                    return $this->error('يلزم بند كشف واحد لهذا المرجع في الفرع. البيانات المفقودة أو المتعددة تحتاج إلى مراجعة.');
-                }
-                if ($expectedStatementId !== (int) $statement->id
-                    || ! $this->isAvailable($statement) || BankIdentifiers::reference($statement->reference_no) !== $ref
-                    || $statement->currency_code !== $invoice->currency_code
-                    || PaymentAmount::cents($statement->amount) !== $amount) {
-                    return $this->error('تعذر تأكيد التطابق في المرجع والمبلغ والعملة، أو البند مستخدم مسبقاً. راجع السداد والكشف.');
-                }
-                $statementId = (int) $statement->id;
+            $statement = $statements->first();
+            if ($statements->count() !== 1) {
+                return $this->error('يلزم بند كشف واحد لهذا المرجع في الفرع. لن يُرحّل السداد قبل مطابقة الكشف.');
             }
+            if ($expectedStatementId !== (int) $statement->id
+                || ! $this->isAvailable($statement) || BankIdentifiers::reference($statement->reference_no) !== $ref
+                || $statement->currency_code !== $invoice->currency_code || PaymentAmount::cents($statement->amount) !== $amount) {
+                return $this->error('تعذر تأكيد التطابق في المرجع والمبلغ والعملة، أو البند مستخدم مسبقاً. راجع السداد والكشف.');
+            }
+            $effective = $statement->transaction_date;
+            if ($problem = $this->statementDateProblem($branch, $effective, $invoice)) {
+                return $this->error($problem);
+            }
+            $statementId = (int) $statement->id;
 
             $result = $this->post(
                 $invoice,
@@ -290,7 +286,7 @@ final class BankPaymentService
                 $user,
                 $statementId,
                 $isNotice ? $id : null,
-                $manual,
+                effectiveOn: $effective,
             );
             if (isset($result['error'])) {
                 return $result;
@@ -298,19 +294,16 @@ final class BankPaymentService
             if ($isNotice) {
                 DB::table($source)->where('id', $id)->update([
                     'status' => 'approved', 'reviewed_by' => $user, 'reviewed_at' => now(), 'updated_at' => now(),
-                ] + ($manual === null ? [] : [
-                    'manual_payment_id' => $result['payment_id'], 'manual_evidence_source' => $manual['evidence_source'],
-                    'manual_account_ref' => isset($manual['bank_account_ref']) ? BankIdentifiers::statementAccountReference($manual['bank_account_ref']) : null,
-                ]));
+                ]);
             } else {
                 DB::table($source)->where('id', $id)->update(['payment_id' => $result['payment_id'], 'updated_at' => now()]);
             }
 
-            return $result + ['match_status' => $manual === null ? 'matched' : 'manual_pending_statement', 'invoice_status' => $result['status']];
+            return $result + ['match_status' => 'matched', 'invoice_status' => $result['status']];
         });
     }
 
-    private function post(object $invoice, int $amount, string $channel, string $ref, ?string $notes, ?int $user, ?int $statementId = null, ?int $noticeId = null, ?array $manual = null): array
+    private function post(object $invoice, int $amount, string $channel, string $ref, ?string $notes, ?int $user, ?int $statementId = null, ?int $noticeId = null, ?string $effectiveOn = null, ?string $cashKey = null): array
     {
         $remaining = self::remaining($invoice);
         if ($amount <= 0 || ($channel === 'cash' && $amount > $remaining)) {
@@ -318,6 +311,8 @@ final class BankPaymentService
         }
         $branch = (int) $invoice->branch_id;
         $now = now();
+        $postedOn = $effectiveOn ?? $now->toDateString();
+        $this->periods->assertPostingOpen($branch, $postedOn);
         // A larger random suffix avoids monthly collisions under normal collection volumes.
         $receipt = 'RCP-'.$now->format('ym').'-'.strtoupper(Str::random(12));
         $allocated = min($amount, $remaining);
@@ -328,10 +323,10 @@ final class BankPaymentService
         $payment = DB::table('payments')->insertGetId([
             'branch_id' => $branch, 'invoice_id' => $invoice->id, 'receipt_number' => $receipt,
             'amount' => $decimal, 'applied_amount' => PaymentAmount::decimal($allocated), 'payment_channel' => $channel, 'reference_no' => $ref === '' ? null : $ref,
-            'notes' => $notes, 'paid_at' => $now, 'created_at' => $now, 'updated_at' => $now,
+            'notes' => $notes, 'cash_request_key' => $cashKey, 'paid_at' => $effectiveOn === null ? $now : $postedOn.' 00:00:00', 'created_at' => $now, 'updated_at' => $now,
         ]);
         if ($excess > 0) {
-            $move = $this->ledger->postMove($branch, 'BNK', 'entry', $now->toDateString(), $invoice->currency_code, [
+            $move = $this->ledger->postMove($branch, 'BNK', 'entry', $postedOn, $invoice->currency_code, [
                 ['account_code' => '1020', 'debit' => $decimal, 'credit' => 0],
                 ['account_code' => '1200', 'debit' => 0, 'credit' => PaymentAmount::decimal($allocated)],
                 ['account_code' => '2300', 'debit' => 0, 'credit' => PaymentAmount::decimal($excess)],
@@ -339,7 +334,7 @@ final class BankPaymentService
             $this->credits->createEntry($invoice, 'bank_payment', $payment, $move, $excess);
         } else {
             $move = $this->ledger->postPaymentMove(
-                $branch, $decimal, $now->toDateString(), $invoice->currency_code,
+                $branch, $decimal, $postedOn, $invoice->currency_code,
                 $channel === 'cash' ? 'CSH' : 'BNK', $receipt, (int) $invoice->student_id,
             );
         }
@@ -350,15 +345,12 @@ final class BankPaymentService
         if ($statementId !== null) {
             $this->linkStatement($branch, $statementId, $payment, $move, $noticeId, $decimal, $user);
         }
-        $action = $manual !== null ? 'bank_payment_manually_confirmed' : ($statementId === null ? 'payment_recorded' : 'bank_payment_confirmed');
+        $action = $statementId === null ? 'payment_recorded' : 'bank_payment_confirmed';
         $this->audit($branch, $user, $action, 'payment', $payment, [
             'invoice_id' => $invoice->id, 'receipt_number' => $receipt, 'statement_id' => $statementId,
             'payment_notice_id' => $noticeId, 'move_id' => $move, 'reference_no' => $ref, 'amount' => $decimal,
-            'currency_code' => $invoice->currency_code,
-        ] + ($manual === null ? [] : [
-            'reason' => $manual['reason'], 'evidence_source' => $manual['evidence_source'],
-            'bank_account_ref' => $manual['bank_account_ref'] ?? null,
-        ]));
+            'currency_code' => $invoice->currency_code, 'payment_date' => $postedOn,
+        ]);
 
         return [
             'payment_id' => $payment, 'receipt_number' => $receipt, 'status' => $status,
@@ -384,6 +376,53 @@ final class BankPaymentService
 
             return ['payment_id' => $expectedPaymentId, 'match_status' => 'matched'];
         });
+    }
+
+    private function statementDateProblem(int $branch, string $date, object $invoice): ?string
+    {
+        $day = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        if (! $day || $day->format('Y-m-d') !== $date || $date > now()->toDateString()) {
+            return 'تاريخ العملية في الكشف غير صالح أو مستقبلي. لا يمكن ترحيلها قبل تاريخها المثبت.';
+        }
+        try {
+            $this->periods->assertPostingOpen($branch, $date);
+        } catch (ValidationException) {
+            return 'تاريخ العملية يقع في فترة مقفولة. أحل البند إلى الإدارة المالية دون تغيير تاريخ القيد تلقائياً.';
+        }
+
+        // We must not silently allocate a historical deposit using a later invoice balance.
+        $issue = DB::table('account_moves')->where(['id' => $invoice->move_id, 'branch_id' => $branch,
+            'currency_code' => $invoice->currency_code, 'state' => 'posted'])->value('date');
+        if ($issue !== null && $date < $issue) {
+            return 'تاريخ الإيداع أقدم من إصدار الفاتورة. راجع الدفعة المقدّمة قبل تخصيصها لهذه الفاتورة.';
+        }
+        $affectsInvoice = ['payments', 'annual_invoice_items', 'invoice_credit_notes', 'student_credit_allocations'];
+        $hasLaterMovement = DB::table('account_moves as history')->where(['history.branch_id' => $branch,
+            'history.currency_code' => $invoice->currency_code, 'history.state' => 'posted'])->where('history.date', '>', $date)
+            ->where(function ($q) use ($affectsInvoice, $invoice, $branch) {
+                foreach ($affectsInvoice as $source) {
+                    $q->orWhereIn('history.id', DB::table($source)->where(['branch_id' => $branch, 'invoice_id' => $invoice->id])->whereNotNull('move_id')->select('move_id'));
+                }
+            })->exists();
+        if ($hasLaterMovement) {
+            return 'توجد حركة أحدث على الفاتورة. راجع تخصيص الدفعة مع الإدارة المالية قبل الترحيل في تاريخ سابق.';
+        }
+
+        return null;
+    }
+
+    public static function accountingDateReview(?int $branch = null): Builder
+    {
+        return DB::table('bank_statements as statement')
+            ->join('payments as p', 'p.id', '=', 'statement.matched_payment_id')
+            ->join('invoices as i', 'i.id', '=', 'p.invoice_id')
+            ->join('account_moves as m', 'm.id', '=', 'p.move_id')
+            ->whereColumn('statement.branch_id', 'p.branch_id')->whereColumn('i.branch_id', 'p.branch_id')
+            ->whereColumn('m.branch_id', 'p.branch_id')->whereColumn('statement.move_id', 'm.id')
+            ->whereColumn('statement.currency_code', 'm.currency_code')->whereColumn('i.currency_code', 'm.currency_code')
+            ->whereNotNull('statement.confirmed_at')->where('m.state', 'posted')->whereColumn('statement.transaction_date', '!=', 'm.date')
+            ->when($branch !== null, fn ($q) => $q->where('p.branch_id', $branch))
+            ->select('statement.id as statement_id', 'statement.transaction_date', 'm.date as posted_date', 'm.currency_code', 'p.branch_id', 'p.amount', 'p.receipt_number');
     }
 
     private function linkStatement(int $branch, int $statement, int $payment, int $move, ?int $notice, string $amount, ?int $user): void
@@ -521,6 +560,11 @@ final class BankPaymentService
                     }
                     $bank->match_status = PaymentAmount::cents($bank->amount) === $amount ? 'ready' : 'amount_mismatch';
                     if ($bank->match_status === 'ready') {
+                        if ($problem = $this->statementDateProblem((int) $branch, $bank->transaction_date, $invoice)) {
+                            $bank->match_status = 'review';
+                            $bank->accounting_date_issue = $problem;
+                            continue;
+                        }
                         $remaining = self::remaining($invoice);
                         $excess = max(0, $amount - $remaining);
                         if ($excess > 0 && ! $this->credits->hasOriginalInvoiceMove($invoice)) {
@@ -545,7 +589,7 @@ final class BankPaymentService
     {
         $evidence = collect();
         $manualLinks = collect();
-        $existingReferences = collect();
+        $dateIssues = collect();
         $manualCandidates = $notices->filter(fn ($notice) => $notice->status === 'pending' || $notice->manual_payment_id !== null);
         foreach ($manualCandidates->groupBy('branch_id') as $branch => $branchNotices) {
             $references = $branchNotices->pluck('reference_no')->map(fn ($ref) => $this->refKey($ref))->unique();
@@ -553,7 +597,9 @@ final class BankPaymentService
                 $rows = DB::table('bank_statements')->where('branch_id', $branch)->whereNull('excluded_at')
                     ->whereIn(DB::raw(BankIdentifiers::referenceKeySql()), $chunk->values())->get();
                 foreach ($this->classify($rows) as $row) {
-                    $existingReferences->put($branch.':'.$this->refKey($row->reference_no), true);
+                    if (isset($row->accounting_date_issue)) {
+                        $dateIssues->put($branch.':'.$this->refKey($row->reference_no), $row->accounting_date_issue);
+                    }
                     $details = [
                         'id' => $row->id, 'bank_name' => $row->bank_name, 'bank_account_ref' => $row->bank_account_ref,
                         'amount' => $row->amount, 'currency_code' => $row->currency_code,
@@ -578,21 +624,12 @@ final class BankPaymentService
             ->whereIn('links.payment_notice_id', $notices->where('status', 'approved')->pluck('id'))
             ->pluck('links.payment_notice_id')->flip();
 
-        return $notices->map(function ($notice) use ($evidence, $manualLinks, $existingReferences, $reconciled) {
+        return $notices->map(function ($notice) use ($evidence, $manualLinks, $dateIssues, $reconciled) {
             $notice->statement_candidate = $evidence->get($notice->id);
             $notice->manual_link_candidate = $manualLinks->get($notice->id);
             $notice->match_confirmed = $reconciled->has($notice->id);
-            $notice->manual_confirmation = null;
-            if ($notice->status === 'pending' && ! $existingReferences->has($notice->branch_id.':'.$this->refKey($notice->reference_no))) {
-                $remaining = (PaymentAmount::cents($notice->invoice_net_amount) ?? 0) - (PaymentAmount::cents($notice->invoice_paid_amount) ?? 0);
-                $amount = PaymentAmount::cents($notice->amount);
-                if ($remaining > 0 && $amount > 0 && $notice->invoice_state === 'posted' && in_array($notice->invoice_status, ['unpaid', 'partial'], true)) {
-                    $notice->manual_confirmation = [
-                        'applied_amount' => PaymentAmount::decimal(min($amount, $remaining)),
-                        'student_credit' => PaymentAmount::decimal(max(0, $amount - $remaining)),
-                    ];
-                }
-            }
+            $notice->manual_confirmation = null; // Compatibility for clients that previously offered immediate posting.
+            $notice->accounting_date_issue = $dateIssues->get($notice->branch_id.':'.$this->refKey($notice->reference_no));
 
             return $notice;
         });

@@ -47,7 +47,7 @@ class AnnualInvoiceTest extends TestCase
         $this->signIn('guardian');
         $this->getJson('/api/v1/portal/overview')->assertOk()->assertJsonCount(0, 'invoices');
         $this->signIn('accountant');
-        $this->postJson("/api/v1/invoices/{$invoice}/payments", ['amount' => '10.00', 'payment_channel' => 'cash'])->assertUnprocessable();
+        $this->postJson("/api/v1/invoices/{$invoice}/payments", ['amount' => '10.00', 'payment_channel' => 'cash', 'request_key' => (string) Str::uuid()])->assertUnprocessable();
         $this->postJson("/api/v1/invoices/{$invoice}/post-draft")->assertOk()->assertJsonPath('state', 'posted')->assertJsonPath('print_adjustments.0.kind', 'initial');
         $this->postJson("/api/v1/invoices/{$invoice}/post-draft")->assertOk();
         $this->putJson("/api/v1/invoices/{$invoice}/draft-items", ['items' => []])->assertConflict();
@@ -64,7 +64,7 @@ class AnnualInvoiceTest extends TestCase
         $invoice = $this->issue()->assertCreated()->json();
         $id = $invoice['id'];
         $original = DB::table('account_moves')->find($invoice['move_id']);
-        $this->postJson("/api/v1/invoices/{$id}/payments", ['amount' => '1250000.00', 'payment_channel' => 'cash'])->assertCreated();
+        $this->postJson("/api/v1/invoices/{$id}/payments", ['amount' => '1250000.00', 'payment_channel' => 'cash', 'request_key' => (string) Str::uuid()])->assertCreated();
         $receipt = DB::table('payments')->first();
         $item = $this->addition();
         $this->postJson("/api/v1/invoices/{$id}/annual-items", $item)->assertForbidden();

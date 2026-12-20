@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Services\Accounting\JournalPostingService;
 use Database\Seeders\InitialErpSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -15,6 +16,7 @@ class ManualPaymentNoticeConfirmationTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->travelTo(now()->setDate(2026, 12, 20)->setTime(11, 0));
         config(["app.key" => "base64:".base64_encode(str_repeat("t", 32))]);
     }
 
@@ -57,7 +59,25 @@ class ManualPaymentNoticeConfirmationTest extends TestCase
         return DB::table('bank_statements')->latest('id')->value('id');
     }
 
-    public function test_verified_receipt_posts_once_and_later_statement_links_to_existing_voucher(): void
+    private function seedPreviouslyPostedManualReceipt(int $noticeId, string $source = 'branch_account'): int
+    {
+        $notice = DB::table('payment_notices')->find($noticeId);
+        $invoice = DB::table('invoices')->find($notice->invoice_id);
+        $receipt = 'RCP-HISTORIC-'.$noticeId;
+        $date = now()->toDateString();
+        $move = app(JournalPostingService::class)->postPaymentMove((int) $invoice->branch_id, $notice->amount, $date,
+            $invoice->currency_code, 'BNK', $receipt, (int) $invoice->student_id);
+        $id = DB::table('payments')->insertGetId(['branch_id' => $invoice->branch_id, 'invoice_id' => $invoice->id, 'amount' => $notice->amount,
+            'applied_amount' => $notice->amount, 'payment_channel' => 'bankak', 'reference_no' => $notice->reference_no,
+            'receipt_number' => $receipt, 'move_id' => $move, 'paid_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('invoices')->where('id', $invoice->id)->update(['status' => 'paid', 'paid_amount' => $notice->amount]);
+        DB::table('payment_notices')->where('id', $noticeId)->update(['status' => 'approved', 'manual_payment_id' => $id,
+            'manual_evidence_source' => $source, 'manual_account_ref' => $source === 'branch_account' ? 'MAIN-SDG' : null, 'reviewed_at' => now()]);
+
+        return (int) $id;
+    }
+
+    public function test_new_manual_receipt_stays_pending_and_old_vouchers_can_still_be_linked_without_posting(): void
     {
         Storage::fake('local');
         [$invoice, $notice] = $this->notice(['receipt_image_base64' => 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a+ZkAAAAASUVORK5CYII=']);
@@ -65,17 +85,16 @@ class ManualPaymentNoticeConfirmationTest extends TestCase
         $this->getJson("/api/v1/payment-notices/{$notice}/receipt")->assertOk();
         $confirm = "/api/v1/payment-notices/{$notice}/confirm-manually";
         $data = ['evidence_source' => 'receipt_image', 'reason' => 'Verified attached receipt against invoice and reference'];
-        $payment = $this->postJson($confirm, $data)->assertOk()->assertJsonPath('match_status', 'manual_pending_statement')
-            ->assertJsonPath('invoice_status', 'paid')->json('payment_id');
-        $this->postJson($confirm, $data)->assertUnprocessable();
+        $this->postJson($confirm, $data)->assertUnprocessable()->assertJsonPath('match_status', 'pending_match');
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseHas('payment_notices', ['id' => $notice, 'status' => 'pending', 'manual_payment_id' => null]);
+        $payment = $this->seedPreviouslyPostedManualReceipt($notice, 'receipt_image');
+        $previousMove = DB::table('account_moves')->find(DB::table('payments')->find($payment)->move_id);
         $this->assertDatabaseCount('payments', 1);
         $this->assertDatabaseCount('account_moves', 2);
         $this->assertDatabaseCount('bank_reconciliation_matches', 0);
         $this->assertDatabaseHas('invoices', ['id' => $invoice, 'paid_amount' => 1250000, 'status' => 'paid']);
         $this->assertDatabaseHas('payment_notices', ['id' => $notice, 'manual_payment_id' => $payment, 'manual_evidence_source' => 'receipt_image']);
-        $audit = DB::table('audit_logs')->where('action', 'bank_payment_manually_confirmed')->where('entity_id', $payment)->sole();
-        $this->assertEquals($data['reason'], json_decode($audit->payload, true)['reason']);
-        $this->assertTrue($audit->user_id > 0);
         $this->getJson('/api/v1/reports/overview')->assertOk()->assertJsonPath('sections.financial.total_collected', 1250000)
             ->assertJsonPath('sections.financial.reconciliations.manual_awaiting_statement', 1);
         $this->signIn('guardian');
@@ -96,13 +115,14 @@ class ManualPaymentNoticeConfirmationTest extends TestCase
         $this->assertDatabaseCount('payments', 1);
         $this->assertDatabaseCount('account_moves', 2);
         $this->assertDatabaseCount('bank_reconciliation_matches', 1);
+        $this->assertEquals($previousMove, DB::table('account_moves')->find($previousMove->id));
         $this->assertDatabaseHas('bank_reconciliation_matches', ['bank_statement_id' => $statement, 'payment_id' => $payment, 'payment_notice_id' => $notice]);
         $this->signIn('guardian');
         $this->getJson('/api/v1/portal/overview')->assertOk()->assertJsonPath('payment_notices.0.manually_confirmed', true)
             ->assertJsonPath('payment_notices.0.match_confirmed', true);
     }
 
-    public function test_missing_image_requires_branch_account_evidence_and_finance_role_in_both_surfaces(): void
+    public function test_old_manual_routes_keep_notice_pending_and_web_explains_statement_requirement(): void
     {
         [, $notice] = $this->notice();
         $confirm = "/api/v1/payment-notices/{$notice}/confirm-manually";
@@ -114,23 +134,20 @@ class ManualPaymentNoticeConfirmationTest extends TestCase
         $accountant = DB::table('users')->where('email', 'accountant@madar.edu')->value('id');
         $this->withSession(['admin_user_id' => $accountant])->post($web, $evidence)->assertForbidden();
         $this->signIn('finance');
-        $this->postJson($confirm, ['reason' => $evidence['reason']])->assertUnprocessable()->assertJsonValidationErrors('evidence_source');
-        $this->postJson($confirm, ['evidence_source' => 'receipt_image', 'reason' => $evidence['reason']])->assertUnprocessable();
-        $this->postJson($confirm, array_diff_key($evidence, ['bank_account_ref' => true]))->assertUnprocessable()->assertJsonValidationErrors('bank_account_ref');
-        $this->assertDatabaseCount('payments', 0);
+        $this->postJson($confirm, $evidence)->assertUnprocessable()->assertJsonPath('match_status', 'pending_match');
         $finance = DB::table('users')->where('email', 'finance@madar.edu')->value('id');
-        $this->withSession(['admin_user_id' => $finance, 'admin_branch_id' => 1])->get('/admin/finance')->assertOk()->assertSee('تأكيد التحصيل يدوياً');
-        $this->post($web, $evidence)->assertRedirect('/admin/finance')->assertSessionHas('status_msg');
-        $this->assertDatabaseHas('payment_notices', ['id' => $notice, 'status' => 'approved', 'manual_account_ref' => 'MAIN-SDG']);
-        $this->assertDatabaseCount('payments', 1);
+        $this->withSession(['admin_user_id' => $finance, 'admin_branch_id' => 1])->get('/admin/finance')->assertOk()->assertSee('بانتظار المطابقة')->assertDontSee('تأكيد التحصيل يدوياً');
+        $this->post($web, $evidence)->assertRedirect('/admin/finance#bank-notices')->assertSessionHas('error_msg');
+        $this->assertDatabaseHas('payment_notices', ['id' => $notice, 'status' => 'pending', 'manual_account_ref' => null]);
+        $this->assertDatabaseCount('payments', 0);
+
     }
 
     public function test_mismatched_or_conflicting_imports_never_link(): void
     {
         [, $notice] = $this->notice();
         $this->signIn('finance');
-        $this->postJson("/api/v1/payment-notices/{$notice}/confirm-manually", $this->accountEvidence())->assertOk();
-        $payment = DB::table('payments')->sole()->id;
+        $payment = $this->seedPreviouslyPostedManualReceipt($notice);
         foreach ([['1250000.00', 'WRONG', 'SDG'], ['1250000.01', 'MAIN-SDG', 'SDG'], ['1250000.00', 'MAIN-SDG', 'USD'], ['1250000.00', 'MAIN-SDG', 'SDG']] as $evidence) {
             $statement = $this->import(...$evidence);
             $this->postJson("/api/v1/bank-reconciliations/{$statement}/link-payment", ['payment_id' => $payment])->assertUnprocessable();
@@ -159,8 +176,8 @@ class ManualPaymentNoticeConfirmationTest extends TestCase
             'branch_id' => 2, 'invoice_id' => $invoiceTwo, 'reference_no' => 'DEMO-BRANCH-TWO',
         ]));
         $this->postJson("/api/v1/payment-notices/{$noticeTwo}/confirm-manually", $this->accountEvidence() + ['branch_id' => 1])->assertForbidden();
-        $paymentTwo = $this->postJson("/api/v1/payment-notices/{$noticeTwo}/confirm-manually", $this->accountEvidence() + ['branch_id' => 2])
-            ->assertOk()->json('payment_id');
+        $this->postJson("/api/v1/payment-notices/{$noticeTwo}/confirm-manually", $this->accountEvidence() + ['branch_id' => 2])->assertUnprocessable();
+        $paymentTwo = $this->seedPreviouslyPostedManualReceipt($noticeTwo);
         $statementTwo = DB::table('bank_statements')->insertGetId(['branch_id' => 2, 'bank_name' => 'Bankak', 'bank_account_ref' => 'MAIN-SDG',
             'currency_code' => 'SDG', 'reference_no' => 'DEMO-BRANCH-TWO', 'amount' => 1250000, 'transaction_date' => now()->toDateString()]);
         $this->getJson('/api/v1/bank-reconciliations?branch_id=2')->assertOk()->assertJsonPath('data.0.manual_candidate_payment_id', $paymentTwo);
@@ -195,7 +212,7 @@ class ManualPaymentNoticeConfirmationTest extends TestCase
         $this->postJson($confirm, $this->accountEvidence())->assertUnprocessable();
         $this->postJson("/api/v1/bank-review/statements/{$statement}/exclude", ['reason' => 'Confirmed unrelated synthetic row'])->assertOk();
         DB::table('financial_period_locks')->insert(['branch_id' => 1, 'locked_through' => now()->toDateString(), 'approved_by' => 1, 'reason' => 'Synthetic lock', 'created_at' => now()]);
-        $this->postJson($confirm, $this->accountEvidence())->assertUnprocessable()->assertJsonValidationErrors('posting_date');
+        $this->postJson($confirm, $this->accountEvidence())->assertUnprocessable()->assertJsonPath('match_status', 'pending_match');
         $this->assertDatabaseCount('payments', 0);
         $this->assertDatabaseHas('payment_notices', ['id' => $notice, 'status' => 'pending']);
         $this->assertDatabaseHas('invoices', ['id' => $invoice, 'paid_amount' => 0]);

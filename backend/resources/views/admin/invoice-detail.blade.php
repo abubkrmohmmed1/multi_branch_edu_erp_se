@@ -51,7 +51,7 @@
         <div>المدفوع<br><strong><bdi>{{ $money($inv->paid_amount) }}</bdi></strong></div>
         <div>المتبقي<br><strong><bdi>{{ $money($inv->remaining) }}</bdi></strong></div>
     </div>
-    <div class="invoice-meta"><span>تاريخ الإصدار: <bdi>{{ $inv->print_issued_on ?? ($inv->state === 'draft' ? 'غير مرحّلة' : substr($inv->created_at ?? '', 0, 10)) }}</bdi></span><span>الاستحقاق: <bdi>{{ $inv->due_date ?? 'غير محدد' }}</bdi></span></div>
+    <div class="invoice-meta"><span>تاريخ الإصدار: <bdi>{{ $inv->print_issued_on ?? ($inv->state === 'draft' ? 'غير مرحّلة' : 'تاريخ الإصدار غير مثبت') }}</bdi></span><span>الاستحقاق: <bdi>{{ $inv->due_date ?? 'غير محدد' }}</bdi></span></div>
     <h2>البنود والتعديلات</h2>
     <div class="table-wrap"><table role="table"><thead role="rowgroup"><tr role="row"><th scope="col">البند</th><th scope="col">المبلغ</th><th scope="col">التاريخ</th></tr></thead><tbody role="rowgroup">
         @forelse($inv->print_lines as $item)
@@ -65,9 +65,9 @@
         @if((float) $inv->discount_amount > 0)<tr role="row"><td data-label="البند">الخصم</td><td data-label="المبلغ"><bdi>{{ $money(-$inv->discount_amount) }}</bdi></td><td data-label="التاريخ">غير محدد</td></tr>@endif
     </tbody></table></div>
     <h2>سندات القبض</h2>
-    <div class="table-wrap"><table role="table"><thead role="rowgroup"><tr role="row"><th scope="col">السند</th><th scope="col">المبلغ المقبوض</th><th scope="col">المخصّص للفاتورة</th><th scope="col">التاريخ</th></tr></thead><tbody role="rowgroup">
+    <div class="table-wrap"><table role="table"><thead role="rowgroup"><tr role="row"><th scope="col">السند</th><th scope="col">المبلغ المقبوض</th><th scope="col">المخصّص للفاتورة</th><th scope="col">تاريخ السداد</th></tr></thead><tbody role="rowgroup">
         @forelse($inv->receipts as $receipt)
-            <tr role="row"><td data-label="السند"><bdi>{{ $receipt->receipt_number }}</bdi></td><td data-label="المقبوض"><bdi>{{ $money($receipt->amount) }}</bdi></td><td data-label="المخصّص"><bdi>{{ $money($receipt->applied_amount ?? $receipt->amount) }}</bdi></td><td data-label="التاريخ"><bdi>{{ substr($receipt->paid_at ?? '', 0, 10) }}</bdi></td></tr>
+            <tr role="row"><td data-label="السند"><bdi>{{ $receipt->receipt_number }}</bdi></td><td data-label="المقبوض"><bdi>{{ $money($receipt->amount) }}</bdi></td><td data-label="المخصّص"><bdi>{{ $money($receipt->applied_amount ?? $receipt->amount) }}</bdi></td><td data-label="تاريخ السداد"><bdi>{{ substr($receipt->paid_at ?? '', 0, 10) }}</bdi></td></tr>
         @empty
             <tr><td colspan="4">لا توجد سندات قبض على الفاتورة.</td></tr>
         @endforelse
@@ -108,8 +108,8 @@
             <input type="hidden" name="request_key" value="{{ $key() }}" />
             <label>المبلغ <input name="amount" inputmode="decimal" required /></label>
             <label>طريقة السداد <select name="payment_channel" required><option value="">اختر الطريقة</option><option value="cash">نقدي</option><option value="bankak">بنكك</option><option value="bank_transfer">تحويل بنكي</option><option value="cheque">شيك</option></select></label>
-            <label>مرجع التحويل أو الشيك <input name="reference_no" maxlength="64" /></label>
-            <p><small>التحويل والشيك يبقيان قيد المراجعة حتى التأكيد. تسجيل النقدي يصدر سند قبض.</small></p>
+            <label>مرجع العملية البنكية <input name="reference_no" maxlength="64" /></label>
+            <p><small>التحويل والشيك يبقيان معلّقين حتى مطابقة كشف البنك. تسجيل النقدي يصدر سند قبض بتاريخ اليوم.</small></p>
             <button class="btn" type="submit">حفظ السداد</button>
         </form></details>
     @endif
@@ -119,6 +119,9 @@
                 <input type="hidden" name="request_key" value="{{ $key() }}" />
                 @if($action === 'append')<label>اسم البند <input name="label" maxlength="100" required /></label>@endif
                 <label>المبلغ <input name="amount" inputmode="decimal" required /></label>
+                @if($action === 'credit' && (float) ($inv->invoice_tax_amount ?? 0) > 0)
+                    <label>الضريبة ضمن مبلغ الإشعار (أدخل صفراً إن لم يشمل ضريبة) <input name="invoice_tax_amount" inputmode="decimal" required /></label>
+                @endif
                 <label>سبب الإجراء <input name="reason" maxlength="255" required /></label>
                 <p><small>{{ $action === 'credit' ? 'تصحيح محاسبي؛ لا يصرف أموالاً.' : 'قيد مستقل على نفس رقم الفاتورة، دون تعديل السدادات.' }}</small></p>
                 <button class="btn" type="submit">{{ $label }}</button>
