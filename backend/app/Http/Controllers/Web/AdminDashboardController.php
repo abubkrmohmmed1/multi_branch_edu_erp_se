@@ -33,6 +33,8 @@ use Throwable;
  */
 class AdminDashboardController extends Controller
 {
+    use AdminOperatingExpenses;
+
     private const SESSION_USER_KEY = 'admin_user_id';
     private const SESSION_BRANCH_KEY = 'admin_branch_id';
     private const PORTAL_ROLES = ['guardian', 'student'];
@@ -397,6 +399,7 @@ class AdminDashboardController extends Controller
         return view('admin.finance', $this->viewData($request, $user, 'finance', [
             'invoices' => $invoices,
             'canViewInvoices' => $canViewInvoices,
+            'canEnterExpenses' => $this->expenseCanEnter($user),
             'canRecordOtherRevenue' => $this->canRecordOtherRevenue($user),
             'notices' => $payments->withNoticeEvidence($notices),
             'canConfirmManually' => in_array($user->role, ['finance_manager', 'super_admin'], true) && $this->canReconcile($user),

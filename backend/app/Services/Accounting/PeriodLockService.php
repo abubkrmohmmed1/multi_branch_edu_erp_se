@@ -34,8 +34,18 @@ final class PeriodLockService
                 $pending += DB::table('other_revenue_receipts')->where('branch_id', $branch)
                     ->where('received_on', '<=', $date)->where('state', 'draft')->count();
             }
+            if (Schema::hasTable(OperatingExpenseService::DOCS)) {
+                $pending += DB::table(OperatingExpenseService::DOCS)->where('branch_id', $branch)
+                    ->where('posting_on', '<=', $date)->whereIn('state', ['submitted', 'pending_bank'])->count();
+                $pending += DB::table(OperatingExpenseService::PAY)->where('branch_id', $branch)
+                    ->where('recorded_on', '<=', $date)->where('state', 'pending')->count();
+                $pending += DB::table(OperatingExpenseService::BANK.' as outgoing')->where('outgoing.branch_id', $branch)
+                    ->where('outgoing.debited_on', '<=', $date)->whereNull('outgoing.discarded_at')
+                    ->whereNotExists(fn ($q) => $q->selectRaw('1')->from(OperatingExpenseService::PAY.' as disbursement')
+                        ->whereColumn('disbursement.bank_debit_id', 'outgoing.id'))->count();
+            }
             if ($pending > 0) {
-                throw ValidationException::withMessages(['locked_through' => 'توجد مطابقة أو دفعات أو سندات إيراد معلّقة قبل نهاية الفترة. راجعها قبل القفل.']);
+                throw ValidationException::withMessages(['locked_through' => 'توجد مطابقة أو دفعات أو مستندات مالية معلّقة قبل نهاية الفترة. راجعها قبل القفل.']);
             }
 
             $row = ['branch_id' => $branch, 'locked_through' => $date, 'approved_by' => $approver, 'reason' => $reason, 'created_at' => now()];

@@ -14,6 +14,7 @@
 <nav class="page-jumps" aria-label="أقسام المالية">
     <a href="#bank-notices" class="btn btn-outline">إشعارات بنكك</a>
     @if($canViewInvoices)<a href="#invoice-register" class="btn btn-outline">سجل الفواتير</a>@endif
+    @if($canEnterExpenses)<a href="{{ route('admin.expenses.index') }}" class="btn btn-outline">الموردون والمنصرفات</a>@endif
     @if($canRecordOtherRevenue)<a href="{{ route('admin.other-revenue.index') }}" class="btn btn-outline">الإيرادات الأخرى</a>@endif
     @if(!empty($navVisibility['reports']))
         <a href="/admin/reports#currency-report" class="btn btn-outline">التقرير المالي</a>
