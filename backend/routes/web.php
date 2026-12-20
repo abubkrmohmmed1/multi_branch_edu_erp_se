@@ -34,6 +34,17 @@ Route::prefix('admin')->middleware('audit.mutation')->group(function () {
     Route::post('/branches', [AdminDashboardController::class, 'storeBranch']);
 
     Route::get('/finance', [AdminDashboardController::class, 'finance']);
+    Route::get('/finance/other-revenue', [AdminDashboardController::class, 'otherRevenue'])->name('admin.other-revenue.index');
+    Route::post('/finance/other-revenue', [AdminDashboardController::class, 'createOtherRevenue'])->name('admin.other-revenue.create');
+    Route::get('/finance/other-revenue/categories', [AdminDashboardController::class, 'otherRevenueCategories'])->name('admin.other-revenue.categories');
+    Route::post('/finance/other-revenue/categories', [AdminDashboardController::class, 'addOtherRevenueCategory'])->name('admin.other-revenue.categories.add');
+    Route::post('/finance/other-revenue/categories/{id}/status', [AdminDashboardController::class, 'setOtherRevenueCategoryStatus'])
+        ->whereNumber('id')->name('admin.other-revenue.categories.status');
+    Route::get('/finance/other-revenue/{id}', [AdminDashboardController::class, 'showOtherRevenue'])->whereNumber('id')->name('admin.other-revenue.show');
+    Route::get('/finance/other-revenue/{id}/evidence', [AdminDashboardController::class, 'otherRevenueEvidence'])->whereNumber('id')->name('admin.other-revenue.evidence');
+    Route::post('/finance/other-revenue/{id}/correct', [AdminDashboardController::class, 'correctOtherRevenue'])->whereNumber('id')->name('admin.other-revenue.correct');
+    Route::post('/finance/other-revenue/{id}/{action}', [AdminDashboardController::class, 'actOnOtherRevenue'])
+        ->whereNumber('id')->whereIn('action', ['post', 'discard'])->name('admin.other-revenue.act');
     Route::get('/finance/invoices', [AdminDashboardController::class, 'invoiceRegister'])->name('admin.invoices.index');
     Route::get('/finance/invoices/{id}', [AdminDashboardController::class, 'showInvoice'])->whereNumber('id')->name('admin.invoices.show');
     Route::post('/finance/invoices/{id}/{action}', [AdminDashboardController::class, 'actOnInvoice'])
