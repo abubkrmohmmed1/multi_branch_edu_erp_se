@@ -31,6 +31,27 @@ class GuardianRegistrationTest extends TestCase
         return $this->postJson('/api/v1/admissions/guardian-search', ['branch_id' => $branch, 'kind' => $kind, 'query' => $query]);
     }
 
+    public function test_admission_grades_are_branch_scoped_and_return_only_active_names(): void
+    {
+        $this->seed(InitialErpSeeder::class);
+        DB::table('grade_levels')->insert([
+            ['branch_id' => 1, 'name' => 'صف اختبار نشط', 'stage' => 'اختبار', 'sort_order' => 0, 'is_active' => true],
+            ['branch_id' => 1, 'name' => 'صف اختبار موقوف', 'stage' => 'اختبار', 'sort_order' => 1, 'is_active' => false],
+            ['branch_id' => 2, 'name' => 'صف اختبار في فرع آخر', 'stage' => 'اختبار', 'sort_order' => 0, 'is_active' => true],
+        ]);
+        $this->login('admissions');
+        $response = $this->getJson('/api/v1/admissions/grades?branch_id=1')->assertOk();
+        $this->assertSame(['data'], array_keys($response->json()));
+        $this->assertContains('صف اختبار نشط', $response->json('data'));
+        $this->assertNotContains('صف اختبار موقوف', $response->json('data'));
+        $this->assertNotContains('صف اختبار في فرع آخر', $response->json('data'));
+        $this->getJson('/api/v1/admissions/grades?branch_id=2')->assertForbidden();
+        $this->login('teacher');
+        $this->getJson('/api/v1/admissions/grades?branch_id=1')->assertForbidden();
+        $this->login('admin');
+        $this->getJson('/api/v1/admissions/grades?branch_id=2')->assertOk()->assertJsonFragment(['صف اختبار في فرع آخر']);
+    }
+
     public function test_masked_cross_branch_lookup_fuzzy_ids_phone_correction_and_replays(): void
     {
         $this->seed(InitialErpSeeder::class);
