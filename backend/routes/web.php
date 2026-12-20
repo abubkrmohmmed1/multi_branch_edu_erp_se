@@ -79,6 +79,7 @@ Route::prefix('admin')->middleware('audit.mutation')->group(function () {
     Route::post('/courses/import-pack', [AdminDashboardController::class, 'importVisualPack']);
 
     Route::get('/reports', [AdminDashboardController::class, 'reports']);
+    Route::get('/reports/financial-ledger', [AdminDashboardController::class, 'financialLedgerReports'])->name('admin.financial-ledger');
     Route::post('/reports/ai-advisor', [AdminDashboardController::class, 'runAiAdvisor']);
     Route::get('/audit-logs', [AdminDashboardController::class, 'auditLogs']);
 
