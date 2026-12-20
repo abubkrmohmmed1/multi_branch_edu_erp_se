@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
@@ -33,7 +34,7 @@ use Throwable;
  */
 class AdminDashboardController extends Controller
 {
-    use AdminOperatingExpenses;
+    use AdminInvoiceTax, AdminOperatingExpenses;
 
     private const SESSION_USER_KEY = 'admin_user_id';
     private const SESSION_BRANCH_KEY = 'admin_branch_id';
@@ -399,10 +400,11 @@ class AdminDashboardController extends Controller
         return view('admin.finance', $this->viewData($request, $user, 'finance', [
             'invoices' => $invoices,
             'canViewInvoices' => $canViewInvoices,
+            'canConfigureInvoiceTax' => $branchId !== null && $this->canConfigureInvoiceTax($user),
             'canEnterExpenses' => $this->expenseCanEnter($user),
             'canRecordOtherRevenue' => $this->canRecordOtherRevenue($user),
             'notices' => $payments->withNoticeEvidence($notices),
-            'canConfirmManually' => in_array($user->role, ['finance_manager', 'super_admin'], true) && $this->canReconcile($user),
+            'bankDateReview' => $branchId !== null && $this->canReconcile($user) ? BankPaymentService::accountingDateReview($branchId)->orderByDesc('statement.id')->simplePaginate(20, ['*'], 'bank_date_page')->withQueryString()->fragment('bank-date-review') : null,
             'bankBranchMissing' => $branchId === null,
             'canReconcile' => $this->canReconcile($user),
             'filters' => [
@@ -687,7 +689,10 @@ class AdminDashboardController extends Controller
         }
         abort_unless($this->canViewInvoices($user), 403);
         $invoice = $this->invoiceForAdmin($request, $user, $id);
-        abort_unless(in_array($action, ['draft', 'post', 'append', 'credit', 'payment'], true) && $invoice->actions[$action],
+        $mayReplayCash = $action === 'payment' && $request->input('payment_channel') === 'cash' && is_string($request->input('request_key')) && Str::isUuid($request->input('request_key'))
+            && ! $invoice->branch_required && ! $invoice->duplicate_review && ($user->role === 'super_admin' || in_array('invoices.manage', PermissionCatalog::permissionsForRole($user->role), true))
+            && DB::table('payments')->where(['invoice_id' => $invoice->id, 'branch_id' => $invoice->branch_id, 'cash_request_key' => strtolower((string) $request->input('request_key'))])->exists();
+        abort_unless(in_array($action, ['draft', 'post', 'append', 'credit', 'payment'], true) && ($invoice->actions[$action] || $mayReplayCash),
             403, 'هذا الإجراء غير متاح لحالة الفاتورة أو صلاحيات الفرع أو الفترة الحالية.');
         $branch = (int) $invoice->branch_id;
         $actor = (int) $user->id;
@@ -711,7 +716,7 @@ class AdminDashboardController extends Controller
                 'request_key' => ['required', 'uuid'],
             ]);
             if ($input['payment_channel'] === 'cash') {
-                $input['reference_no'] = 'WEB-CASH-'.$input['request_key'];
+                unset($input['reference_no']);
             }
             $result = $payments->recordDirect($branch, $id, $input, $actor);
             if (isset($result['error'])) {
@@ -722,7 +727,7 @@ class AdminDashboardController extends Controller
         $input = $request->validate([
             'amount' => ['bail', 'required', PaymentAmount::positiveRule()],
             'reason' => ['required', 'string', 'max:255'], 'request_key' => ['required', 'uuid'],
-            ...($action === 'append' ? ['label' => ['required', 'string', 'max:100']] : []),
+            ...($action === 'append' ? ['label' => ['required', 'string', 'max:100']] : ['invoice_tax_amount' => ['nullable', 'decimal:0,2', 'min:0']]),
         ]);
         if ($action === 'append') {
             $annual->append($branch, $id, $actor, $input);
@@ -819,7 +824,7 @@ class AdminDashboardController extends Controller
         return redirect('/admin/finance')->with('status_msg', "تم اعتماد الإشعار وإصدار سند القبض ({$result['receipt_number']}) بنجاح.");
     }
 
-    public function confirmPaymentNoticeManually(Request $request, int $id, BankPaymentService $payments): RedirectResponse
+    public function confirmPaymentNoticeManually(Request $request, int $id): RedirectResponse
     {
         $user = $this->resolveAdminUser($request);
         if (! $user) {
@@ -829,11 +834,7 @@ class AdminDashboardController extends Controller
         $notice = DB::table('payment_notices')->find($id);
         abort_unless($notice, 404);
         $this->assertBankBranch($request, $user, (int) $notice->branch_id);
-        $result = $payments->confirmNoticeManually((int) $notice->branch_id, $id, (int) $user->id,
-            $request->validate(BankPaymentService::manualConfirmationRules()));
-
-        return isset($result['error']) ? redirect('/admin/finance')->with('error_msg', $result['error'])
-            : redirect('/admin/finance')->with('status_msg', "تم تأكيد التحصيل يدوياً وإصدار سند القبض ({$result['receipt_number']}). مطابقة الكشف لم تتم بعد.");
+        return redirect('/admin/finance#bank-notices')->with('error_msg', 'يبقى الإشعار معلّقاً ولا يصدر سند قبض قبل مطابقة بند كشف البنك.');
     }
 
     public function reconcileManualPayment(Request $request, int $id, BankPaymentService $payments): RedirectResponse
