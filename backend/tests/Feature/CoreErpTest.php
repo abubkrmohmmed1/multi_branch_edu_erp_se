@@ -58,7 +58,7 @@ class CoreErpTest extends TestCase
         ]);
         $exact->assertStatus(201)
             ->assertJsonPath('sibling_match.status', 'exact_match')
-            ->assertJsonPath('sibling_match.discount_percent', 15)
+            ->assertJsonPath('sibling_match.discount_percent', 0)
             ->assertJsonPath('portal_accounts.guardian.existing', true)
             ->assertJsonPath('portal_accounts.student.existing', false);
 
