@@ -309,6 +309,7 @@
                     'البداية' => ['overview' => ['/admin', 'نظرة عامة']],
                     'شؤون المدرسة' => [
                         'branches' => ['/admin/branches', 'الأفرع والطلاب'],
+                        'admissions' => ['/admin/admissions', 'التسجيل وأولياء الأمور'],
                         'courses' => ['/admin/courses', 'المقررات والمحتوى'],
                         'hr' => ['/admin/hr', 'الموارد البشرية'],
                     ],

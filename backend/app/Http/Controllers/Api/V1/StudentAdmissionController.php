@@ -4,6 +4,9 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Services\PermissionCatalog;
+use App\Services\Admissions\GuardianDirectory;
+use App\Services\Admissions\SiblingPresence;
+use App\Services\Admissions\StudentRegistration;
 use App\Services\SiblingMatchingService;
 use App\Traits\EnforcesBranchIsolation;
 use Illuminate\Http\JsonResponse;
@@ -55,8 +58,41 @@ class StudentAdmissionController extends Controller
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function guardianSearch(Request $request, GuardianDirectory $directory): JsonResponse
     {
+        $request->attributes->set('audit_logged', true); // Never persist raw autocomplete inputs.
+        $input = $request->validate(StudentRegistration::searchRules());
+        if ($deny = $this->assertBranchAccess($request, (int) $input['branch_id'])) {
+            return $deny;
+        }
+        $actor = $this->admissionsActor($request);
+        return response()->json(['data' => $directory->lookup($input['kind'], $input['query'], $input['country'] ?? 'SD', $actor, (int) $input['branch_id'])])->header('Cache-Control', 'no-store');
+    }
+
+    public function siblingPreview(Request $request, GuardianDirectory $directory, SiblingPresence $siblings): JsonResponse
+    {
+        $request->attributes->set('audit_logged', true);
+        $input = $request->validate(['branch_id' => ['required', 'integer', 'exists:branches,id'], 'token' => ['required', 'string', 'max:1200'], 'relationship' => ['required', 'in:father,mother']]);
+        $branch = (int) $input['branch_id'];
+        if ($deny = $this->assertBranchAccess($request, $branch)) {
+            return $deny;
+        }
+        $guardian = $directory->selected($input['token'], $this->admissionsActor($request), $branch);
+        return response()->json(['has_siblings' => $siblings->forSelection($guardian, $input['relationship'])])->header('Cache-Control', 'no-store');
+    }
+
+    public function store(Request $request, GuardianDirectory $directory, StudentRegistration $registration): JsonResponse
+    {
+        $request->attributes->set('audit_logged', true); // Each write below records a redacted domain audit row.
+        $actor = $this->admissionsActor($request);
+        if ($request->has('parents')) {
+            $input = $request->validate(StudentRegistration::rules());
+            if ($deny = $this->assertBranchAccess($request, (int) $input['branch_id'])) {
+                return $deny;
+            }
+            $result = $registration->register($input, $actor);
+            return response()->json($result, $result['created'] ? 201 : 200);
+        }
         $validated = $request->validate([
             'branch_id' => ['required', 'integer', 'exists:branches,id'],
             'student_national_id' => ['nullable', 'string', 'min:6', 'max:32', 'unique:students,student_national_id'],
@@ -82,9 +118,9 @@ class StudentAdmissionController extends Controller
             ? (bool) $validated['create_portal_accounts']
             : true;
 
-        $academicCode = 'STU-' . now()->format('y') . '-' . random_int(1000, 9999);
+        $academicCode = 'STU-'.now()->format('y').'-'.strtoupper(Str::random(12));
 
-        $result = DB::transaction(function () use ($validated, $academicCode, $createAccounts) {
+        $result = $directory->locked(function () use ($validated, $academicCode, $createAccounts, $actor) {
             $match = $this->matchingService->matchOrCreateGuardian(
                 $validated['full_name'],
                 $validated['guardian_national_id'],
@@ -98,7 +134,6 @@ class StudentAdmissionController extends Controller
                 'academic_code' => $academicCode,
                 'student_national_id' => $validated['student_national_id'] ?? null,
                 'full_name' => $validated['full_name'],
-                'father_name_extracted' => $match['father_extracted'],
                 'grade_level' => $validated['grade_level'],
                 'sibling_match_status' => $match['status'],
                 'sibling_discount_percent' => $match['discount_percent'],
@@ -107,6 +142,7 @@ class StudentAdmissionController extends Controller
                 'updated_at' => now(),
             ]);
 
+            DB::table('student_guardian_links')->insert(['student_id' => $studentId, 'guardian_id' => $match['guardian_id'], 'relationship' => 'legacy', 'verified' => false, 'created_at' => now(), 'updated_at' => now()]);
             $portalAccounts = null;
             if ($createAccounts) {
                 $portalAccounts = $this->ensurePortalAccounts(
@@ -125,9 +161,10 @@ class StudentAdmissionController extends Controller
             DB::table('audit_logs')->insert([
                 'branch_id' => $validated['branch_id'],
                 'action' => 'student_admitted_with_national_id_match',
+                'user_id' => $actor,
                 'entity_type' => 'student',
                 'entity_id' => $studentId,
-                'payload' => json_encode($match, JSON_UNESCAPED_UNICODE),
+                'payload' => json_encode(['status' => $match['status'], 'guardian_id' => $match['guardian_id']], JSON_UNESCAPED_UNICODE),
                 'created_at' => now(),
             ]);
 
@@ -146,6 +183,13 @@ class StudentAdmissionController extends Controller
         ], 201);
     }
 
+    private function admissionsActor(Request $request): int
+    {
+        $actor = $request->attributes->get('erp_user');
+        abort_unless($actor && ($actor['branch_id'] !== null || $actor['role'] === 'super_admin'), 403);
+        return (int) $actor['id'];
+    }
+
     public function resetPortalAccounts(Request $request, int $id): JsonResponse
     {
         $student = DB::table('students')->where('id', $id)->first();
@@ -157,6 +201,13 @@ class StudentAdmissionController extends Controller
         }
 
         $guardian = DB::table('guardians')->where('id', $student->guardian_id)->first();
+        if (! $guardian) {
+            $accounts = ['guardian' => null, 'student' => $this->ensureStudentAccount(
+                (int) $student->branch_id, (int) $student->id, $student->full_name, $student->academic_code, null, $request->boolean('reset_passwords', true),
+            )];
+            return response()->json(['student_id' => $student->id, 'portal_accounts' => $accounts,
+                'message' => 'تم تجهيز حساب الطالب فقط. اختيار الأب أو الأم لا يفتح حساب ولي أمر.']);
+        }
         $accounts = $this->ensurePortalAccounts(
             branchId: (int) $student->branch_id,
             guardianId: (int) $student->guardian_id,
@@ -286,6 +337,12 @@ class StudentAdmissionController extends Controller
             ];
         }
 
+        return ['guardian' => $guardianAccount,
+            'student' => $this->ensureStudentAccount($branchId, $studentId, $studentName, $academicCode, $studentEmailInput, $resetExistingPasswords)];
+    }
+
+    private function ensureStudentAccount(int $branchId, int $studentId, string $studentName, string $academicCode, ?string $studentEmailInput, bool $resetExistingPasswords): array
+    {
         $existingStudentUser = DB::table('users')->where('student_id', $studentId)->first();
         if ($existingStudentUser) {
             $studentAccount = [
@@ -323,10 +380,7 @@ class StudentAdmissionController extends Controller
             ];
         }
 
-        return [
-            'guardian' => $guardianAccount,
-            'student' => $studentAccount,
-        ];
+        return $studentAccount;
     }
 
     private function uniqueEmail(string $candidate): string

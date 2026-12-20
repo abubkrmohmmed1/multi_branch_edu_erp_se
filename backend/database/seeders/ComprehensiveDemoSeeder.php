@@ -204,6 +204,7 @@ class ComprehensiveDemoSeeder extends Seeder
                 ]
             );
             $gId = DB::table('guardians')->where('national_id', $g['national_id'])->value('id');
+            \App\Services\Admissions\GuardianDirectory::indexRecord(DB::table('guardians')->find($gId));
             $guardianIds[$g['national_id']] = $gId;
 
             $branchId = $branches[$g['branch']]->id ?? null;

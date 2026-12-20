@@ -75,6 +75,14 @@
     <p><small>تفاصيل الفاتورة ليست سند قبض.</small></p>
     </div>
 </section>
+@if($inv->staff_sibling_stages !== null)
+<section class="card" id="staff-sibling-note" style="padding:14px 18px; margin-top:12px;" aria-label="ملاحظة داخلية">
+    <strong>ملاحظة داخلية: يوجد إخوة مسجلون في المؤسسة</strong>
+    @php($siblingStages = json_decode($inv->staff_sibling_stages, true) ?: [])
+    @if($siblingStages)<p>المراحل: {{ implode('، ', $siblingStages) }}</p>@endif
+    <p><small>للموظفين فقط، لا تظهر في الطباعة ولا ينتج عنها خصم تلقائي.</small></p>
+</section>
+@endif
 <section id="invoice-actions" class="card finance-card" style="margin-top:12px; padding:14px 18px;" aria-labelledby="invoice-actions-title">
     <h2 id="invoice-actions-title">الإجراءات المتاحة</h2>
     @if($inv->payment_reviews_pending > 0)<p>عمليات سداد قيد المراجعة: {{ $inv->payment_reviews_pending }}. لا تُحتسب ضمن المدفوع حتى اعتمادها.</p>@endif
@@ -87,6 +95,26 @@
     @if(!in_array(true, array_diff_key($inv->actions, ['notice'=>true]), true))<p>لا توجد إجراءات تعديل متاحة حسب حالة الفاتورة وصلاحياتك الحالية.</p>@endif
     <div class="invoice-actions">
     @if($inv->actions['draft'])
+        <details id="manual-discount" @if(old('discount_type')) open @endif><summary>تخفيض يدوي للرسوم الدراسية</summary>
+            <form action="{{ $actionUrl('discount') }}" method="post">@csrf
+                <label>نوع التخفيض <select name="discount_type" id="discount-type" required>
+                    @foreach(['none' => 'بلا خصم', 'percent' => 'نسبة مئوية', 'fixed' => 'مبلغ ثابت'] as $kind => $title)
+                    <option value="{{ $kind }}" @selected(old('discount_type', $inv->manual_discount_type ?? 'none') === $kind)>{{ $title }}</option>
+                    @endforeach
+                </select></label>
+                <div id="discount-extra">
+                    <label>قيمة التخفيض (نسبة أو {{ $inv->currency_code }}) <input name="discount_value" inputmode="decimal" value="{{ old('discount_value', $inv->manual_discount_value) }}" /></label>
+                    <label>سبب التخفيض <input name="discount_reason" maxlength="180" value="{{ old('discount_reason', $inv->manual_discount_reason) }}" /></label>
+                </div>
+                <p><small>اختيار واحد فقط. راجع الصافي والضريبة قبل الترحيل.</small></p>
+                <button class="btn" type="submit">حفظ قرار الخصم</button>
+            </form>
+        </details>
+        <script>
+        (() => { const type = document.getElementById('discount-type'), extra = document.getElementById('discount-extra');
+            const sync = () => { extra.hidden = type.value === 'none'; extra.querySelectorAll('input').forEach(x => {x.disabled = extra.hidden; x.required = !extra.hidden;}); };
+            type.addEventListener('change', sync); sync(); })();
+        </script>
         <details><summary>تعديل بنود المسودة</summary>
             <form method="POST" action="{{ $actionUrl('draft') }}">@csrf
                 @foreach($draftRows as $i => $item)

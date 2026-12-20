@@ -107,19 +107,17 @@ class InvoiceController extends Controller
         }
         $tuition = PaymentAmount::cents($fee->tuition_amount);
         $transport = ($input['include_transport'] ?? false) ? PaymentAmount::cents($fee->transport_fee) : 0;
-        $discountBp = PaymentAmount::cents($student->sibling_discount_percent ?? 0);
         if (! empty($settings['invoice_tax_needs_review']) || (! empty($settings['invoice_tax_enabled']) && ($settings['tax_vat_percent'] ?? 0) <= 0)) {
             throw ValidationException::withMessages(['invoice_tax_enabled' => 'راجع اختيار تفعيل ضريبة الفواتير ونسبتها لهذا الفرع قبل الإصدار.']);
         }
         $taxBp = ! empty($settings['invoice_tax_enabled']) ? PaymentAmount::cents($settings['tax_vat_percent']) : 0;
-        if ($tuition === null || $transport === null || $discountBp === null || $taxBp === null || $discountBp > 10000 || $taxBp > 10000) {
+        if ($tuition === null || $transport === null || $taxBp === null || $taxBp > 10000) {
             throw ValidationException::withMessages(['fee_structure_id' => 'بيانات المبالغ أو النسب في هيكل الرسوم غير صالحة.']);
         }
-        $discount = intdiv($tuition * $discountBp + 5000, 10000);
-        $tax = intdiv(($tuition + $transport - $discount) * $taxBp + 5000, 10000);
+        $tax = intdiv(($tuition + $transport) * $taxBp + 5000, 10000);
         $gross = $tuition + $transport + $tax;
         return [
-            'base_gross' => $gross, 'base_net' => $gross - $discount, 'discount' => $discount, 'tax_cents' => $tax,
+            'base_gross' => $gross, 'base_net' => $gross, 'discount' => 0, 'tax_cents' => $tax, 'tax_rate' => PaymentAmount::decimal($taxBp),
             'currency_code' => $fee->currency_code ?? $settings['default_currency'] ?? 'SDG',
             'due_date' => $input['due_date'] ?? now()->addDays(max(1, (int) ($settings['default_invoice_due_days'] ?? 30)))->toDateString(),
             'print_lines' => InvoicePrintMetadata::snapshotLines([
@@ -140,6 +138,18 @@ class InvoiceController extends Controller
         $input = $request->validate(array_replace(AnnualInvoiceService::itemRules(), ['items' => ['present', 'array', 'max:24']]));
         $res = $annual->replaceDraftItems((int) $invoice->branch_id, $id, (int) $request->attributes->get('erp_user')['id'], $input['items']);
         return $this->annualResponse($res);
+    }
+
+    public function setDraftDiscount(Request $request, int $id, AnnualInvoiceService $annual): JsonResponse
+    {
+        $invoice = DB::table('invoices')->find($id);
+        abort_unless($invoice, 404);
+        if ($deny = $this->annualAccess($request, (int) $invoice->branch_id)) {
+            return $deny;
+        }
+        $input = $request->validate(AnnualInvoiceService::discountRules());
+        $draft = $annual->setDraftDiscount((int) $invoice->branch_id, $id, (int) $request->attributes->get('erp_user')['id'], $input);
+        return $this->annualResponse($draft);
     }
 
     public function postDraft(Request $request, int $id, AnnualInvoiceService $annual): JsonResponse

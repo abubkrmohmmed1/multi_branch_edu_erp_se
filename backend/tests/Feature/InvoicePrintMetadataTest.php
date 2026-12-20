@@ -177,8 +177,11 @@ final class InvoicePrintMetadataTest extends TestCase
         DB::table('students')->where('id', 1)->update(['sibling_discount_percent' => 5]);
         DB::table('branches')->where('id', 1)->update(['invoice_tax_enabled' => true, 'invoice_tax_percent' => 10]);
         $this->withToken($this->token('accountant'));
-        $withTransport = $this->postJson('/api/v1/invoices', ['student_id' => 1, 'include_transport' => true])
-            ->assertCreated()->assertJsonPath('net_amount', 236.94)->json('id');
+        $withTransport = $this->postJson('/api/v1/invoices', ['student_id' => 1, 'include_transport' => true, 'draft' => true])
+            ->assertCreated()->assertJsonPath('net_amount', 247.94)->json('id');
+        $this->putJson("/api/v1/invoices/{$withTransport}/draft-discount", ['discount_type' => 'percent', 'discount_value' => '5', 'discount_reason' => 'Synthetic approval'])
+            ->assertOk()->assertJsonPath('net_amount', 236.94);
+        $this->postJson("/api/v1/invoices/{$withTransport}/post-draft")->assertOk();
         $expected = [
             ['kind' => 'tuition', 'amount' => '200.00'],
             ['kind' => 'transport', 'amount' => '25.40'],

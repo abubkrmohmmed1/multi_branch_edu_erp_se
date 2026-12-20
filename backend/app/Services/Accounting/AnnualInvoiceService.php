@@ -3,6 +3,7 @@
 namespace App\Services\Accounting;
 
 use App\Services\FinancialSettingService;
+use App\Services\Admissions\SiblingPresence;
 use App\Services\InvoicePrintMetadata;
 use Closure;
 use Illuminate\Database\Query\Builder;
@@ -75,6 +76,8 @@ final class AnnualInvoiceService
                 'currency_code' => $parts['currency_code'], 'gross_amount' => PaymentAmount::decimal($gross),
                 'discount_amount' => PaymentAmount::decimal($parts['discount']), 'net_amount' => PaymentAmount::decimal($net),
                 'invoice_tax_amount' => PaymentAmount::decimal($parts['tax_cents'] ?? 0),
+                'base_invoice_tax_rate' => $parts['tax_rate'] ?? null,
+                'staff_sibling_stages' => app(SiblingPresence::class)->staffInvoiceSnapshot((int) $student->id),
                 'paid_amount' => '0.00', 'status' => 'unpaid', 'state' => 'draft', 'due_date' => $parts['due_date'],
                 'created_at' => $now, 'updated_at' => $now,
             ]);
@@ -108,6 +111,60 @@ final class AnnualInvoiceService
             $this->insertDraftLines($branch, $id, $actor, $items);
             $this->audit($branch, $actor, 'annual_invoice_draft_items_updated', $id, ['line_count' => count($items)]);
 
+            return $this->invoice($branch, $id);
+        });
+    }
+
+    public static function discountRules(): array
+    {
+        return ['discount_type' => ['required', 'in:none,percent,fixed'],
+            'discount_value' => ['exclude_if:discount_type,none', 'bail', 'required', PaymentAmount::positiveRule()],
+            'discount_reason' => ['exclude_if:discount_type,none', 'required', 'string', 'max:180']];
+    }
+
+    public function setDraftDiscount(int $branch, int $id, int $actor, array $input): object
+    {
+        return $this->inBranch($branch, function () use ($branch, $id, $actor, $input) {
+            $invoice = $this->invoice($branch, $id);
+            $this->assertCanonical($invoice);
+            abort_unless($invoice->state === 'draft' && $invoice->move_id === null, 409, 'الخصم اليدوي متاح في المسودة فقط.');
+            $charges = [];
+            foreach (json_decode($invoice->print_lines ?? '', true) ?? [] as $line) {
+                $charges[$line['kind']] = PaymentAmount::cents($line['amount']);
+            }
+            if (! isset($charges['tuition'])) {
+                $this->invalid('discount_value', 'لا توجد رسوم دراسية مثبتة في المسودة يمكن تطبيق الخصم عليها.');
+            }
+            $tuition = $charges['tuition'];
+            $transport = $charges['transport'] ?? 0;
+            $type = $input['discount_type'];
+            $value = $type === 'none' ? 0 : PaymentAmount::cents($input['discount_value']);
+            if ($value === null || ($type === 'percent' && $value > 10000) || ($type === 'fixed' && $value > $tuition)) {
+                $this->invalid('discount_value', 'الخصم لا يتجاوز ١٠٠٪ أو مبلغ الرسوم الدراسية.');
+            }
+            $discount = $type === 'percent' ? intdiv($tuition * $value + 5000, 10000) : $value;
+            $priorTax = FinanceControlAccount::invoiceTaxCents($invoice);
+            $taxRate = PaymentAmount::cents($invoice->base_invoice_tax_rate ?? 0);
+            if ($invoice->base_invoice_tax_rate === null && $priorTax > 0) {
+                $this->invalid('discount_value', 'أعد إعداد المسودة القديمة الخاضعة للضريبة أولاً؛ نسبة الإصدار الأصلية غير مثبتة.');
+            }
+            $newTax = intdiv(($tuition + $transport - $discount) * $taxRate + 5000, 10000);
+            $gross = $this->amount(PaymentAmount::cents($invoice->gross_amount) - $priorTax + $newTax);
+            $net = $this->amount($gross - $discount);
+            if ($net <= $newTax) {
+                $this->invalid('discount_value', 'يلزم صافي رسوم موجب بعد الخصم لترحيل الفاتورة.');
+            }
+            $reason = $type === 'none' ? null : trim($input['discount_reason']);
+            DB::table('invoices')->where('id', $id)->update([
+                'discount_amount' => PaymentAmount::decimal($discount), 'invoice_tax_amount' => PaymentAmount::decimal($newTax),
+                'gross_amount' => PaymentAmount::decimal($gross), 'net_amount' => PaymentAmount::decimal($net),
+                'manual_discount_type' => $type, 'manual_discount_value' => $type === 'none' ? null : PaymentAmount::decimal($value),
+                'manual_discount_reason' => $reason, 'base_invoice_tax_rate' => PaymentAmount::decimal($taxRate),
+                'print_lines' => InvoicePrintMetadata::snapshotLines(['tuition' => PaymentAmount::decimal($tuition),
+                    'transport' => $transport ? PaymentAmount::decimal($transport) : null, 'vat' => $newTax ? PaymentAmount::decimal($newTax) : null]),
+                'updated_at' => now(),
+            ]);
+            $this->audit($branch, $actor, 'annual_invoice_manual_discount_set', $id, ['type' => $type, 'value' => $value, 'discount_cents' => $discount, 'reason' => $reason]);
             return $this->invoice($branch, $id);
         });
     }
@@ -207,6 +264,9 @@ final class AnnualInvoiceService
         abort_unless($invoice->state === 'draft' && $invoice->move_id === null, 409, 'الفاتورة ليست مسودة قابلة للترحيل.');
         $branch = (int) $invoice->branch_id;
         $tax = FinanceControlAccount::invoiceTaxCents($invoice);
+        if (PaymentAmount::cents($invoice->discount_amount) > 0 && $invoice->manual_discount_type === null) {
+            $this->invalid('discount_value', 'تتضمن هذه المسودة خصماً تلقائياً قديماً. اختر بلا خصم أو اعتمد خصماً يدوياً قبل الترحيل.');
+        }
         if ($tax > 0 && ! FinancialSettingService::resolveForBranch($branch)['invoice_tax_enabled']) {
             $this->invalid('invoice_tax_amount', 'سياسة الضريبة غير مفعّلة الآن لهذا الفرع. راجع مسودة الفاتورة قبل اعتمادها.');
         }
@@ -219,6 +279,7 @@ final class AnnualInvoiceService
         DB::table('annual_invoice_items')->where('invoice_id', $invoice->id)->where('kind', 'draft')->update(['kind' => 'initial', 'move_id' => $move]);
         DB::table('invoices')->where('id', $invoice->id)->update([
             'state' => 'posted', 'move_id' => $move, 'issued_by_name' => InvoicePrintMetadata::cleanText($name), 'updated_at' => now(),
+            'staff_sibling_stages' => app(SiblingPresence::class)->staffInvoiceSnapshot((int) $invoice->student_id),
         ]);
         $this->audit($branch, $actor, 'invoice_created', (int) $invoice->id, ['invoice_number' => $invoice->invoice_number, 'net_amount' => $invoice->net_amount, 'move_id' => $move]);
 
