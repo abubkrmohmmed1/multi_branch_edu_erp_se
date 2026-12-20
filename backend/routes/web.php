@@ -34,6 +34,22 @@ Route::prefix('admin')->middleware('audit.mutation')->group(function () {
     Route::post('/branches', [AdminDashboardController::class, 'storeBranch']);
 
     Route::get('/finance', [AdminDashboardController::class, 'finance']);
+    Route::prefix('finance/expenses')->name('admin.expenses.')->group(function () {
+        Route::get('/', [AdminDashboardController::class, 'operatingExpenses'])->name('index');
+        Route::post('/vendors', [AdminDashboardController::class, 'storeOperatingVendor'])->name('vendor');
+        Route::get('/new', [AdminDashboardController::class, 'operatingExpenseForm'])->name('new');
+        Route::post('/', [AdminDashboardController::class, 'saveOperatingExpense'])->name('create');
+        Route::get('/bank-debits', [AdminDashboardController::class, 'operatingBankDebits'])->name('bank');
+        Route::post('/bank-debits', [AdminDashboardController::class, 'storeOperatingBankDebit'])->name('bank.create');
+        Route::post('/bank-debits/{id}/discard', [AdminDashboardController::class, 'storeOperatingBankDebit'])->whereNumber('id')->name('bank.discard');
+        Route::get('/bank-debits/{id}/evidence', [AdminDashboardController::class, 'operatingDebitEvidence'])->whereNumber('id')->name('bank.evidence');
+        Route::get('/{id}', [AdminDashboardController::class, 'showOperatingExpense'])->whereNumber('id')->name('show');
+        Route::get('/{id}/edit', [AdminDashboardController::class, 'operatingExpenseForm'])->whereNumber('id')->name('edit');
+        Route::post('/{id}/edit', [AdminDashboardController::class, 'saveOperatingExpense'])->whereNumber('id')->name('update');
+        Route::get('/{id}/evidence/{payment?}', [AdminDashboardController::class, 'operatingExpenseEvidence'])->whereNumber(['id', 'payment'])->name('evidence');
+        Route::post('/{id}/{action}', [AdminDashboardController::class, 'actOnOperatingExpense'])->whereNumber('id')
+            ->whereIn('action', ['submit', 'discard', 'return', 'approve', 'pay', 'bank-confirm', 'bank-discard', 'reverse'])->name('act');
+    });
     Route::get('/finance/other-revenue', [AdminDashboardController::class, 'otherRevenue'])->name('admin.other-revenue.index');
     Route::post('/finance/other-revenue', [AdminDashboardController::class, 'createOtherRevenue'])->name('admin.other-revenue.create');
     Route::get('/finance/other-revenue/categories', [AdminDashboardController::class, 'otherRevenueCategories'])->name('admin.other-revenue.categories');
