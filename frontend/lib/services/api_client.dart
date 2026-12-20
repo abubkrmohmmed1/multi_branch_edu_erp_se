@@ -3,6 +3,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
+class AdmissionApiError implements Exception {
+  const AdmissionApiError(this.statusCode, this.message);
+
+  final int statusCode;
+  final String message;
+}
+
 class ApiClient {
   ApiClient._();
   static final ApiClient instance = ApiClient._();
@@ -301,13 +308,74 @@ class ApiClient {
     throw Exception('تعذر جلب الطلاب');
   }
 
-  Future<Map<String, dynamic>> admitStudent(Map<String, dynamic> payload) async {
-    final res = await http
-        .post(Uri.parse('$baseUrl/students'), headers: _headers, body: jsonEncode(payload))
-        .timeout(const Duration(seconds: 6));
-    final decoded = jsonDecode(res.body) as Map<String, dynamic>;
-    if (res.statusCode == 201 || res.statusCode == 200) return decoded;
-    throw Exception(decoded['message'] ?? 'تعذر تسجيل الطالب');
+  Future<List<String>> fetchAdmissionGrades(int branch) async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/admissions/grades').replace(queryParameters: {'branch_id': '$branch'}),
+      headers: _headers,
+    ).timeout(const Duration(seconds: 6));
+    final body = _admissionResponse(response, 'تعذر جلب الصفوف الدراسية.');
+    return List<String>.from(body['data'] as List);
+  }
+
+  Future<List<Map<String, dynamic>>> searchAdmissionGuardians({
+    required int branch,
+    required String kind,
+    required String query,
+    required String country,
+  }) async {
+    final body = await _postAdmission('/admissions/guardian-search', {
+      'branch_id': branch, 'kind': kind, 'query': query, 'country': country,
+    }, 'تعذر البحث عن ولي الأمر.');
+    return List<Map<String, dynamic>>.from(body['data'] as List);
+  }
+
+  Future<bool> previewAdmissionSiblings({
+    required int branch,
+    required String relationship,
+    required String token,
+  }) async {
+    final body = await _postAdmission('/admissions/sibling-preview', {
+      'branch_id': branch, 'relationship': relationship, 'token': token,
+    }, 'تعذر التحقق من وجود إخوة.');
+    return body['has_siblings'] as bool;
+  }
+
+  Future<Map<String, dynamic>> admitStudent(Map<String, dynamic> payload) =>
+      _postAdmission('/students', payload, 'تعذر تسجيل الطالب.');
+
+  Future<Map<String, dynamic>> _postAdmission(
+    String path, Map<String, dynamic> payload, String fallback,
+  ) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(payload),
+    ).timeout(const Duration(seconds: 12));
+    return _admissionResponse(response, fallback);
+  }
+
+  Map<String, dynamic> _admissionResponse(http.Response response, String fallback) {
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+      throw const FormatException('Invalid admissions response');
+    }
+    String message = fallback;
+    if (response.statusCode == 422) {
+      final body = _decodeJsonMap(response);
+      final errors = body['errors'];
+      if (errors is Map) {
+        final first = errors.values.whereType<List>().expand((x) => x.whereType<String>()).firstOrNull;
+        message = first ?? fallback;
+      } else if (body['message'] is String) {
+        message = body['message'] as String;
+      }
+    } else if (response.statusCode == 429) {
+      message = 'تمهل قليلاً ثم حاول مرة أخرى.';
+    } else if (response.statusCode == 401 || response.statusCode == 403) {
+      message = 'تحقق من تسجيل الدخول وصلاحية التسجيل في هذا الفرع.';
+    } else if (response.statusCode == 404) {
+      message = 'ميزة التسجيل الجديدة غير متاحة على الخادم حالياً.';
+    }
+    throw AdmissionApiError(response.statusCode, message);
   }
 
   Future<Map<String, dynamic>> resetStudentPortalAccounts(int studentId, {bool resetPasswords = true}) async {
