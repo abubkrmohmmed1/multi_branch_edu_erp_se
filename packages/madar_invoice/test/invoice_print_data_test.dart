@@ -43,6 +43,85 @@ void main() {
         isNull);
   });
 
+  test('leaves old invoices and drafts without an issuer, with no fallbacks',
+      () {
+    final legacy = InvoicePrintData.fromInvoice({
+      'invoice_number': 'LEGACY',
+      'state': 'posted',
+      'issued_by_name': '  ',
+      'created_by_name': 'Draft creator',
+      'approved_by_name': 'Separate approver',
+      'collected_by_name': 'Payment collector',
+    });
+    expect(legacy.issuer, isNull);
+    expect(
+        InvoicePrintData.fromInvoice({'issued_by_name': 123}).issuer, isNull);
+    expect(
+        InvoicePrintData.fromInvoice({
+          'state': 'draft',
+          'issued_by_name': 'A name on a draft is not a posted issuer',
+        }).issuer,
+        isNull);
+    expect(
+        InvoicePrintData.fromInvoice({
+          'state': 'cancel',
+          'issued_by_name': '  سارة أحمد إبراهيم  ',
+        }).issuer,
+        'سارة أحمد إبراهيم');
+  });
+
+  test('renders issuer in both languages, old invoices, and unsigned drafts',
+      () async {
+    final regular = ByteData.sublistView(
+        File('assets/NotoSansArabic-Regular.ttf').readAsBytesSync());
+    final bold = ByteData.sublistView(
+        File('assets/NotoSansArabic-Bold.ttf').readAsBytesSync());
+    final cases = {
+      'posted': ('posted', 'ندى أحمد عبد الله'),
+      'legacy': ('posted', null),
+      'draft': ('draft', 'A name on a draft is not a posted issuer'),
+      'long-name': (
+        'posted',
+        'مريم نور الدين عبد الرحمن أحمد عبد اللطيف عبد القادر عبد الله الأمين محمد عثمان عبد الوهاب',
+      ),
+    };
+    final samples = Platform.environment['INVOICE_ISSUER_SAMPLE_DIR'];
+    for (final entry in cases.entries) {
+      final (state, name) = entry.value;
+      final invoice = InvoicePrintData.fromInvoice({
+        'invoice_number': 'INV-SYNTHETIC-${entry.key}',
+        'state': state,
+        'status': 'unpaid',
+        'created_at': '2026-12-18',
+        'currency_code': 'SDG',
+        'gross_amount': '60000.00',
+        'net_amount': '60000.00',
+        'paid_amount': '0.00',
+        if (name != null) 'issued_by_name': name,
+        if (entry.key != 'legacy')
+          'print_lines': [
+            {'kind': 'tuition', 'amount': '60000.00'}
+          ],
+        'print_contact': {
+          'address': 'شارع المدرسة',
+          'phones': ['+249 000 000 000'],
+          'social_links': ['https://example.invalid/school'],
+        },
+      }, institution: 'مدرسة تجريبية', student: 'محمد علي');
+      expect(invoice.issuer, state == 'draft' ? null : name);
+      for (final arabic in [true, false]) {
+        final pdf = await buildInvoicePdf(invoice,
+            arabic: arabic, regularFont: regular, boldFont: bold);
+        expect(RegExp(r'/Type\s*/Page\b').allMatches(latin1.decode(pdf)),
+            hasLength(1));
+        if (samples != null) {
+          final language = arabic ? 'ar' : 'en';
+          File('$samples/${entry.key}-$language.pdf').writeAsBytesSync(pdf);
+        }
+      }
+    }
+  });
+
   test('uses only a complete recorded fee snapshot and keeps exact cents', () {
     final invoice = InvoicePrintData.fromInvoice({
       'print_lines': [

@@ -14,8 +14,7 @@ class InvoicePrintData {
       this.logoSource,
       String? address,
       List<String>? phones,
-      List<String>? socialLinks,
-      String? issuer})
+      List<String>? socialLinks})
       : number = _clean(invoice['invoice_number']) ?? '',
         institution = _clean(institution),
         address = _clean(address ?? _contact(invoice, 'address')),
@@ -23,7 +22,11 @@ class InvoicePrintData {
             List.unmodifiable(phones ?? _strings(_contact(invoice, 'phones'))),
         socialLinks = List.unmodifiable(
             socialLinks ?? _strings(_contact(invoice, 'social_links'))),
-        issuer = _clean(issuer ?? invoice['issued_by_name']),
+        // This is the recorded issuer, not the current viewer or payment actor.
+        issuer =
+            invoice['state'] != 'draft' && invoice['issued_by_name'] is String
+                ? _clean(invoice['issued_by_name'])
+                : null,
         student = _clean(student ?? invoice['student_name']),
         branch = _clean(invoice['branch_name']) ?? _clean(branch),
         year = _clean(invoice['academic_year']),
@@ -665,13 +668,24 @@ Future<Uint8List> buildInvoicePdf(
       pw.SizedBox(height: 22),
       pw.Align(
         alignment: arabic ? pw.Alignment.centerLeft : pw.Alignment.centerRight,
-        child: pw.SizedBox(
-            width: 151,
-            child: pw.Row(children: [
-              text(t('يعتمد:', 'Approved by:'), size: 10, heavy: true),
+        child: pw.ConstrainedBox(
+          constraints: const pw.BoxConstraints(maxWidth: 285),
+          child: pw.Row(
+            mainAxisSize: pw.MainAxisSize.min,
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              text(t('المحاسب المُصدِر:', 'Issued by:'), size: 10, heavy: true),
               pw.SizedBox(width: 7),
-              pw.Expanded(child: pw.Container(height: 1, color: rule)),
-            ])),
+              pw.Flexible(
+                child: text(
+                  singleLine(invoice.issuer ?? unset),
+                  size: 10,
+                  color: invoice.issuer == null ? muted : ink,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     ],
   ));
