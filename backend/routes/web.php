@@ -34,6 +34,8 @@ Route::prefix('admin')->middleware('audit.mutation')->group(function () {
     Route::post('/branches', [AdminDashboardController::class, 'storeBranch']);
 
     Route::get('/finance', [AdminDashboardController::class, 'finance']);
+    Route::get('/finance/invoice-tax', [AdminDashboardController::class, 'showInvoiceTax'])->name('admin.invoice-tax');
+    Route::post('/finance/invoice-tax', [AdminDashboardController::class, 'saveInvoiceTax'])->name('admin.invoice-tax.save');
     Route::prefix('finance/expenses')->name('admin.expenses.')->group(function () {
         Route::get('/', [AdminDashboardController::class, 'operatingExpenses'])->name('index');
         Route::post('/vendors', [AdminDashboardController::class, 'storeOperatingVendor'])->name('vendor');
