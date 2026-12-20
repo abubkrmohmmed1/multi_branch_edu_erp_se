@@ -152,7 +152,7 @@
         function select(next, row) {
             mode.value=next; token.value=row?.token || ''; results.replaceChildren(); clearPreview();
             if (next === 'existing') phone.value='';
-            status.textContent=row ? `تم اختيار ${row.name}. راجع الصلة قبل الحفظ.` : next === 'new' ? 'سُيسجّل ملف جديد بعد إعادة فحص الرقم الوطني.' : next === 'unavailable' ? 'حيتسجل إن البيانات ما متوفرة، مع السبب' : '';
+            status.textContent=row ? `تم اختيار ${row.name}. راجع الصلة قبل الحفظ.` : next === 'new' ? 'سُيسجّل ملف جديد بعد إعادة فحص الرقم الوطني.' : '';
             sync();
             if(row && token.value) {
                 hasSiblings='pending'; updateSibling(); siblingReq=new AbortController();
