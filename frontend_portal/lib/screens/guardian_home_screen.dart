@@ -9,6 +9,7 @@ import '../services/portal_api_client.dart';
 import '../theme/app_theme.dart';
 import '../utils/invoice_amount.dart';
 import '../widgets/institution_logo.dart';
+import '../widgets/published_results_panel.dart';
 import '../widgets/guardian_invoice_card.dart';
 import 'portal_login_screen.dart';
 
@@ -26,6 +27,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
   List<Map<String, dynamic>> _invoices = [];
   List<Map<String, dynamic>> _attendances = [];
   List<Map<String, dynamic>> _grades = [];
+  List<Map<String, dynamic>> _publishedResults = [];
   List<Map<String, dynamic>> _behaviors = [];
   List<Map<String, dynamic>> _notices = [];
   bool _loading = true;
@@ -64,6 +66,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
           _grades = List<Map<String, dynamic>>.from(
             data['grades'] as List? ?? [],
           );
+          _publishedResults = List<Map<String, dynamic>>.from(data['published_results'] as List? ?? []);
           _behaviors = List<Map<String, dynamic>>.from(
             data['behaviors'] as List? ?? [],
           );
@@ -379,6 +382,12 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
               ],
             )
           else ...[
+            if (_tabIndex == 2)
+              IconButton(
+                tooltip: tr(context, 'تحديث النتائج', 'Refresh results'),
+                onPressed: _loading ? null : _load,
+                icon: const Icon(Icons.refresh),
+              ),
             IconButton(
               tooltip: tr(context, 'اللغة والمظهر', 'Language and appearance'),
               onPressed: _openPreferences,
@@ -566,7 +575,9 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                       ],
                     ],
                     if (_tabIndex == 2) ...[
-                  Text(tr(context, 'الدرجات (${childGrades.length})', 'Grades (${childGrades.length})'), style: Theme.of(context).textTheme.titleMedium),
+                  PublishedResultsPanel(rows: _publishedResults.where((r) => selectedId != null && r['student_id'].toString() == selectedId.toString()).toList()),
+                  const SizedBox(height: 16),
+                  Text(tr(context, 'درجات سابقة (${childGrades.length})', 'Previous grades (${childGrades.length})'), style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   ...childGrades.map((g) => Card(
                         child: ListTile(
