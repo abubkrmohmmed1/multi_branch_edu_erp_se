@@ -30,6 +30,8 @@ Route::prefix('admin')->middleware('audit.mutation')->group(function () {
     Route::post('/branch-switch', [AdminDashboardController::class, 'switchBranch']);
     Route::get('/', [AdminDashboardController::class, 'overview']);
 
+    Route::get('/academic-enrollment', [AdminDashboardController::class, 'academicWorkspace'])->name('admin.academic');
+    Route::post('/academic-enrollment/{action}', [AdminDashboardController::class, 'academicChange'])->name('admin.academic.change');
     Route::get('/admissions', [AdminDashboardController::class, 'admissions'])->name('admin.admissions');
     Route::post('/admissions', [AdminDashboardController::class, 'storeAdmission'])->name('admin.admissions.store');
     Route::post('/admissions/guardian-search', [AdminDashboardController::class, 'admissionSearch'])->name('admin.admissions.search');
