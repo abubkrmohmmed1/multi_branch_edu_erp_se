@@ -48,7 +48,7 @@ class AiVisualsAdvisorAndReceiptsTest extends TestCase
         config(['queue.default' => 'sync']);
         $this->enableAiViaProvider();
 
-        $teacherToken = $this->loginAs('teacher@madar.edu');
+        $supervisorToken = $this->loginAs('supervisor@madar.edu');
         $studentToken = $this->loginAs('student@madar.edu');
 
         Http::swap(new HttpFactory());
@@ -81,7 +81,7 @@ class AiVisualsAdvisorAndReceiptsTest extends TestCase
             ], 200),
         ]);
 
-        $genRes = $this->withToken($teacherToken)->postJson('/api/v1/ai/generate', [
+        $genRes = $this->withToken($supervisorToken)->postJson('/api/v1/ai/generate', [
             'course_id' => 1,
             'action_type' => 'visual_diagram',
             'source_text' => 'تشرح دورة الماء في الطبيعة عمليات التبخر والتكثف والهطول بشكل مستمر.',
@@ -95,13 +95,13 @@ class AiVisualsAdvisorAndReceiptsTest extends TestCase
             ->assertJsonCount(0, 'courses.0.visual_assets');
 
         // Teacher approves with edited title & caption_ar
-        $this->withToken($teacherToken)->postJson("/api/v1/ai/generations/{$genId}/approve", [
+        $this->withToken($supervisorToken)->postJson("/api/v1/ai/generations/{$genId}/approve", [
             'title' => 'مخطط دورة الماء المعدل',
             'caption_ar' => 'وصف معتمد من المعلم للطلاب.',
         ])->assertStatus(200)->assertJsonPath('status', 'approved');
 
         // Staff course visuals endpoint returns it
-        $this->withToken($teacherToken)->getJson('/api/v1/courses/1/visuals')
+        $this->withToken($supervisorToken)->getJson('/api/v1/courses/1/visuals')
             ->assertStatus(200)
             ->assertJsonPath('data.0.title', 'مخطط دورة الماء المعدل')
             ->assertJsonPath('data.0.caption_ar', 'وصف معتمد من المعلم للطلاب.')

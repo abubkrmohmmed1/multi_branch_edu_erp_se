@@ -180,7 +180,7 @@ class SetupPermissionsAndHrTest extends TestCase
             'barcode' => $empCode,
         ])->assertStatus(201)->assertJsonPath('action', 'check_out')->assertJsonPath('method', 'barcode');
 
-        // Employee created with login defaults to '123' and requires password change on first login
+        // New staff account requires activation with its own invitation code.
         $loginEmpRes = $this->withToken($hrToken)->postJson('/api/v1/employees', [
             'branch_id' => 1,
             'full_name' => 'أ. سامي الطيب',
@@ -193,19 +193,19 @@ class SetupPermissionsAndHrTest extends TestCase
             'hire_date' => '2026-09-05',
             'create_login' => true,
         ])->assertStatus(201)
-            ->assertJsonPath('initial_password', '123')
+            ->assertJsonMissingPath('initial_password')
             ->assertJsonPath('must_change_password', true);
 
         $firstLogin = $this->postJson('/api/v1/auth/login', [
             'email' => 'sami.tayeb@madar.edu',
-            'password' => '123',
+            'password' => $loginEmpRes->json('invitation_code'),
         ])->assertStatus(200)
             ->assertJsonPath('user.must_change_password', true);
 
         $empToken = $firstLogin->json('token');
 
         $this->withToken($empToken)->postJson('/api/v1/auth/change-password', [
-            'current_password' => '123',
+            'current_password' => $loginEmpRes->json('invitation_code'),
             'new_password' => 'SamiSecure#2026',
             'new_password_confirmation' => 'SamiSecure#2026',
         ])->assertStatus(200)

@@ -75,7 +75,7 @@ class AdminWebDashboardTest extends TestCase
     {
         $this->seed(InitialErpSeeder::class);
 
-        // Teacher logs into /admin -> should only see overview + courses/AI, NOT finance/hr/institution/audit_logs
+        // Teacher without a current assignment sees the empty workspace, not legacy modules.
         $this->post('/admin/login', [
             'email' => 'teacher@madar.edu',
             'password' => 'password123',
@@ -83,16 +83,17 @@ class AdminWebDashboardTest extends TestCase
 
         $this->get('/admin')
             ->assertOk()
-            ->assertSee('مساحة عمل المعلم')
-            ->assertSee('/admin/courses', false)
+            ->assertSee('مساحة المعلم')
+            ->assertSee('لسه ما اتسند ليك أي فصل أو مادة')
+            ->assertDontSee('/admin/courses', false)
             ->assertDontSee('/admin/finance', false)
             ->assertDontSee('/admin/hr', false)
             ->assertDontSee('/admin/institution', false)
             ->assertDontSee('/admin/audit-logs', false);
 
-        $this->get('/admin/finance')->assertRedirect('/admin');
-        $this->get('/admin/institution')->assertRedirect('/admin');
-        $this->get('/admin/courses')->assertOk();
+        $this->get('/admin/finance')->assertForbidden();
+        $this->get('/admin/institution')->assertForbidden();
+        $this->get('/admin/courses')->assertForbidden();
     }
 
     public function test_branch_isolation_and_payment_notice_approval_from_web_admin(): void

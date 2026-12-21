@@ -37,11 +37,11 @@ class MediaAndAssignmentsTest extends TestCase
         Storage::fake('local');
         $this->seed(InitialErpSeeder::class);
 
-        $teacherToken = $this->loginAs('teacher@madar.edu');
+        $supervisorToken = $this->loginAs('supervisor@madar.edu');
         $studentToken = $this->loginAs('student@madar.edu');
         $guardianToken = $this->loginAs('guardian@madar.edu');
 
-        $uploadRes = $this->withToken($teacherToken)->postJson('/api/v1/courses/1/materials', [
+        $uploadRes = $this->withToken($supervisorToken)->postJson('/api/v1/courses/1/materials', [
             'title' => 'ملخص التفاضل',
             'file_name' => 'calculus-summary.pdf',
             'pdf_base64' => $this->samplePdfBase64('COURSE-MAT'),
@@ -98,11 +98,11 @@ class MediaAndAssignmentsTest extends TestCase
         Storage::fake('local');
         $this->seed(InitialErpSeeder::class);
 
-        $teacherToken = $this->loginAs('teacher@madar.edu');
+        $supervisorToken = $this->loginAs('supervisor@madar.edu');
         $studentToken = $this->loginAs('student@madar.edu');
 
         // Reject invalid magic bytes
-        $this->withToken($teacherToken)->postJson('/api/v1/courses/1/assignments', [
+        $this->withToken($supervisorToken)->postJson('/api/v1/courses/1/assignments', [
             'title' => 'واجب مرفوض',
             'due_date' => '2026-12-10',
             'attachment_base64' => base64_encode('not-a-valid-pdf-or-image'),
@@ -110,7 +110,7 @@ class MediaAndAssignmentsTest extends TestCase
         ])->assertStatus(422);
 
         // Teacher creates assignment with valid PNG attachment
-        $assignRes = $this->withToken($teacherToken)->postJson('/api/v1/courses/1/assignments', [
+        $assignRes = $this->withToken($supervisorToken)->postJson('/api/v1/courses/1/assignments', [
             'title' => 'واجب التكامل المحدد',
             'description' => 'حل التمارين المرفقة',
             'due_date' => '2026-12-12',
@@ -124,14 +124,14 @@ class MediaAndAssignmentsTest extends TestCase
         $assignmentId = (int) $assignRes->json('id');
 
         // Staff index includes attachment metadata and submission_count = 0
-        $this->withToken($teacherToken)->getJson('/api/v1/courses')
+        $this->withToken($supervisorToken)->getJson('/api/v1/courses')
             ->assertStatus(200)
             ->assertJsonPath('data.0.assignments.0.has_attachment', true)
             ->assertJsonPath('data.0.assignments.0.attachment_name', 'worksheet.png')
             ->assertJsonPath('data.0.assignments.0.submission_count', 0);
 
         // Staff downloads assignment attachment
-        $staffAtt = $this->withToken($teacherToken)
+        $staffAtt = $this->withToken($supervisorToken)
             ->get("/api/v1/courses/1/assignments/{$assignmentId}/attachment");
         $staffAtt->assertStatus(200);
         $this->assertStringContainsString('image/png', (string) $staffAtt->headers->get('Content-Type'));
@@ -167,7 +167,7 @@ class MediaAndAssignmentsTest extends TestCase
             ->assertJsonPath('notes', 'تحديث الملاحظات بعد المراجعة.');
 
         // Teacher lists submissions
-        $this->withToken($teacherToken)->getJson("/api/v1/courses/1/assignments/{$assignmentId}/submissions")
+        $this->withToken($supervisorToken)->getJson("/api/v1/courses/1/assignments/{$assignmentId}/submissions")
             ->assertStatus(200)
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.academic_code', 'STU-26-1001')
@@ -175,7 +175,7 @@ class MediaAndAssignmentsTest extends TestCase
             ->assertJsonPath('data.0.file_name', 'yasmin-solution.pdf');
 
         // Teacher downloads student submission file
-        $subDl = $this->withToken($teacherToken)
+        $subDl = $this->withToken($supervisorToken)
             ->get("/api/v1/courses/1/assignments/{$assignmentId}/submissions/{$submissionId}/download");
         $subDl->assertStatus(200);
         $this->assertStringContainsString('application/pdf', (string) $subDl->headers->get('Content-Type'));
