@@ -250,6 +250,31 @@ class ApiClient {
   Future<Map<String, dynamic>> fetchCoverLesson(int slot, String date) => _fetchTeacher('/teacher/cover/lessons/$slot/$date');
   Future<void> saveCoverLesson(int slot, String date, Map<String, dynamic> payload) => _writeResult('/teacher/cover/lessons/$slot/$date',payload);
 
+  String _learningPath(int section, int subject) => '/teacher/sections/$section/subjects/$subject/learning';
+
+  Future<Map<String, dynamic>> classroomTeacher(int section, int subject, {int? post, bool reviews = false, int page = 1}) => _fetchTeacher(Uri(path: '${_learningPath(section, subject)}${post == null ? '' : '/$post'}${reviews ? '/submissions' : ''}', queryParameters: {'page': '$page'}).toString());
+
+  Future<Map<String, dynamic>> writeClassroomTeacher(int section, int subject, Map<String, dynamic> payload, {int? post, bool publish = false, int? submission}) async {
+    final path = '${_learningPath(section, subject)}${post == null ? '' : '/$post'}${publish ? '/publish' : ''}${submission == null ? '' : '/submissions/$submission'}';
+    final response = await http.post(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(payload)).timeout(const Duration(seconds: 30));
+    final data = _decodeJsonMap(response);
+    if (response.statusCode == 200 || response.statusCode == 201) return data;
+    final errors = data['errors'];
+    if (errors is Map && errors.isNotEmpty && errors.values.first is List && (errors.values.first as List).isNotEmpty) {
+      throw Exception((errors.values.first as List).first);
+    }
+    throw Exception(data['message'] ?? 'تعذر حفظ المحتوى.');
+  }
+
+  Future<Uint8List> classroomTeacherFile(int section, int subject, int post, {int? submission}) async {
+    final path = '${_learningPath(section, subject)}/$post${submission == null ? '' : '/submissions/$submission'}/file';
+    final response = await http.get(Uri.parse('$baseUrl$path'), headers: _headers).timeout(const Duration(seconds: 30));
+    if (response.statusCode == 200) return response.bodyBytes;
+    throw Exception('تعذر تنزيل المرفق.');
+  }
+
+  Future<Map<String, dynamic>> classroomLog({int? branch, int page = 1}) => _fetchTeacher(Uri(path: '/academic-learning/log', queryParameters: {if (branch != null) 'branch': '$branch', 'page': '$page'}).toString());
+
   String _teacherResultsPath(int section, int subject) => '/teacher/sections/$section/subjects/$subject/results';
   Future<Map<String, dynamic>> fetchTeacherResults(int section, int subject) => _fetchTeacher(_teacherResultsPath(section, subject));
   Future<int> createResultAssessment(int section, int subject, Map<String, dynamic> payload) async =>
