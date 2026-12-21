@@ -73,7 +73,8 @@ final class TeacherWorkspace
             'tools' => ['roster' => $sections !== [] && in_array('students.view', $permissions, true)]
                 + TeacherTools::visibility($permissions, $sections !== [])
                 + ['schedule' => $sections !== [] && in_array('timetable.manage', $permissions, true),
-                    'results' => $sections !== [] && in_array('exams.manage', $permissions, true)],
+                    'results' => $sections !== [] && in_array('exams.manage', $permissions, true),
+                    'learning' => $sections !== [] && in_array('courses.manage', $permissions, true) && (PermissionCatalog::addonFeatures()['courses'] ?? false)],
         ];
     }
 
