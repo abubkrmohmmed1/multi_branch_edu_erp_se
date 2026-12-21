@@ -40,11 +40,11 @@ class AiAssistantAndEdosTest extends TestCase
         Cache::flush();
         config(['queue.default' => 'sync']);
 
-        $teacherToken = $this->loginAs('teacher@madar.edu');
+        $supervisorToken = $this->loginAs('supervisor@madar.edu');
         $studentToken = $this->loginAs('student@madar.edu');
 
         // Disabled by default -> 403
-        $this->withToken($teacherToken)->postJson('/api/v1/ai/generate', [
+        $this->withToken($supervisorToken)->postJson('/api/v1/ai/generate', [
             'course_id' => 1,
             'action_type' => 'flashcards',
             'source_text' => str_repeat('شرح درس النهايات والاتصال في التفاضل. ', 2),
@@ -63,7 +63,7 @@ class AiAssistantAndEdosTest extends TestCase
         // Input longer than maxChars (500) -> 422 before touching Gemini API
         Http::swap(new HttpFactory());
         Http::preventStrayRequests();
-        $this->withToken($teacherToken)->postJson('/api/v1/ai/generate', [
+        $this->withToken($supervisorToken)->postJson('/api/v1/ai/generate', [
             'course_id' => 1,
             'action_type' => 'flashcards',
             'source_text' => str_repeat('أ', 550),
@@ -97,7 +97,7 @@ class AiAssistantAndEdosTest extends TestCase
 
         $sourceText = 'درس النهايات والاتصال: تقترب الدالة ق(س) من ل كلما اقتربت س من أ دون اشتراط تساويها.';
 
-        $genRes = $this->withToken($teacherToken)->postJson('/api/v1/ai/generate', [
+        $genRes = $this->withToken($supervisorToken)->postJson('/api/v1/ai/generate', [
             'course_id' => 1,
             'action_type' => 'flashcards',
             'source_text' => $sourceText,
@@ -118,7 +118,7 @@ class AiAssistantAndEdosTest extends TestCase
             ->assertJsonCount(0, 'courses.0.flashcards');
 
         // Repeat identical request -> served from Generate-Once DB Cache with 0 new external calls
-        $this->withToken($teacherToken)->postJson('/api/v1/ai/generate', [
+        $this->withToken($supervisorToken)->postJson('/api/v1/ai/generate', [
             'course_id' => 1,
             'action_type' => 'flashcards',
             'source_text' => $sourceText,
@@ -127,7 +127,7 @@ class AiAssistantAndEdosTest extends TestCase
         Http::assertSentCount(1);
 
         // Teacher approves draft -> flashcards become visible to Student
-        $this->withToken($teacherToken)->postJson("/api/v1/ai/generations/{$genId}/approve")
+        $this->withToken($supervisorToken)->postJson("/api/v1/ai/generations/{$genId}/approve")
             ->assertStatus(200)
             ->assertJsonPath('applied_count', 2);
 
@@ -137,7 +137,7 @@ class AiAssistantAndEdosTest extends TestCase
 
         // Upload a Course PDF and run AI Exam Question generation directly on the PDF
         $pdfBytes = "%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF";
-        $matId = $this->withToken($teacherToken)->postJson('/api/v1/courses/1/materials', [
+        $matId = $this->withToken($supervisorToken)->postJson('/api/v1/courses/1/materials', [
             'title' => 'مذكرة التفاضل PDF',
             'file_name' => 'calculus.pdf',
             'pdf_base64' => base64_encode($pdfBytes),
@@ -164,7 +164,7 @@ class AiAssistantAndEdosTest extends TestCase
             ], 200),
         ]);
 
-        $this->withToken($teacherToken)->postJson('/api/v1/ai/generate', [
+        $this->withToken($supervisorToken)->postJson('/api/v1/ai/generate', [
             'course_id' => 1,
             'material_id' => $matId,
             'action_type' => 'exam_questions',
@@ -186,7 +186,7 @@ class AiAssistantAndEdosTest extends TestCase
         // Allow only 1 request per month
         $this->enableAiViaProvider(reqLimit: 1, maxChars: 2000);
         config(['services.gemini.api_key' => 'test-gemini-secret-key']);
-        $teacherToken = $this->loginAs('teacher@madar.edu');
+        $supervisorToken = $this->loginAs('supervisor@madar.edu');
 
         // Simulate 3 upstream failures -> refunds failed slot and trips Circuit Breaker
         Http::preventStrayRequests();
@@ -195,7 +195,7 @@ class AiAssistantAndEdosTest extends TestCase
         ]);
 
         for ($i = 1; $i <= 3; $i++) {
-            $this->withToken($teacherToken)->postJson('/api/v1/ai/generate', [
+            $this->withToken($supervisorToken)->postJson('/api/v1/ai/generate', [
                 'course_id' => 1,
                 'action_type' => 'divide_lessons',
                 'source_text' => "محتوى تجريبي مختلف رقم {$i} لاختبار قاطع الدائرة الكهربائية للذكاء الاصطناعي.",
@@ -207,7 +207,7 @@ class AiAssistantAndEdosTest extends TestCase
         // While circuit is open -> 503 immediately with 0 outbound HTTP calls
         Http::swap(new HttpFactory());
         Http::preventStrayRequests();
-        $this->withToken($teacherToken)->postJson('/api/v1/ai/generate', [
+        $this->withToken($supervisorToken)->postJson('/api/v1/ai/generate', [
             'course_id' => 1,
             'action_type' => 'divide_lessons',
             'source_text' => 'محتوى رابع يجب منعه فورا لأن قاطع الدائرة مفتوح لحماية الرصيد.',
@@ -250,7 +250,7 @@ class AiAssistantAndEdosTest extends TestCase
         config(['services.gemini.model' => 'gemini-3.8-flash']);
         $this->enableAiViaProvider(reqLimit: 5, maxChars: 2000);
 
-        $teacherToken = $this->loginAs('teacher@madar.edu');
+        $supervisorToken = $this->loginAs('supervisor@madar.edu');
 
         Http::swap(new HttpFactory());
         Http::preventStrayRequests();
@@ -264,7 +264,7 @@ class AiAssistantAndEdosTest extends TestCase
             ], 200),
         ]);
 
-        $this->withToken($teacherToken)->postJson('/api/v1/ai/generate', [
+        $this->withToken($supervisorToken)->postJson('/api/v1/ai/generate', [
             'course_id' => 1,
             'action_type' => 'lesson_summary',
             'source_text' => 'نص تجريبي لاختبار التحويل التلقائي عند انشغال النموذج الأساسي.',
@@ -281,12 +281,12 @@ class AiAssistantAndEdosTest extends TestCase
         config(['services.gemini.api_key' => 'test-gemini-secret-key']);
         $this->enableAiViaProvider(reqLimit: 20, maxChars: 4000);
 
-        $teacherToken = $this->loginAs('teacher@madar.edu');
+        $supervisorToken = $this->loginAs('supervisor@madar.edu');
         $studentToken = $this->loginAs('student@madar.edu');
         $guardianToken = $this->loginAs('guardian@madar.edu');
 
         // Create exam
-        $examId = $this->withToken($teacherToken)->postJson('/api/v1/exams', [
+        $examId = $this->withToken($supervisorToken)->postJson('/api/v1/exams', [
             'branch_id' => 1,
             'title' => 'امتحان النهايات الأول',
             'subject_name' => 'الرياضيات المتقدمة',
@@ -314,7 +314,7 @@ class AiAssistantAndEdosTest extends TestCase
             ], 200),
         ]);
 
-        $genId = $this->withToken($teacherToken)->postJson('/api/v1/ai/generate', [
+        $genId = $this->withToken($supervisorToken)->postJson('/api/v1/ai/generate', [
             'course_id' => 1,
             'action_type' => 'exam_questions',
             'source_text' => 'درس النهايات: تحليل الفرق بين مربعين لإيجاد نهاية الدوال الكسرية.',
@@ -322,26 +322,26 @@ class AiAssistantAndEdosTest extends TestCase
         ])->assertStatus(201)->json('generation.id');
 
         // Approve into BOTH exam_questions AND question_bank
-        $this->withToken($teacherToken)->postJson("/api/v1/ai/generations/{$genId}/approve", [
+        $this->withToken($supervisorToken)->postJson("/api/v1/ai/generations/{$genId}/approve", [
             'exam_id' => $examId,
             'save_to_bank' => true,
         ])->assertStatus(200)->assertJsonPath('applied_count', 1);
 
-        $this->withToken($teacherToken)->getJson("/api/v1/exams/{$examId}/questions")
+        $this->withToken($supervisorToken)->getJson("/api/v1/exams/{$examId}/questions")
             ->assertStatus(200)
             ->assertJsonCount(1, 'questions');
 
-        $bankId = $this->withToken($teacherToken)->getJson('/api/v1/question-bank')
+        $bankId = $this->withToken($supervisorToken)->getJson('/api/v1/question-bank')
             ->assertStatus(200)
             ->assertJsonCount(1, 'data')
             ->json('data.0.id');
 
         // Import from question bank into exam
-        $this->withToken($teacherToken)->postJson("/api/v1/exams/{$examId}/import-from-bank", [
+        $this->withToken($supervisorToken)->postJson("/api/v1/exams/{$examId}/import-from-bank", [
             'question_ids' => [$bankId],
         ])->assertStatus(201)->assertJsonPath('imported_count', 1);
 
-        $this->withToken($teacherToken)->getJson("/api/v1/exams/{$examId}/questions")
+        $this->withToken($supervisorToken)->getJson("/api/v1/exams/{$examId}/questions")
             ->assertStatus(200)
             ->assertJsonCount(2, 'questions');
 

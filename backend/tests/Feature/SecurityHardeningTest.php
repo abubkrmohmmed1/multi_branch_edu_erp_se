@@ -143,11 +143,12 @@ class SecurityHardeningTest extends TestCase
         ])->assertStatus(422);
 
         // Create two tokens for the employee, change password with token2, verify token1 is revoked
-        $empToken1 = $this->loginAs('emp.b2@madar.edu', '123');
-        $empToken2 = $this->loginAs('emp.b2@madar.edu', '123');
+        $invite = $empB2->json('invitation_code');
+        $empToken1 = $this->loginAs('emp.b2@madar.edu', $invite);
+        $empToken2 = $this->loginAs('emp.b2@madar.edu', $invite);
 
         $this->withToken($empToken2)->postJson('/api/v1/auth/change-password', [
-            'current_password' => '123',
+            'current_password' => $invite,
             'new_password' => 'StrongPass99',
             'new_password_confirmation' => 'StrongPass99',
         ])->assertOk();

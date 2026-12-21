@@ -48,7 +48,6 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
     final emailCtrl = TextEditingController();
     final jobCtrl = TextEditingController();
     final salaryCtrl = TextEditingController();
-    final passwordCtrl = TextEditingController(text: '123');
     final currency = ApiClient.instance.currentUser?['branch_currency']?.toString() ?? 'SDG';
 
     String contractType = 'full_time';
@@ -56,6 +55,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
     final availableRoles = _roles.where((r) => ApiClient.instance.isSuperAdmin || r['code'] != 'super_admin').toList();
     String selectedRole = availableRoles.isNotEmpty ? availableRoles.first['code'].toString() : 'teacher';
 
+    Map<String, dynamic>? created;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -111,13 +111,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                     onChanged: (v) => selectedRole = v ?? selectedRole,
                   ),
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: passwordCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'كلمة المرور الأولية (افتراضياً: 123)',
-                      helperText: 'سيُطلب من الموظف تغيير كلمة المرور عند أول دخول',
-                    ),
-                  ),
+                  const Text('النظام حيولّد رمز دعوة صالح لمدة 72 ساعة. سلّمه للموظف بطريقة خاصة.'),
                 ],
               ],
             ),
@@ -127,8 +121,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
             FilledButton(
               onPressed: () async {
                 try {
-                  final initialPwd = passwordCtrl.text.trim().isEmpty ? '123' : passwordCtrl.text.trim();
-                  await ApiClient.instance.createEmployee({
+                  created = await ApiClient.instance.createEmployee({
                     'branch_id': widget.branchId,
                     'full_name': nameCtrl.text.trim(),
                     if (emailCtrl.text.trim().isNotEmpty) 'email': emailCtrl.text.trim(),
@@ -140,15 +133,9 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
                     if (createLogin) ...{
                       'create_login': true,
                       'role': selectedRole,
-                      'password': initialPwd,
                     },
                   });
                   if (ctx.mounted) Navigator.pop(ctx, true);
-                  if (createLogin && mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('تم إنشاء حساب الموظف بكلمة مرور أولية: $initialPwd (يُطلب تعديلها عند أول دخول)')),
-                    );
-                  }
                 } catch (e) {
                   if (ctx.mounted) {
                     ScaffoldMessenger.of(ctx).showSnackBar(
@@ -163,6 +150,25 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
         ),
       ),
     );
+    final invite = created?['invitation_code'] as String?;
+    if (ok == true && invite != null && mounted) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('دعوة الموظف'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('الرمز ده بيظهر مرة واحدة وصالح لمدة 72 ساعة. سلّمه للموظف بطريقة خاصة. يستخدمه مكان كلمة المرور عند أول دخول.'),
+              const SizedBox(height: 12),
+              SelectableText(invite, textDirection: TextDirection.ltr),
+            ],
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('تم'))],
+        ),
+      );
+    }
     if (ok == true) _load();
   }
 

@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/change_password_dialog.dart';
 import '../widgets/institution_logo.dart';
 import 'dashboard_screen.dart';
+import 'teacher_workspace_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, this.biometricAuth});
@@ -130,7 +131,7 @@ class _LoginScreenState extends State<LoginScreen> {
             'Password sign-in worked, but fingerprint or face sign-in could not be saved.'))));
       }
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const DashboardScreen()),
+        MaterialPageRoute(builder: (_) => role == 'teacher' ? const TeacherWorkspaceScreen() : const DashboardScreen()),
       );
     } on TimeoutException {
       if (mounted) setState(() => _localError = 'timeout');
@@ -244,7 +245,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       TextField(
                         controller: _passwordCtrl,
                         obscureText: true,
-                        decoration: InputDecoration(labelText: tr(context, 'كلمة المرور', 'Password')),
+                        decoration: InputDecoration(labelText: tr(context, 'كلمة المرور أو رمز الدعوة', 'Password or invitation code')),
                         onSubmitted: (_) {
                           if (!_loading && !_openingBiometrics) _submit();
                         },

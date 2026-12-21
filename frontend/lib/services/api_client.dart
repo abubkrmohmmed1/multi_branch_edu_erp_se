@@ -67,8 +67,15 @@ class ApiClient {
 
     final data = _decodeJsonMap(res, fallbackError: 'فشل تسجيل الدخول');
     if (res.statusCode == 200) {
-      token = data['token'] as String?;
-      currentUser = data['user'] as Map<String, dynamic>?;
+      final sessionToken = data['token'];
+      final user = data['user'];
+      if (sessionToken is! String || sessionToken.isEmpty ||
+          user is! Map<String, dynamic> || user['role'] is! String ||
+          (user['role'] as String).isEmpty) {
+        throw Exception('تعذّر التحقق من استجابة الدخول.');
+      }
+      token = sessionToken;
+      currentUser = user;
       institution = data['institution'] as Map<String, dynamic>?;
       return data;
     }
@@ -151,6 +158,23 @@ class ApiClient {
       currentUser = decoded['user'] as Map<String, dynamic>?;
       institution = decoded['institution'] as Map<String, dynamic>?;
     }
+  }
+
+  Future<Map<String, dynamic>> fetchTeacherWorkspace() =>
+      _fetchTeacher('/teacher/workspace');
+
+  Future<Map<String, dynamic>> fetchTeacherRoster(int section, int subject,
+          {int page = 1}) =>
+      _fetchTeacher('/teacher/sections/$section/subjects/$subject/students?page=$page');
+
+  Future<Map<String, dynamic>> _fetchTeacher(String path) async {
+    final response = await http.get(Uri.parse('$baseUrl$path'), headers: _headers)
+        .timeout(const Duration(seconds: 8));
+    final data = _decodeJsonMap(response);
+    if (response.statusCode != 200) {
+      throw Exception(data['message'] ?? 'تعذر جلب بيانات المعلم');
+    }
+    return data;
   }
 
   // Institution Setup & Role Customization
@@ -1056,7 +1080,7 @@ class ApiClient {
     throw Exception('تعذر جلب الأدوار الوظيفية');
   }
 
-  Future<void> createEmployee(Map<String, dynamic> payload) async {
+  Future<Map<String, dynamic>> createEmployee(Map<String, dynamic> payload) async {
     final res = await http
         .post(Uri.parse('$baseUrl/employees'), headers: _headers, body: jsonEncode(payload))
         .timeout(const Duration(seconds: 6));
@@ -1064,6 +1088,7 @@ class ApiClient {
       final decoded = jsonDecode(res.body) as Map<String, dynamic>;
       throw Exception(decoded['message'] ?? 'تعذر حفظ ملف الموظف');
     }
+    return _decodeJsonMap(res);
   }
 
   // Financial Settings & Reports

@@ -17,7 +17,7 @@ class AttendanceNotificationStatusTest extends TestCase
     {
         $this->seed(InitialErpSeeder::class);
         $token = $this->postJson('/api/v1/auth/login', [
-            'email' => 'teacher@madar.edu',
+            'email' => 'supervisor@madar.edu',
             'password' => 'password123',
         ])->assertOk()->json('token');
 

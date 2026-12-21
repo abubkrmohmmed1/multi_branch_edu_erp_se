@@ -4,6 +4,7 @@ use App\Http\Controllers\Web\AdminDashboardController;
 use App\Http\Controllers\Web\DemoWorkspaceController;
 use App\Http\Controllers\Web\ProviderConsoleController;
 use App\Http\Controllers\Web\SetupWizardWebController;
+use App\Http\Middleware\StaffWebAccess;
 use App\Http\Controllers\Web\PortalActivationController;
 use Illuminate\Support\Facades\Route;
 
@@ -26,13 +27,16 @@ Route::prefix('provider/console')->group(function () {
     Route::post('/logout', [ProviderConsoleController::class, 'logout']);
 });
 
-Route::prefix('admin')->middleware('audit.mutation')->group(function () {
-    Route::get('/login', [AdminDashboardController::class, 'showLogin']);
-    Route::post('/login', [AdminDashboardController::class, 'login'])->middleware('throttle:auth-login');
-    Route::post('/logout', [AdminDashboardController::class, 'logout']);
+Route::prefix('admin')->middleware([StaffWebAccess::class, 'audit.mutation'])->group(function () {
+    Route::get('/login', [AdminDashboardController::class, 'showLogin'])->name('admin.staff.login');
+    Route::post('/login', [AdminDashboardController::class, 'login'])->middleware('throttle:auth-login')->name('admin.staff.login.store');
+    Route::post('/logout', [AdminDashboardController::class, 'logout'])->name('admin.staff.logout');
+    Route::get('/password', [AdminDashboardController::class, 'showStaffPassword'])->name('admin.staff.password');
+    Route::post('/password', [AdminDashboardController::class, 'changeStaffPassword'])->middleware('throttle:auth-login')->name('admin.staff.password.store');
+    Route::get('/teacher/sections/{section}/subjects/{subject}', [AdminDashboardController::class, 'teacherRoster'])->whereNumber(['section', 'subject'])->name('admin.teacher.roster');
 
     Route::post('/branch-switch', [AdminDashboardController::class, 'switchBranch']);
-    Route::get('/', [AdminDashboardController::class, 'overview']);
+    Route::get('/', [AdminDashboardController::class, 'overview'])->name('admin.teacher.home');
 
     Route::get('/academic-enrollment', [AdminDashboardController::class, 'academicWorkspace'])->name('admin.academic');
     Route::post('/academic-enrollment/{action}', [AdminDashboardController::class, 'academicChange'])->name('admin.academic.change');

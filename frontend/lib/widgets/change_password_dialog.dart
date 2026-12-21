@@ -31,7 +31,7 @@ Future<bool> showChangePasswordDialog(BuildContext context, {bool forced = false
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      'هذا هو استخدامك الأول للحساب بكلمة المرور المؤقتة (123). يرجى تعيين كلمة مرور شخصية جديدة للمتابعة.',
+                      'عيّن كلمة مرور خاصة بيك قبل ما تستخدم النظام.',
                       style: TextStyle(fontSize: 12.5, color: ReviewPalette.of(context).hrFg),
                     ),
                   ),
@@ -39,15 +39,14 @@ Future<bool> showChangePasswordDialog(BuildContext context, {bool forced = false
                   controller: currentCtrl,
                   obscureText: true,
                   decoration: InputDecoration(
-                    labelText: 'كلمة المرور الحالية',
-                    hintText: forced ? '123' : null,
+                    labelText: forced ? 'رمز الدعوة' : 'كلمة المرور الحالية',
                   ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: newCtrl,
                   obscureText: true,
-                  decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة (6 أحرف على الأقل)'),
+                  decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة (12 حرف على الأقل)'),
                 ),
                 const SizedBox(height: 10),
                 TextField(
@@ -80,8 +79,8 @@ Future<bool> showChangePasswordDialog(BuildContext context, {bool forced = false
                       final curr = currentCtrl.text;
                       final next = newCtrl.text;
                       final conf = confirmCtrl.text;
-                      if (curr.isEmpty || next.length < 6) {
-                        setDialogState(() => errorMsg = 'أدخل كلمة المرور الحالية وكلمة مرور جديدة من 6 أحرف على الأقل.');
+                      if (curr.isEmpty || next.runes.length < 12) {
+                        setDialogState(() => errorMsg = 'أدخل كلمة المرور الحالية وكلمة مرور جديدة من 12 حرف على الأقل.');
                         return;
                       }
                       if (next != conf) {
@@ -98,6 +97,7 @@ Future<bool> showChangePasswordDialog(BuildContext context, {bool forced = false
                           newPassword: next,
                           confirmPassword: conf,
                         );
+                        if (forced) await ApiClient.instance.refreshMe().catchError((_) {});
                         if (ctx.mounted) Navigator.pop(ctx, true);
                       } catch (e) {
                         if (ctx.mounted) {
