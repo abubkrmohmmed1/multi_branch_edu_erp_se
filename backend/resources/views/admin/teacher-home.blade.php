@@ -29,6 +29,11 @@
                                 @if($workspace['tools']['roster'])
                                     <div><a href="{{ route('admin.teacher.roster', ['section' => $section['id'], 'subject' => $subject['id']]) }}" aria-label="كشف الطلاب: {{ $section['grade'] }} {{ $section['name'] }}، {{ $subject['name'] }}">كشف الطلاب</a></div>
                                 @endif
+                                @foreach(\App\Services\Academics\TeacherTools::LABELS as $kind => $label)
+                                    @if($workspace['tools'][$kind] ?? false)
+                                        <div><a href="{{ route('admin.teacher.tools.index', ['section' => $section['id'], 'subject' => $subject['id'], 'kind' => $kind]) }}" aria-label="{{ $label }}: {{ $section['grade'] }} {{ $section['name'] }}، {{ $subject['name'] }}">{{ $label }}</a></div>
+                                    @endif
+                                @endforeach
                             </div>
                         @endforeach
                     </div>

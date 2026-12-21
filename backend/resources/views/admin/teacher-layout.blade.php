@@ -41,6 +41,15 @@
         .people { list-style: none; margin: 0; padding: 0; }
         .people li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
         .roster-links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+        .tool-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+        .form-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+        select, textarea { min-width: 0; width: 100%; padding: 9px; border: 1px solid #8da8b6; border-radius: 8px; font: inherit; background: white; }
+        textarea { min-height: 70px; resize: vertical; }
+        .notice { margin-block: 10px; font-weight: bold; color: #215155; }
+        .saved-item { padding: 10px 0; border-bottom: 1px solid var(--line); }
+        .preline { white-space: pre-line; }
+        summary { cursor: pointer; color: var(--blue); }
+        @media (max-width: 690px) { .tool-grid { grid-template-columns: 1fr; } }
         @media (max-width: 690px) { .section-grid { grid-template-columns: 1fr; } }
         @media (max-width: 385px) { .bar-inner { align-items: flex-start; flex-direction: column; } .subject-grid { grid-template-columns: 1fr; } }
     </style>
