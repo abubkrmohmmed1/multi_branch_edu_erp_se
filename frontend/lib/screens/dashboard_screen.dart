@@ -8,6 +8,7 @@ import '../widgets/change_password_dialog.dart';
 import '../widgets/institution_logo.dart';
 import 'admissions_screen.dart';
 import 'admin_academic_schedule_screen.dart';
+import 'academic_results_screen.dart';
 import 'teacher_schedule_screen.dart';
 import 'ai_assistant_screen.dart';
 import 'attendance_screen.dart';
@@ -372,6 +373,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         TimetableScreen(branchId: _effectiveBranchId),
                   ),
                 ),
+              ),
+            if (api.hasPermission('exams.manage') && ['super_admin', 'branch_director', 'academic_supervisor', 'exam_office'].contains(api.currentUser?['role']))
+              _DashboardService(
+                icon: Icons.fact_check_outlined,
+                title: tr(context, 'دورات الامتحانات والنتائج', 'Exam rounds and results'),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ExamRoundsScreen(initialBranch: _selectedBranchId))),
               ),
             if (api.hasPermission('exams.manage') ||
                 api.hasPermission('exams.print'))
