@@ -22,6 +22,7 @@ class AuditLogger
         'receipt_image_base64',
         'logo_url',
         'token',
+        'invitation_code',
     ];
 
     public static function logAction(
