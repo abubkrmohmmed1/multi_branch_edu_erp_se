@@ -1,0 +1,7 @@
+# Scoped teacher tools
+
+The teacher workspace has three tools on each assigned subject card. `questions.manage` and the question-bank add-on enable the bank; `courses.manage` and the courses add-on enable homework; `exams.manage` enables exams. The web and staff app check those same permissions in the server for every read and write. The section and grade-subject pair is determined by the route and verified against current assignments; client-supplied branch or scope fields do not assign access. Exam question creation and bank import also check the draft ID and the source question, using the same pair. Ending an assignment removes access without deleting the work.
+
+Teachers can add questions with type, difficulty and optional answer key, prepare homework with a due date and score, and prepare exams with duration, a total score and questions added directly or copied from the matching question bank. New homework and exams are **drafts only**. Student visibility, submission, grading, printing, notifications and migrating old branch-wide data are intentionally out of scope. Legacy school workflows are not quietly merged into the teacher workspace. Enable student delivery/printing/grades only after those surfaces use year-specific placements, section+subject checks and their own permissions. Multiple teachers with a current assignment to the same pair share its preparation space.
+
+Apply the new migration and update the backend plus the staff app with the same release. This slice depends on the teacher workspace and staff sign-in change from PR #48.
