@@ -45,7 +45,7 @@ class BranchIsolationMiddleware
         if (StaffCredentials::resetRequired($user) && ! $accountRoute) {
             return response()->json(['message' => 'لازم تعيّن كلمة مرور جديدة أولاً.'], 403);
         }
-        if ($user->role === 'teacher' && ! $accountRoute && ! $route->named('api.teacher.workspace', 'api.teacher.roster', 'api.teacher.tools.*')) {
+        if ($user->role === 'teacher' && ! $accountRoute && ! $route->named('api.teacher.workspace', 'api.teacher.roster', 'api.teacher.tools.*', 'api.teacher.schedule.*', 'api.attendance-duty.*')) {
             return response()->json(['message' => 'الخدمة دي ما متاحة من مساحة المعلم.'], 403);
         }
 
