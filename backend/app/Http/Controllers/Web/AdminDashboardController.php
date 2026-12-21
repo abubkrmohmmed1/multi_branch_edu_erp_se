@@ -12,10 +12,12 @@ use App\Services\Accounting\OtherRevenueService;
 use App\Services\Accounting\StudentCreditService;
 use App\Services\Accounting\PaymentAmount;
 use App\Services\Accounting\PaymentReceiptReviewService;
+use App\Services\Academics\TeacherWorkspace;
 use App\Services\Ai\GeminiProxyService;
 use App\Services\AuditLogger;
 use App\Services\InvoicePrintMetadata;
 use App\Services\PermissionCatalog;
+use App\Services\StaffCredentials;
 use App\Services\SudaneseVisualPackService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -63,7 +65,7 @@ class AdminDashboardController extends Controller
 
         $user = DB::table('users')->where('email', $credentials['email'])->first();
 
-        if (!$user || !Hash::check($credentials['password'], $user->password)) {
+        if (!$user || StaffCredentials::expired($user) || !Hash::check($credentials['password'], $user->password)) {
             AuditLogger::logAction(
                 $request,
                 'admin_web_login_failed',
@@ -91,6 +93,7 @@ class AdminDashboardController extends Controller
 
         $request->session()->regenerate();
         $request->session()->put(self::SESSION_USER_KEY, $user->id);
+        $request->session()->put('admin_auth_version', $user->auth_version);
         $request->session()->forget(self::SESSION_BRANCH_KEY);
 
         AuditLogger::logAction(
@@ -108,12 +111,49 @@ class AdminDashboardController extends Controller
             ]
         );
 
+        if (StaffCredentials::resetRequired($user)) {
+            return redirect()->route('admin.staff.password');
+        }
+        if ($user->role === 'teacher') {
+            return redirect()->route('admin.teacher.home');
+        }
+
         $settings = DB::table('institution_settings')->first();
         if ($user->role === 'super_admin' && empty($settings?->setup_completed) && !DB::table('branches')->exists()) {
             return redirect('/setup');
         }
 
         return redirect('/admin')->with('status_msg', 'تم تسجيل الدخول بنجاح.');
+    }
+
+    public function showStaffPassword(Request $request): Response|RedirectResponse
+    {
+        if (! $user = $this->resolveAdminUser($request)) {
+            return redirect('/admin/login');
+        }
+
+        return response()->view('admin.staff-password', ['requiresReset' => StaffCredentials::resetRequired($user)])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function changeStaffPassword(Request $request): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request) ?? abort(401);
+        $data = $request->validate([
+            'current_password' => ['required', 'string'],
+            'new_password' => ['required', 'string', 'min:12', 'max:72', 'confirmed',
+                function (string $attribute, string $value, \Closure $fail): void {
+                    if (strlen($value) > 72) {
+                        $fail('كلمة المرور طويلة جداً.');
+                    }
+                }],
+        ]);
+        $version = StaffCredentials::change($user, $data['current_password'], $data['new_password']);
+        $request->session()->regenerate(true);
+        $request->session()->put('admin_auth_version', $version);
+        AuditLogger::logAction($request, 'auth_password_changed', 'user', (int) $user->id);
+
+        return redirect('/admin');
     }
 
     public function logout(Request $request): RedirectResponse
@@ -151,11 +191,16 @@ class AdminDashboardController extends Controller
         return redirect()->back();
     }
 
-    public function overview(Request $request): View|RedirectResponse
+    public function overview(Request $request): View|Response|RedirectResponse
     {
         $user = $this->resolveAdminUser($request);
         if (!$user) {
             return redirect('/admin/login');
+        }
+
+        if ($user->role === 'teacher') {
+            return response()->view('admin.teacher-home', ['workspace' => app(TeacherWorkspace::class)->home($user)])
+                ->header('Cache-Control', 'private, no-store');
         }
 
         $branchId = $this->resolveEffectiveBranchId($request, $user);
@@ -213,6 +258,15 @@ class AdminDashboardController extends Controller
             'aiUsage' => $aiUsage,
             'recentAuditLogs' => $recentAuditLogs,
         ]));
+    }
+
+    public function teacherRoster(Request $request, int $section, int $subject, TeacherWorkspace $workspace): Response
+    {
+        $user = $this->resolveAdminUser($request) ?? abort(401);
+        abort_unless($user->role === 'teacher' && in_array('students.view', PermissionCatalog::permissionsForRole($user->role), true), 403);
+
+        return response()->view('admin.teacher-roster', $workspace->roster($user, $section, $subject))
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function branches(Request $request): View|RedirectResponse
