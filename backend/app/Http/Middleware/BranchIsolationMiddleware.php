@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Services\PermissionCatalog;
+use App\Services\StaffCredentials;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +37,18 @@ class BranchIsolationMiddleware
             return response()->json(['message' => 'المستخدم غير موجود.'], 401);
         }
 
+        if ((int) $tokenRecord->auth_version !== (int) $user->auth_version || StaffCredentials::expired($user)) {
+            return response()->json(['message' => 'جلسة الدخول غير صالحة أو منتهية.'], 401);
+        }
+        $route = $request->route();
+        $accountRoute = $route->named('api.auth.me', 'api.auth.change-password', 'api.auth.logout');
+        if (StaffCredentials::resetRequired($user) && ! $accountRoute) {
+            return response()->json(['message' => 'لازم تعيّن كلمة مرور جديدة أولاً.'], 403);
+        }
+        if ($user->role === 'teacher' && ! $accountRoute && ! $route->named('api.teacher.workspace', 'api.teacher.roster')) {
+            return response()->json(['message' => 'الخدمة دي ما متاحة من مساحة المعلم.'], 403);
+        }
+
         $requestedBranchId = $request->input('branch_id') ?? $request->header('X-Branch-Id');
         if ($user->role !== 'super_admin' && $user->branch_id !== null && $requestedBranchId !== null) {
             if ((int) $requestedBranchId !== (int) $user->branch_id) {
@@ -45,7 +58,8 @@ class BranchIsolationMiddleware
             }
         }
 
-        $branchName = $user->branch_id
+        $limited = $user->role === 'teacher' || StaffCredentials::resetRequired($user);
+        $branchName = ! $limited && $user->branch_id
             ? DB::table('branches')->where('id', $user->branch_id)->value('name')
             : null;
 
@@ -54,11 +68,13 @@ class BranchIsolationMiddleware
             'name' => $user->name,
             'email' => $user->email,
             'role' => $user->role,
-            'branch_id' => $user->branch_id,
+            'branch_id' => $limited ? null : $user->branch_id,
             'branch_name' => $branchName,
             'must_change_password' => (bool) ($user->must_change_password ?? false),
-            'permissions' => PermissionCatalog::permissionsForRole($user->role),
+            'permissions' => StaffCredentials::resetRequired($user) ? [] : PermissionCatalog::permissionsForRole($user->role),
         ]);
+
+        $request->attributes->set('authenticated_user_record', $user);
 
         return $next($request);
     }
