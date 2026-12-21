@@ -28,6 +28,7 @@
     @if($registered = session('registered_student'))
     <aside class="admission-done" aria-label="آخر تسجيل محفوظ">
         <span>آخر تسجيل محفوظ: <bdi>{{ $registered['academic_code'] }}</bdi></span>
+        <a class="btn btn-outline" href="{{ route('admin.students.profile', ['student' => $registered['student_id']]) }}">ملف الطالب</a>
         @if($registered['has_siblings'])<p><strong>يوجد إخوة مسجلون في المؤسسة.</strong></p>@endif
         @if(in_array('invoices.manage', $permissions, true) && in_array('invoices.view', $permissions, true))
             <a class="btn btn-outline" href="{{ route('admin.invoices.new', ['student' => $registered['student_id']]) }}">إنشاء مسودة الفاتورة</a>
