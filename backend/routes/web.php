@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Academics\TeacherToolsController;
 use App\Http\Controllers\Web\AdminDashboardController;
 use App\Http\Controllers\Web\DemoWorkspaceController;
 use App\Http\Controllers\Web\ProviderConsoleController;
@@ -37,6 +38,13 @@ Route::prefix('admin')->middleware([StaffWebAccess::class, 'audit.mutation'])->g
 
     Route::post('/branch-switch', [AdminDashboardController::class, 'switchBranch']);
     Route::get('/', [AdminDashboardController::class, 'overview'])->name('admin.teacher.home');
+
+    Route::prefix('/teacher/sections/{section}/subjects/{subject}/tools')->name('admin.teacher.tools.')->group(function () {
+        Route::get('/{kind}', [TeacherToolsController::class, 'index'])->whereNumber(['section', 'subject'])->whereIn('kind', ['bank', 'homework', 'exams'])->name('index');
+        Route::post('/{kind}', [TeacherToolsController::class, 'store'])->whereNumber(['section', 'subject'])->whereIn('kind', ['bank', 'homework', 'exams'])->name('store');
+        Route::get('/exams/{exam}', [TeacherToolsController::class, 'exam'])->whereNumber(['section', 'subject', 'exam'])->name('exam');
+        Route::post('/exams/{exam}/questions', [TeacherToolsController::class, 'addQuestion'])->whereNumber(['section', 'subject', 'exam'])->name('add-question');
+    });
 
     Route::get('/academic-enrollment', [AdminDashboardController::class, 'academicWorkspace'])->name('admin.academic');
     Route::post('/academic-enrollment/{action}', [AdminDashboardController::class, 'academicChange'])->name('admin.academic.change');

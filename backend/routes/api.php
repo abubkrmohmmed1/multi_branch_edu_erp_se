@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Academics\TeacherToolsController;
 use App\Http\Controllers\Api\V1\AcademicCatalogController;
 use App\Http\Controllers\Api\V1\AiAssistantController;
 use App\Http\Controllers\Api\V1\AttendanceController;
@@ -52,6 +53,13 @@ Route::prefix('v1')->group(function () {
         Route::get('/setup/status', [SetupController::class, 'status'])->middleware('permission:setup.manage');
         Route::post('/setup/configure', [SetupController::class, 'configure'])->middleware('permission:setup.manage');
         Route::put('/roles/{code}', [SetupController::class, 'updateRolePermissions'])->middleware('permission:setup.manage');
+
+        Route::prefix('/teacher/sections/{section}/subjects/{subject}/tools')->middleware('role:teacher')->name('api.teacher.tools.')->group(function () {
+            Route::get('/{kind}', [TeacherToolsController::class, 'index'])->whereNumber(['section', 'subject'])->whereIn('kind', ['bank', 'homework', 'exams'])->name('index');
+            Route::post('/{kind}', [TeacherToolsController::class, 'store'])->whereNumber(['section', 'subject'])->whereIn('kind', ['bank', 'homework', 'exams'])->name('store');
+            Route::get('/exams/{exam}', [TeacherToolsController::class, 'exam'])->whereNumber(['section', 'subject', 'exam'])->name('exam');
+            Route::post('/exams/{exam}/questions', [TeacherToolsController::class, 'addQuestion'])->whereNumber(['section', 'subject', 'exam'])->name('add-question');
+        });
 
         // Guardian & Student Companion Portal
         Route::middleware('permission:portal.access')->group(function () {

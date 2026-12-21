@@ -23,6 +23,7 @@ class AuditLogger
         'logo_url',
         'token',
         'invitation_code',
+        'answer_key',
     ];
 
     public static function logAction(

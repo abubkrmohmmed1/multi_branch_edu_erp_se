@@ -39,6 +39,11 @@ final class TeacherWorkspace
             ->where('a.starts_on', '<=', $today)->where('a.ends_before', '>', $today);
     }
 
+    public function pair(object $user, int $section, int $gradeSubject): Builder
+    {
+        return $this->scoped($user)->where(['s.id' => $section, 'gs.id' => $gradeSubject]);
+    }
+
     public function home(object $user): array
     {
         $sections = $this->scoped($user)->orderBy('b.name')->orderBy('g.sort_order')->orderBy('s.name')->orderBy('m.name')
@@ -55,17 +60,20 @@ final class TeacherWorkspace
                     ];
                 })->values()->all();
 
+        $permissions = PermissionCatalog::permissionsForRole($user->role);
+
         return [
             'overview' => ['section_count' => count($sections), 'subject_assignment_count' => array_sum(array_map(fn ($section) => count($section['subjects']), $sections))],
             'sections' => $sections,
-            'tools' => ['roster' => $sections !== [] && in_array('students.view', PermissionCatalog::permissionsForRole($user->role), true)],
+            'tools' => ['roster' => $sections !== [] && in_array('students.view', $permissions, true)]
+                + TeacherTools::visibility($permissions, $sections !== []),
         ];
     }
 
     public function roster(object $user, int $section, int $gradeSubject): array
     {
         abort_unless($user->role === 'teacher' && in_array('students.view', PermissionCatalog::permissionsForRole($user->role), true), 403);
-        $assignment = $this->scoped($user)->where(['s.id' => $section, 'gs.id' => $gradeSubject]);
+        $assignment = $this->pair($user, $section, $gradeSubject);
         $scope = (clone $assignment)->first(['s.name as section', 'g.name as grade', 'm.name as subject', 'b.name as branch', 'y.year_id', 'y.branch_id']);
         abort_unless($scope, 404);
         $today = Enrollment::today();

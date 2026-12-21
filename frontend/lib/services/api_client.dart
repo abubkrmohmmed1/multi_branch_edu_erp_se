@@ -177,6 +177,27 @@ class ApiClient {
     return data;
   }
 
+  String _teacherToolPath(int section, int subject, String path) =>
+      '/teacher/sections/$section/subjects/$subject/tools/$path';
+
+  Future<Map<String, dynamic>> fetchTeacherTool(int section, int subject, String path, {int page = 1}) =>
+      _fetchTeacher('${_teacherToolPath(section, subject, path)}?page=$page');
+
+  Future<int> saveTeacherTool(int section, int subject, String path, Map<String, dynamic> payload) async {
+    final response = await http.post(Uri.parse('$baseUrl${_teacherToolPath(section, subject, path)}'),
+      headers: _headers, body: jsonEncode(payload)).timeout(const Duration(seconds: 8));
+    final data = _decodeJsonMap(response);
+    if (response.statusCode != 201 || data['id'] is! int) {
+      final errors = data['errors'];
+      if (errors is Map && errors.isNotEmpty) {
+        final first = errors.values.first;
+        if (first is List && first.isNotEmpty) throw Exception(first.first);
+      }
+      throw Exception(data['message'] ?? 'تعذر الحفظ');
+    }
+    return data['id'] as int;
+  }
+
   // Institution Setup & Role Customization
   Future<Map<String, dynamic>> fetchSetupStatus() async {
     final res = await http.get(Uri.parse('$baseUrl/setup/status'), headers: _headers).timeout(const Duration(seconds: 6));
