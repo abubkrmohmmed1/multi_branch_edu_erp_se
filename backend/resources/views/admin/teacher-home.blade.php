@@ -39,6 +39,9 @@
                                         <div><a href="{{ route('admin.teacher.tools.index', ['section' => $section['id'], 'subject' => $subject['id'], 'kind' => $kind]) }}" aria-label="{{ $label }}: {{ $section['grade'] }} {{ $section['name'] }}، {{ $subject['name'] }}">{{ $label }}</a></div>
                                     @endif
                                 @endforeach
+                                @if($workspace['tools']['results'] ?? false)
+                                    <div><a href="{{ route('admin.teacher.results.index', ['section' => $section['id'], 'subject' => $subject['id']]) }}" aria-label="درجات المادة: {{ $section['grade'] }} {{ $section['name'] }}، {{ $subject['name'] }}">درجات المادة</a></div>
+                                @endif
                                 @if($workspace['tools']['schedule'] ?? false)
                                     <div><a href="{{ route('admin.teacher.schedule.index', ['section' => $section['id'], 'subject' => $subject['id']]) }}" aria-label="الجدول ودرس الحصة: {{ $section['grade'] }} {{ $section['name'] }}، {{ $subject['name'] }}">الجدول ودرس الحصة</a></div>
                                 @endif
