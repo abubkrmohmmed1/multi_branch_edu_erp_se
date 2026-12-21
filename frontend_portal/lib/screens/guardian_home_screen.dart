@@ -1,3 +1,4 @@
+import 'classroom_portal_screen.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
@@ -27,6 +28,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
   List<Map<String, dynamic>> _invoices = [];
   List<Map<String, dynamic>> _attendances = [];
   List<Map<String, dynamic>> _grades = [];
+  bool _classroomLearning = false;
   List<Map<String, dynamic>> _publishedResults = [];
   List<Map<String, dynamic>> _behaviors = [];
   List<Map<String, dynamic>> _notices = [];
@@ -66,6 +68,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
           _grades = List<Map<String, dynamic>>.from(
             data['grades'] as List? ?? [],
           );
+          _classroomLearning = data['classroom_learning'] == true;
           _publishedResults = List<Map<String, dynamic>>.from(data['published_results'] as List? ?? []);
           _behaviors = List<Map<String, dynamic>>.from(
             data['behaviors'] as List? ?? [],
@@ -329,6 +332,7 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
         _students.isNotEmpty ? _students[_selectedChildIdx] : null;
     final transport = selectedStudent?['transport_route_name'];
     final selectedId = selectedStudent?['id'];
+    final classroomChild = int.tryParse('$selectedId');
 
     final childInvoices = _invoices
         .where((i) => i['student_id'] == selectedId || i['student_id'] == null)
@@ -575,6 +579,13 @@ class _GuardianHomeScreenState extends State<GuardianHomeScreen> {
                       ],
                     ],
                     if (_tabIndex == 2) ...[
+                  if (_classroomLearning && classroomChild != null)
+                    Card(child: ListTile(
+                          leading: const Icon(Icons.class_outlined),
+                          title: Text(tr(context, 'دروس وواجبات الفصل', 'Class lessons and homework')),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ClassroomPortalScreen(child: classroomChild, childName: selectedStudent?['full_name']?.toString()))),
+                        )),
                   PublishedResultsPanel(rows: _publishedResults.where((r) => selectedId != null && r['student_id'].toString() == selectedId.toString()).toList()),
                   const SizedBox(height: 16),
                   Text(tr(context, 'درجات سابقة (${childGrades.length})', 'Previous grades (${childGrades.length})'), style: Theme.of(context).textTheme.titleMedium),
