@@ -4,12 +4,16 @@ use App\Http\Controllers\Web\AdminDashboardController;
 use App\Http\Controllers\Web\DemoWorkspaceController;
 use App\Http\Controllers\Web\ProviderConsoleController;
 use App\Http\Controllers\Web\SetupWizardWebController;
+use App\Http\Controllers\Web\PortalActivationController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [DemoWorkspaceController::class, 'landing']);
 Route::post('/demo/request-otp', [DemoWorkspaceController::class, 'requestOtp'])->middleware('throttle:auth-login');
 Route::post('/demo/verify-otp', [DemoWorkspaceController::class, 'verifyOtp'])->middleware('throttle:auth-login');
 Route::post('/demo/exit', [DemoWorkspaceController::class, 'exitDemo']);
+
+Route::get('/portal/activate', [PortalActivationController::class, 'show'])->name('portal.activate');
+Route::post('/portal/activate', [PortalActivationController::class, 'activate'])->middleware('throttle:auth-login');
 
 Route::get('/setup', [SetupWizardWebController::class, 'show']);
 Route::post('/setup', [SetupWizardWebController::class, 'store']);
@@ -40,6 +44,11 @@ Route::prefix('admin')->middleware('audit.mutation')->group(function () {
     Route::post('/finance/invoices/draft-student', [AdminDashboardController::class, 'findStudentForDraft'])->name('admin.invoices.find-student');
     Route::get('/finance/invoices/student/{student}/new', [AdminDashboardController::class, 'newAdmissionInvoice'])->whereNumber('student')->name('admin.invoices.new');
     Route::post('/finance/invoices/student/{student}/new', [AdminDashboardController::class, 'storeAdmissionInvoice'])->whereNumber('student')->name('admin.invoices.create-draft');
+
+    Route::get('/students/{student}', [AdminDashboardController::class, 'showStudentProfile'])->whereNumber('student')->name('admin.students.profile');
+    Route::post('/students/{student}/profile', [AdminDashboardController::class, 'updateStudentProfile'])->whereNumber('student')->name('admin.students.update');
+    Route::post('/students/{student}/portal/{recipient}', [AdminDashboardController::class, 'changeStudentPortal'])
+        ->whereNumber('student')->whereIn('recipient', ['student', 'father', 'mother'])->name('admin.students.portal');
 
     Route::get('/branches', [AdminDashboardController::class, 'branches']);
     Route::post('/branches', [AdminDashboardController::class, 'storeBranch']);
