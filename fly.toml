@@ -14,6 +14,7 @@ kill_timeout = 110
 [env]
   APP_DEBUG = 'false'
   APP_ENV = 'production'
+  APP_URL = 'https://multi-branch-edu-erp-se.fly.dev'
   CACHE_STORE = 'database'
   DB_CONNECTION = 'sqlite'
   DB_DATABASE = '/var/www/html/storage/app/database.sqlite'
