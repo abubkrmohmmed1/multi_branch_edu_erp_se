@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Services\Academics\PublishedResults;
 use App\Services\Accounting\BankPaymentService;
 use App\Services\Accounting\PaymentAmount;
 use App\Services\Ai\GeminiProxyService;
@@ -22,7 +23,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class PortalController extends Controller
 {
     public const STUDENT_DAILY_AI_LIMIT = 5;
-    public function overview(Request $request): JsonResponse
+    public function overview(Request $request, PublishedResults $results): JsonResponse
     {
         $erpUser = $request->attributes->get('erp_user');
         $userRow = DB::table('users')->where('id', $erpUser['id'])->first();
@@ -98,9 +99,10 @@ class PortalController extends Controller
                 'invoices' => InvoicePrintMetadata::attach($invoices)->map(function ($invoice) { unset($invoice->move_id); return $invoice; }),
                 'attendances' => $attendances,
                 'grades' => $grades,
+                'published_results' => $results->forStudents($studentIds),
                 'behaviors' => $behaviors,
                 'payment_notices' => $notices,
-            ]);
+            ])->header('Cache-Control', 'private, no-store');
         }
 
         // Student role
@@ -302,6 +304,7 @@ class PortalController extends Controller
             'attendances' => $attendances,
             'exams' => $exams,
             'grades' => $grades,
+            'published_results' => $results->forStudents([(int) $student->id]),
             'behaviors' => $behaviors,
             'courses' => $courses,
             'student_ai_quota' => [
@@ -310,7 +313,7 @@ class PortalController extends Controller
                 'used_today' => $todayUsed,
                 'remaining_today' => max(0, self::STUDENT_DAILY_AI_LIMIT - $todayUsed),
             ],
-        ]);
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     /**
