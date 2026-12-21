@@ -16,6 +16,11 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Fly terminates TLS before forwarding the request to the HTTP container.
+        if ($this->app->environment('production') && parse_url((string) config('app.url'), PHP_URL_SCHEME) === 'https') {
+            \Illuminate\Support\Facades\URL::forceScheme('https');
+        }
+
         // Distinct rate limiter prefixes prevent cross-route ThrottleRequests signature collisions.
         RateLimiter::for('auth-login', function (Request $request) {
             return Limit::perMinute(10)->by('login|' . $request->ip());
