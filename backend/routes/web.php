@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Academics\AcademicResultsController;
 use App\Http\Controllers\Academics\AcademicScheduleController;
 use App\Http\Controllers\Academics\TeacherToolsController;
 use App\Http\Controllers\Web\AdminDashboardController;
@@ -45,6 +46,24 @@ Route::prefix('admin')->middleware([StaffWebAccess::class, 'audit.mutation'])->g
         Route::post('/{kind}', [TeacherToolsController::class, 'store'])->whereNumber(['section', 'subject'])->whereIn('kind', ['bank', 'homework', 'exams'])->name('store');
         Route::get('/exams/{exam}', [TeacherToolsController::class, 'exam'])->whereNumber(['section', 'subject', 'exam'])->name('exam');
         Route::post('/exams/{exam}/questions', [TeacherToolsController::class, 'addQuestion'])->whereNumber(['section', 'subject', 'exam'])->name('add-question');
+    });
+
+    Route::prefix('/academic-results')->name('admin.academic-results.')->group(function () {
+        Route::get('/', [AcademicResultsController::class, 'staffIndex'])->name('index');
+        Route::post('/rounds', [AcademicResultsController::class, 'createRound'])->name('create');
+        Route::get('/rounds/{round}/sections/{section}/report', [AcademicResultsController::class, 'report'])->whereNumber(['round', 'section'])->name('report');
+        Route::post('/rounds/{round}/plan', [AcademicResultsController::class, 'updatePlan'])->whereNumber('round')->name('plan');
+        Route::post('/rounds/{round}/publish', [AcademicResultsController::class, 'publishRound'])->whereNumber('round')->name('publish');
+        Route::get('/sections/{section}/subjects/{subject}/{assessment}', [AcademicResultsController::class, 'staffSheet'])->whereNumber(['section', 'subject', 'assessment'])->name('sheet');
+        Route::post('/sections/{section}/subjects/{subject}/{assessment}/{decision}', [AcademicResultsController::class, 'review'])->whereNumber(['section', 'subject', 'assessment'])->whereIn('decision', ['approve', 'return'])->name('review');
+    });
+
+    Route::prefix('/teacher/sections/{section}/subjects/{subject}/results')->name('admin.teacher.results.')->group(function () {
+        Route::get('/', [AcademicResultsController::class, 'teacherIndex'])->whereNumber(['section', 'subject'])->name('index');
+        Route::post('/', [AcademicResultsController::class, 'create'])->whereNumber(['section', 'subject'])->name('create');
+        Route::get('/{assessment}', [AcademicResultsController::class, 'teacherSheet'])->whereNumber(['section', 'subject', 'assessment'])->name('sheet');
+        Route::post('/{assessment}/marks', [AcademicResultsController::class, 'save'])->whereNumber(['section', 'subject', 'assessment'])->name('save');
+        Route::post('/{assessment}/submit', [AcademicResultsController::class, 'submit'])->whereNumber(['section', 'subject', 'assessment'])->name('submit');
     });
 
     Route::prefix('/teacher/sections/{section}/subjects/{subject}/schedule')->name('admin.teacher.schedule.')->group(function () {
