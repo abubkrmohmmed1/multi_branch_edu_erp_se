@@ -198,6 +198,45 @@ class ApiClient {
     return data['id'] as int;
   }
 
+  String _schedulePath(int section, int subject) => '/teacher/sections/$section/subjects/$subject/schedule';
+
+  Future<Map<String, dynamic>> fetchTeacherSchedule(int section, int subject) =>
+      _fetchTeacher(_schedulePath(section, subject));
+
+  Future<Map<String, dynamic>> fetchTeacherLesson(int section, int subject, int slot, String date) =>
+      _fetchTeacher('${_schedulePath(section, subject)}/$slot/$date');
+
+  Future<void> saveTeacherLesson(int section, int subject, int slot, String date, Map<String, dynamic> lesson) =>
+      _writeSchedule('${_schedulePath(section, subject)}/$slot/$date', lesson);
+
+  Future<Map<String, dynamic>> fetchAdminSchedule({int? branch, int? year, int? section}) {
+    final params = {if (branch != null) 'branch': '$branch', if (year != null) 'year': '$year', if (section != null) 'section': '$section'};
+    return _fetchTeacher(Uri(path: '/academic-schedule', queryParameters: params.isEmpty ? null : params).toString());
+  }
+
+  Future<void> createAcademicSlot(int section, Map<String, dynamic> fields) => _writeSchedule('/academic-schedule/sections/$section/slots', fields);
+  Future<void> endAcademicSlot(int slot, String date) => _writeSchedule('/academic-schedule/slots/$slot/end', {'ends_before':date});
+  Future<Map<String, dynamic>> fetchDailyAttendance(int section, String date, {bool duty = false}) =>
+      _fetchTeacher(duty ? '/attendance-duty/sections/$section/$date' : '/academic-schedule/sections/$section/attendance/$date');
+  Future<void> saveDailyAttendance(int section, String date, int revision, List<Map<String, dynamic>> marks, {bool duty = false}) =>
+      _writeSchedule(duty ? '/attendance-duty/sections/$section/$date' : '/academic-schedule/sections/$section/attendance/$date', {'revision':revision,'marks':marks});
+  Future<Map<String, dynamic>> fetchAttendanceDuties() => _fetchTeacher('/attendance-duty');
+  Future<void> assignAttendanceDuty(int section, Map<String, dynamic> data) => _writeSchedule('/academic-schedule/sections/$section/duty', data);
+  Future<void> endAttendanceDuty(int duty, String date) => _writeSchedule('/academic-schedule/duties/$duty/end', {'ends_before':date});
+
+  Future<void> _writeSchedule(String path, Map<String, dynamic> fields) async {
+    final response = await http.post(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(fields)).timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200 && response.statusCode != 201) {
+      final data = _decodeJsonMap(response);
+      final errors = data['errors'];
+      if (errors is Map && errors.isNotEmpty) {
+        final first = errors.values.first;
+        if (first is List && first.isNotEmpty) throw Exception(first.first);
+      }
+      throw Exception(data['message'] ?? 'تعذر الحفظ');
+    }
+  }
+
   // Institution Setup & Role Customization
   Future<Map<String, dynamic>> fetchSetupStatus() async {
     final res = await http.get(Uri.parse('$baseUrl/setup/status'), headers: _headers).timeout(const Duration(seconds: 6));
