@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\V1\SetupController;
 use App\Http\Controllers\Api\V1\StudentAdmissionController;
 use App\Http\Controllers\Api\V1\StudentCreditController;
 use App\Http\Controllers\Api\V1\TimetableController;
+use App\Http\Controllers\Api\V1\TeacherWorkspaceController;
 use App\Http\Controllers\Api\V1\TransportController;
 use App\Http\Middleware\BranchIsolationMiddleware;
 use Illuminate\Support\Facades\Route;
@@ -39,9 +40,13 @@ Route::prefix('v1')->group(function () {
         ->middleware(['provider', 'throttle:auth-login']);
 
     Route::middleware([BranchIsolationMiddleware::class, 'throttle:api-user'])->group(function () {
-        Route::get('/auth/me', [AuthController::class, 'me']);
-        Route::post('/auth/change-password', [AuthController::class, 'changePassword']);
-        Route::post('/auth/logout', [AuthController::class, 'logout']);
+        Route::get('/auth/me', [AuthController::class, 'me'])->name('api.auth.me');
+        Route::post('/auth/change-password', [AuthController::class, 'changePassword'])->middleware('throttle:auth-login')->name('api.auth.change-password');
+        Route::post('/auth/logout', [AuthController::class, 'logout'])->name('api.auth.logout');
+
+        Route::get('/teacher/workspace', [TeacherWorkspaceController::class, 'index'])->middleware('role:teacher')->name('api.teacher.workspace');
+        Route::get('/teacher/sections/{section}/subjects/{subject}/students', [TeacherWorkspaceController::class, 'roster'])
+            ->whereNumber(['section', 'subject'])->middleware(['role:teacher', 'permission:students.view'])->name('api.teacher.roster');
 
         // Institution Setup & Customizable Administrative Roles
         Route::get('/setup/status', [SetupController::class, 'status'])->middleware('permission:setup.manage');
