@@ -9,6 +9,7 @@ import 'scoped_teacher_tool_screen.dart';
 import 'teacher_schedule_screen.dart';
 import 'teacher_cover_screen.dart';
 import 'academic_results_screen.dart';
+import 'classroom_staff_screen.dart';
 
 class TeacherWorkspaceScreen extends StatefulWidget {
   const TeacherWorkspaceScreen({super.key, this.loadWorkspace});
@@ -167,15 +168,12 @@ class _TeacherWorkspaceScreenState extends State<TeacherWorkspaceScreen>
                             tools: tools,
                             openTool: (subject, kind) async {
                               await Navigator.of(context).push(MaterialPageRoute(
-                                builder: (_) => kind == 'schedule'
-                                    ? TeacherScheduleScreen(section: section['id'] as int, subject: subject)
-                                    : kind == 'results'
-                                        ? TeacherResultsScreen(section: section['id'] as int, subject: subject)
-                                        : ScopedTeacherToolScreen(
-                                        section: section['id'] as int,
-                                        subject: subject,
-                                        kind: kind,
-                                      ),
+                                builder: (_) => switch (kind) {
+                                  'schedule' => TeacherScheduleScreen(section: section['id'] as int, subject: subject),
+                                  'results' => TeacherResultsScreen(section: section['id'] as int, subject: subject),
+                                  'learning' => ClassroomTeacherScreen(section: section['id'] as int, subject: subject),
+                                  _ => ScopedTeacherToolScreen(section: section['id'] as int, subject: subject, kind: kind),
+                                },
                               ));
                               if (mounted) unawaited(_refresh());
                             },
@@ -250,7 +248,7 @@ class _SectionCard extends StatelessWidget {
                                       openRoster!(subject['id'] as int),
                                   child: const Text('كشف الطلاب'),
                                 ),
-                              for (final tool in {...teacherToolLabels, 'schedule': 'الجدول ودرس الحصة', 'results':'درجات المادة'}.entries)
+                              for (final tool in {...teacherToolLabels, 'schedule': 'الجدول ودرس الحصة', 'results':'درجات المادة', 'learning': 'الدروس والواجبات المنشورة'}.entries)
                                 if (tools[tool.key] == true)
                                   TextButton(
                                     onPressed: () => openTool(subject['id'] as int, tool.key),

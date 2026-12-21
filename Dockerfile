@@ -30,6 +30,9 @@ RUN composer install --no-dev --no-interaction --prefer-dist --optimize-autoload
 
 COPY backend/ .
 
+# Classroom multipart uploads are capped again by the application at 8 MiB.
+RUN printf '%s\n' 'upload_max_filesize=8M' 'post_max_size=16M' > "$PHP_INI_DIR/conf.d/erp-uploads.ini"
+
 RUN mkdir -p storage/framework/sessions storage/framework/views storage/framework/cache storage/logs storage/app/demos storage/app/public bootstrap/cache \
     && chown -R www-data:www-data storage bootstrap/cache \
     && chmod -R 775 storage bootstrap/cache

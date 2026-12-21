@@ -77,6 +77,33 @@ class PortalApiClient {
     throw Exception('تعذر تحميل بيانات البوابة');
   }
 
+  Future<Map<String, dynamic>> classroom({int? post, int? child, int page = 1}) async {
+    final uri = Uri.parse('$baseUrl/portal/learning${post == null ? '' : '/$post'}').replace(queryParameters: {if (child != null) 'student': '$child', 'page': '$page'});
+    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 10));
+    return _classroomJson(res);
+  }
+
+  Future<void> submitClassroomHomework(int post, Map<String, dynamic> payload) async {
+    final res = await http.post(Uri.parse('$baseUrl/portal/learning/$post/submission'), headers: _headers, body: jsonEncode(payload)).timeout(const Duration(seconds: 30));
+    _classroomJson(res);
+  }
+
+  Map<String, dynamic> _classroomJson(http.Response res) {
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode == 200 || res.statusCode == 201) return data;
+    final errors = data['errors'];
+    if (errors is Map && errors.isNotEmpty && errors.values.first is List && (errors.values.first as List).isNotEmpty) {
+      throw Exception((errors.values.first as List).first);
+    }
+    throw Exception(data['message'] ?? 'تعذر تحميل محتوى الفصل.');
+  }
+
+  Future<Uint8List> downloadClassroomFile(int post, {bool submission = false}) async {
+    final res = await http.get(Uri.parse('$baseUrl/portal/learning/$post${submission ? '/submission' : ''}/file'), headers: _headers).timeout(const Duration(seconds: 30));
+    if (res.statusCode == 200) return res.bodyBytes;
+    throw Exception('تعذر تنزيل المرفق.');
+  }
+
   Future<String> submitPaymentNotice({
     required int invoiceId,
     required String amount,

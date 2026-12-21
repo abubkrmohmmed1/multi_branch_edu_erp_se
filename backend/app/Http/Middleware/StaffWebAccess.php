@@ -27,7 +27,7 @@ final class StaffWebAccess
         if (StaffCredentials::resetRequired($user) && ! $route->named('admin.staff.password', 'admin.staff.password.store', 'admin.staff.logout')) {
             return redirect()->route('admin.staff.password')->header('Cache-Control', 'private, no-store');
         }
-        if ($user->role === 'teacher' && ! $route->named('admin.teacher.home', 'admin.teacher.roster', 'admin.teacher.tools.*', 'admin.teacher.schedule.*', 'admin.teacher.results.*', 'admin.teacher.cover.*', 'admin.attendance-duty.*', 'admin.staff.password', 'admin.staff.password.store', 'admin.staff.logout', 'admin.staff.login', 'admin.staff.login.store')) {
+        if ($user->role === 'teacher' && ! $route->named('admin.teacher.home', 'admin.teacher.roster', 'admin.teacher.tools.*', 'admin.teacher.schedule.*', 'admin.teacher.results.*', 'admin.teacher.learning.*', 'admin.teacher.cover.*', 'admin.attendance-duty.*', 'admin.staff.password', 'admin.staff.password.store', 'admin.staff.logout', 'admin.staff.login', 'admin.staff.login.store')) {
             abort(403);
         }
 

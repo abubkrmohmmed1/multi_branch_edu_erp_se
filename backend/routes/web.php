@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Academics\AcademicResultsController;
 use App\Http\Controllers\Academics\AcademicScheduleController;
+use App\Http\Controllers\Academics\ClassroomLearningController;
 use App\Http\Controllers\Academics\TeacherToolsController;
 use App\Http\Controllers\Academics\TeacherCoverController;
 use App\Http\Controllers\Web\AdminDashboardController;
@@ -74,6 +75,20 @@ Route::prefix('admin')->middleware([StaffWebAccess::class, 'audit.mutation'])->g
         Route::get('/sections/{section}/subjects/{subject}/{assessment}', [AcademicResultsController::class, 'staffSheet'])->whereNumber(['section', 'subject', 'assessment'])->name('sheet');
         Route::post('/sections/{section}/subjects/{subject}/{assessment}/{decision}', [AcademicResultsController::class, 'review'])->whereNumber(['section', 'subject', 'assessment'])->whereIn('decision', ['approve', 'return'])->name('review');
     });
+
+    Route::prefix('/teacher/sections/{section}/subjects/{subject}/learning')->name('admin.teacher.learning.')->group(function () {
+        Route::get('/', [ClassroomLearningController::class, 'teacherIndex'])->whereNumber(['section','subject'])->name('index');
+        Route::post('/', [ClassroomLearningController::class, 'create'])->whereNumber(['section','subject'])->name('create');
+        Route::get('/{post}', [ClassroomLearningController::class, 'teacherDetail'])->whereNumber(['section','subject','post'])->name('detail');
+        Route::post('/{post}', [ClassroomLearningController::class, 'save'])->whereNumber(['section','subject','post'])->name('save');
+        Route::post('/{post}/publish', [ClassroomLearningController::class, 'publish'])->whereNumber(['section','subject','post'])->name('publish');
+        Route::get('/{post}/file', [ClassroomLearningController::class, 'teacherFile'])->whereNumber(['section','subject','post'])->name('file');
+        Route::get('/{post}/submissions', [ClassroomLearningController::class, 'reviewList'])->whereNumber(['section','subject','post'])->name('submissions');
+        Route::post('/{post}/submissions/{submission}', [ClassroomLearningController::class, 'review'])->whereNumber(['section','subject','post','submission'])->name('review');
+        Route::get('/{post}/submissions/{submission}/file', [ClassroomLearningController::class, 'submissionFile'])->whereNumber(['section','subject','post','submission'])->name('submission-file');
+    });
+
+    Route::get('/academic-learning/log', [ClassroomLearningController::class, 'supervisorLog'])->name('admin.academic-learning.log');
 
     Route::prefix('/teacher/sections/{section}/subjects/{subject}/results')->name('admin.teacher.results.')->group(function () {
         Route::get('/', [AcademicResultsController::class, 'teacherIndex'])->whereNumber(['section', 'subject'])->name('index');

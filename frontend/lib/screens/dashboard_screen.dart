@@ -9,6 +9,7 @@ import '../widgets/institution_logo.dart';
 import 'admissions_screen.dart';
 import 'admin_academic_schedule_screen.dart';
 import 'academic_results_screen.dart';
+import 'classroom_staff_screen.dart';
 import 'teacher_cover_screen.dart';
 import 'teacher_schedule_screen.dart';
 import 'ai_assistant_screen.dart';
@@ -397,6 +398,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     builder: (_) => ExamsScreen(branchId: _effectiveBranchId),
                   ),
                 ),
+              ),
+            if (api.hasAddonFeature('courses') && api.hasPermission('courses.manage') && ['super_admin', 'academic_supervisor'].contains(api.currentUser?['role']))
+              _DashboardService(
+                icon: Icons.history_edu_outlined,
+                title: tr(context, 'سجل نشر الدروس والواجبات', 'Classroom publication log'),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ClassroomLogScreen(branch: _effectiveBranchId))),
               ),
             if (api.hasAddonFeature('courses') &&
                 api.hasPermission('courses.manage'))

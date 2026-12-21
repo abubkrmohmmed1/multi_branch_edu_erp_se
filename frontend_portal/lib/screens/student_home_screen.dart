@@ -1,3 +1,4 @@
+import 'classroom_portal_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:madar_ui/madar_ui.dart';
 import '../main.dart';
@@ -24,6 +25,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   List<Map<String, dynamic>> _attendances = [];
   List<Map<String, dynamic>> _exams = [];
   List<Map<String, dynamic>> _grades = [];
+  bool _classroomLearning = false;
   List<Map<String, dynamic>> _publishedResults = [];
   List<Map<String, dynamic>> _behaviors = [];
   List<Map<String, dynamic>> _courses = [];
@@ -62,6 +64,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
           _attendances = List<Map<String, dynamic>>.from(data['attendances'] as List? ?? []);
           _exams = List<Map<String, dynamic>>.from(data['exams'] as List? ?? []);
           _grades = List<Map<String, dynamic>>.from(data['grades'] as List? ?? []);
+          _classroomLearning = data['classroom_learning'] == true;
           _publishedResults = List<Map<String, dynamic>>.from(data['published_results'] as List? ?? []);
           _behaviors = List<Map<String, dynamic>>.from(data['behaviors'] as List? ?? []);
           _courses = List<Map<String, dynamic>>.from(data['courses'] as List? ?? []);
@@ -210,6 +213,12 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
                       // TAB 0: Organized Courses & Lessons + Limited AI Quota
                       if (_tabIndex == 0) ...[
+                        if (_classroomLearning) Card(child: ListTile(
+                          leading: const Icon(Icons.class_outlined),
+                          title: Text(tr(context, 'دروس وواجبات الفصل', 'Class lessons and homework')),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ClassroomPortalScreen())),
+                        )),
                         if (_aiQuota['enabled'] == true) ...[
                           Card(
                             color: palette.financeBg,
