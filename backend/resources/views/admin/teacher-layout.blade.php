@@ -40,6 +40,10 @@
         .errors { color: #871338; }
         .people { list-style: none; margin: 0; padding: 0; }
         .people li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+        .lesson-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-block: 8px; }
+        .lesson-people select { width: min(100%, 165px); }
+        .lesson-people li { align-items: center; }
+        @media (max-width: 480px) { .lesson-people li { flex-wrap: wrap; } .lesson-people select { width: 100%; } }
         .roster-links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
         .tool-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
         .form-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }

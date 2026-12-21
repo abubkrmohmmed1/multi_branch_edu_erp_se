@@ -6,7 +6,7 @@
     <section class="hero" aria-labelledby="overview-heading">
         <h1 id="overview-heading">نظرة عامة</h1>
         @if($workspace['sections'] === [])
-            <p>لسه ما اتسند ليك أي فصل أو مادة</p>
+            <p>{{ $workspace['attendance_duties'] !== [] ? 'ما عندك إسناد تدريس حالياً.' : 'لسه ما اتسند ليك أي فصل أو مادة' }}</p>
         @else
             <p>الفصول والمواد المسندة ليك في السنة النشطة.</p>
             <div class="stats">
@@ -15,6 +15,11 @@
             </div>
         @endif
     </section>
+    @if($workspace['attendance_duties'] !== [])
+        <section class="card" style="margin-bottom:16px"><h2>تكليف حضور اليوم</h2><p>عندك تكليف بالتحضير اليومي لفصل أو أكتر.</p>
+            <a href="{{ route('admin.attendance-duty.index') }}">فتح فصول التحضير المكلّف بيها</a>
+        </section>
+    @endif
     @if($workspace['sections'] !== [])
         <h2>فصولي وموادي</h2>
         <div class="section-grid">
@@ -34,6 +39,9 @@
                                         <div><a href="{{ route('admin.teacher.tools.index', ['section' => $section['id'], 'subject' => $subject['id'], 'kind' => $kind]) }}" aria-label="{{ $label }}: {{ $section['grade'] }} {{ $section['name'] }}، {{ $subject['name'] }}">{{ $label }}</a></div>
                                     @endif
                                 @endforeach
+                                @if($workspace['tools']['schedule'] ?? false)
+                                    <div><a href="{{ route('admin.teacher.schedule.index', ['section' => $section['id'], 'subject' => $subject['id']]) }}" aria-label="الجدول ودرس الحصة: {{ $section['grade'] }} {{ $section['name'] }}، {{ $subject['name'] }}">الجدول ودرس الحصة</a></div>
+                                @endif
                             </div>
                         @endforeach
                     </div>
