@@ -541,6 +541,7 @@ class _LessonPlanScreenState extends State<LessonPlanScreen> {
               final slot = data['slot'] as Map;
               final lesson = data['lesson'] as Map?;
               final students = data['students'] as List;
+              final effectiveCover = data['effectiveCover'] as Map?;
               return ListView(padding: const EdgeInsets.all(16), children: [
                 Text(
                     '${slot['grade']} · ${slot['section']} · ${slot['subject']}',
@@ -549,36 +550,44 @@ class _LessonPlanScreenState extends State<LessonPlanScreen> {
                     '${lessonWeekdays[slot['weekday']]} · الحصة ${slot['period_number']} · \u2066${widget.date}\u2069'),
                 if (lesson?['actual_teacher'] != null)
                   Text('المعلم المنفّذ: ${lesson!['actual_teacher']}'),
-                const SizedBox(height: 14),
-                TextField(
-                    controller: _title,
-                    maxLength: 160,
-                    decoration:
-                        const InputDecoration(labelText: 'عنوان الدرس')),
-                TextField(
-                    controller: _notes,
-                    maxLength: 1000,
-                    maxLines: 3,
-                    decoration:
-                        const InputDecoration(labelText: 'ملاحظات (اختياري)')),
-                DropdownButtonFormField<String>(
-                    initialValue: _state,
-                    key: ValueKey(data['revision']),
-                    decoration: const InputDecoration(labelText: 'حالة الحصة'),
-                    items: [
-                      if (lesson?['state'] != 'taught')
+                if (effectiveCover != null)
+                  Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                          'الحصة دي فيها تغطية أو تبديل مؤكد: ${effectiveCover['teacher']} · ${effectiveCover['subject']}. التسجيل من حساب المعلم البديل.'))
+                else ...[
+                  const SizedBox(height: 14),
+                  TextField(
+                      controller: _title,
+                      maxLength: 160,
+                      decoration:
+                          const InputDecoration(labelText: 'عنوان الدرس')),
+                  TextField(
+                      controller: _notes,
+                      maxLength: 1000,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                          labelText: 'ملاحظات (اختياري)')),
+                  DropdownButtonFormField<String>(
+                      initialValue: _state,
+                      key: ValueKey(data['revision']),
+                      decoration:
+                          const InputDecoration(labelText: 'حالة الحصة'),
+                      items: [
+                        if (lesson?['state'] != 'taught')
+                          const DropdownMenuItem(
+                              value: 'planned', child: Text('مجهّزة')),
                         const DropdownMenuItem(
-                            value: 'planned', child: Text('مجهّزة')),
-                      const DropdownMenuItem(
-                          value: 'taught', child: Text('اتقدّمت')),
-                    ],
-                    onChanged: _saving
-                        ? null
-                        : (value) => _state = value ?? 'planned'),
-                FilledButton(
-                    onPressed:
-                        _saving ? null : () => _save(data['revision'] as int),
-                    child: const Text('حفظ درس الحصة')),
+                            value: 'taught', child: Text('اتقدّمت')),
+                      ],
+                      onChanged: _saving
+                          ? null
+                          : (value) => _state = value ?? 'planned'),
+                  FilledButton(
+                      onPressed:
+                          _saving ? null : () => _save(data['revision'] as int),
+                      child: const Text('حفظ درس الحصة')),
+                ],
                 if (students.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Text('حضور اليوم (عرض فقط)',

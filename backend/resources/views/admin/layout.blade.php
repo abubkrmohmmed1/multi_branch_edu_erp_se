@@ -313,6 +313,7 @@
                         'academic_enrollment' => ['/admin/academic-enrollment', 'القيد والفصول'],
                         'academic_schedule' => ['/admin/academic-schedule', 'الجدول والحضور'],
                         'academic_results' => ['/admin/academic-results', 'دورات الامتحانات والنتائج'],
+                        'academic_cover' => ['/admin/academic-cover', 'تغطية وتبديل الحصص'],
                         'attendance_duty' => ['/admin/attendance-duty', 'فصول التحضير المكلّف بيها'],
                         'courses' => ['/admin/courses', 'المقررات والمحتوى'],
                         'hr' => ['/admin/hr', 'الموارد البشرية'],

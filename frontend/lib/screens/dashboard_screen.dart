@@ -9,6 +9,7 @@ import '../widgets/institution_logo.dart';
 import 'admissions_screen.dart';
 import 'admin_academic_schedule_screen.dart';
 import 'academic_results_screen.dart';
+import 'teacher_cover_screen.dart';
 import 'teacher_schedule_screen.dart';
 import 'ai_assistant_screen.dart';
 import 'attendance_screen.dart';
@@ -351,6 +352,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                   builder: (_) => AdminAcademicScheduleScreen(initialBranch: _selectedBranchId),
                 )),
+              ),
+            if (api.hasPermission('timetable.manage') && ['super_admin','branch_director','vice_principal','academic_supervisor'].contains(api.currentUser?['role']))
+              _DashboardService(
+                icon: Icons.swap_horiz,
+                title: tr(context, 'سجل تغطية وتبديل الحصص', 'Cover and swap register'),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => TeacherCoverScreen(staff: true, initialBranch: _selectedBranchId))),
               ),
             if (api.hasPermission('attendance.manage'))
               _DashboardService(

@@ -15,6 +15,12 @@
             </div>
         @endif
     </section>
+    @if(array_key_exists('cover_inbox', $workspace))
+        <section class="card" style="margin-bottom:16px"><h2>تغطية وتبديل الحصص</h2><p>اطلب تغطية، اتفق على التبديل، وتابع الردود في مكان واحد.</p>
+            <a href="{{ route('admin.teacher.cover.index') }}">فتح تغطية وتبديل الحصص</a>
+            @if($workspace['cover_inbox'])<p role="status">طلبات بانتظار ردك: {{ $workspace['cover_inbox'] }}</p>@endif
+        </section>
+    @endif
     @if($workspace['attendance_duties'] !== [])
         <section class="card" style="margin-bottom:16px"><h2>تكليف حضور اليوم</h2><p>عندك تكليف بالتحضير اليومي لفصل أو أكتر.</p>
             <a href="{{ route('admin.attendance-duty.index') }}">فتح فصول التحضير المكلّف بيها</a>

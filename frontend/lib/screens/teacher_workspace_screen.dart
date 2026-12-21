@@ -7,6 +7,7 @@ import '../widgets/change_password_dialog.dart';
 import 'login_screen.dart';
 import 'scoped_teacher_tool_screen.dart';
 import 'teacher_schedule_screen.dart';
+import 'teacher_cover_screen.dart';
 import 'academic_results_screen.dart';
 
 class TeacherWorkspaceScreen extends StatefulWidget {
@@ -141,6 +142,15 @@ class _TeacherWorkspaceScreenState extends State<TeacherWorkspaceScreen>
                             ],
                           ]),
                     ),
+                    if (data['cover_inbox'] is int)
+                      Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton.icon(
+                        icon: const Icon(Icons.swap_horiz),
+                        label: Text((data['cover_inbox'] as int) > 0 ? 'تغطية وتبديل الحصص (${data['cover_inbox']})' : 'تغطية وتبديل الحصص'),
+                        onPressed: () async {
+                          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TeacherCoverScreen()));
+                          if (mounted) unawaited(_refresh());
+                        },
+                      )),
                     if (scopes.isNotEmpty) Padding(
                       padding: const EdgeInsets.only(top: 12),
                       child: FilledButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute(

@@ -10,6 +10,9 @@
     @include('admin.teacher-tool-feedback')
     <div class="tool-grid">
         <section class="card"><h2>محتوى الحصة</h2>
+            @if($effectiveCover)
+                <p>الحصة دي فيها تغطية أو تبديل مؤكد: {{ $effectiveCover->teacher }} · {{ $effectiveCover->subject }}. التسجيل من حساب المعلم البديل.</p>
+            @else
             <form class="stack" method="post" action="{{ route('admin.teacher.schedule.record',['section'=>$section,'subject'=>$subject,'slot'=>$slot->id,'date'=>$date]) }}">@csrf
                 <input type="hidden" name="revision" value="{{ $revision }}">
                 <label>عنوان الدرس<input name="title" required maxlength="160" value="{{ old('title',$lesson?->title) }}"></label>
@@ -20,6 +23,7 @@
                 </select></label>
                 <button type="submit" class="button primary">حفظ درس الحصة</button>
             </form>
+            @endif
         </section>
         @if($students->isNotEmpty())
             <section class="card"><h2>حضور اليوم (عرض فقط)</h2><ul class="people">
