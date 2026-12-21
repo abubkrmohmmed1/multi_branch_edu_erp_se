@@ -109,7 +109,7 @@ class TeacherWorkspaceTest extends TestCase
         $this->assign($employee, $section, $subject);
         $login = $this->postJson('/api/v1/auth/login', $this->credentials())->assertOk()->assertJsonMissingPath('institution')->assertJsonMissingPath('user.branch_name');
         $this->withToken($login->json('token'))->getJson('/api/v1/auth/me')->assertOk()->assertJsonMissingPath('institution');
-        $this->getJson(self::HOME)->assertExactJson(['overview' => ['section_count' => 0, 'subject_assignment_count' => 0], 'sections' => [], 'tools' => ['roster' => false, 'bank' => false, 'homework' => false, 'exams' => false]]);
+        $this->getJson(self::HOME)->assertExactJson(['overview' => ['section_count' => 0, 'subject_assignment_count' => 0], 'sections' => [], 'attendance_duties' => [], 'tools' => ['roster' => false, 'bank' => false, 'homework' => false, 'exams' => false, 'schedule' => false]]);
         $this->getJson($this->apiRoster($section, $subject))->assertNotFound();
         $this->post('/admin/login', $this->credentials())->assertRedirect('/admin');
         $this->get('/admin')->assertOk()->assertSee('لسه ما اتسند ليك أي فصل أو مادة')->assertDontSee('فصل خاص')->assertDontSee('مادة خاصة');

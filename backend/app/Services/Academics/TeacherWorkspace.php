@@ -65,8 +65,10 @@ final class TeacherWorkspace
         return [
             'overview' => ['section_count' => count($sections), 'subject_assignment_count' => array_sum(array_map(fn ($section) => count($section['subjects']), $sections))],
             'sections' => $sections,
+            'attendance_duties' => app(DailyAttendance::class)->mySections($user),
             'tools' => ['roster' => $sections !== [] && in_array('students.view', $permissions, true)]
-                + TeacherTools::visibility($permissions, $sections !== []),
+                + TeacherTools::visibility($permissions, $sections !== [])
+                + ['schedule' => $sections !== [] && in_array('timetable.manage', $permissions, true)],
         ];
     }
 

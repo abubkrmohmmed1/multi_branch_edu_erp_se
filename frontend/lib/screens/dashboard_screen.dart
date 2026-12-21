@@ -7,6 +7,8 @@ import '../theme/app_theme.dart';
 import '../widgets/change_password_dialog.dart';
 import '../widgets/institution_logo.dart';
 import 'admissions_screen.dart';
+import 'admin_academic_schedule_screen.dart';
+import 'teacher_schedule_screen.dart';
 import 'ai_assistant_screen.dart';
 import 'attendance_screen.dart';
 import 'audit_logs_screen.dart';
@@ -334,10 +336,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   _loadStudents();
                 },
               ),
+            if (api.currentUser?['role'] == 'academic_supervisor' && api.hasPermission('attendance.manage'))
+              _DashboardService(
+                icon: Icons.fact_check_outlined,
+                title: tr(context, 'فصول التحضير المكلّف بيها', 'Assigned attendance registers'),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AttendanceDutiesScreen())),
+              ),
+            if (api.hasPermission('timetable.manage') ||
+                (api.hasPermission('attendance.manage') && ['super_admin', 'branch_director', 'vice_principal'].contains(api.currentUser?['role'])))
+              _DashboardService(
+                icon: Icons.calendar_month_outlined,
+                title: tr(context, 'الجدول والحضور', 'Class timetable and attendance'),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => AdminAcademicScheduleScreen(initialBranch: _selectedBranchId),
+                )),
+              ),
             if (api.hasPermission('attendance.manage'))
               _DashboardService(
                 icon: Icons.fact_check_outlined,
-                title: tr(context, 'حضور الطلاب', 'Student attendance'),
+                title: tr(context, 'الحضور اليومي (السابق)', 'Daily attendance (legacy)'),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) =>
@@ -348,7 +365,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             if (api.hasPermission('timetable.manage'))
               _DashboardService(
                 icon: Icons.schedule_outlined,
-                title: tr(context, 'الجداول الدراسية', 'Timetables'),
+                title: tr(context, 'جداول الصفوف القديمة', 'Legacy timetables'),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) =>

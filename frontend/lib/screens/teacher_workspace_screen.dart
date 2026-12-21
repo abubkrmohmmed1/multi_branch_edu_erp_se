@@ -6,6 +6,7 @@ import '../services/api_client.dart';
 import '../widgets/change_password_dialog.dart';
 import 'login_screen.dart';
 import 'scoped_teacher_tool_screen.dart';
+import 'teacher_schedule_screen.dart';
 
 class TeacherWorkspaceScreen extends StatefulWidget {
   const TeacherWorkspaceScreen({super.key, this.loadWorkspace});
@@ -102,6 +103,7 @@ class _TeacherWorkspaceScreenState extends State<TeacherWorkspaceScreen>
                   List<Map<String, dynamic>>.from(data['sections'] as List);
               final overview = data['overview'] as Map;
               final tools = data['tools'] as Map;
+              final scopes = data['attendance_duties'] as List? ?? const [];
               final rosterAllowed = tools['roster'] == true;
               return RefreshIndicator(
                 onRefresh: _refresh,
@@ -122,7 +124,7 @@ class _TeacherWorkspaceScreenState extends State<TeacherWorkspaceScreen>
                                     Theme.of(context).textTheme.headlineSmall),
                             const SizedBox(height: 8),
                             if (sections.isEmpty)
-                              const Text('لسه ما اتسند ليك أي فصل أو مادة')
+                              Text(scopes.isEmpty ? 'لسه ما اتسند ليك أي فصل أو مادة' : 'ما عندك إسناد تدريس حالياً.')
                             else ...[
                               const Text(
                                   'الفصول والمواد المسندة ليك في السنة النشطة.'),
@@ -138,6 +140,12 @@ class _TeacherWorkspaceScreenState extends State<TeacherWorkspaceScreen>
                             ],
                           ]),
                     ),
+                    if (scopes.isNotEmpty) Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: FilledButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => const AttendanceDutiesScreen(),
+                      )), child: const Text('فصول التحضير المكلّف بيها')),
+                    ),
                     if (sections.isNotEmpty) ...[
                       const SizedBox(height: 20),
                       Text('فصولي وموادي',
@@ -148,11 +156,13 @@ class _TeacherWorkspaceScreenState extends State<TeacherWorkspaceScreen>
                             tools: tools,
                             openTool: (subject, kind) async {
                               await Navigator.of(context).push(MaterialPageRoute(
-                                builder: (_) => ScopedTeacherToolScreen(
-                                  section: section['id'] as int,
-                                  subject: subject,
-                                  kind: kind,
-                                ),
+                                builder: (_) => kind == 'schedule'
+                                    ? TeacherScheduleScreen(section: section['id'] as int, subject: subject)
+                                    : ScopedTeacherToolScreen(
+                                        section: section['id'] as int,
+                                        subject: subject,
+                                        kind: kind,
+                                      ),
                               ));
                               if (mounted) unawaited(_refresh());
                             },
@@ -227,7 +237,7 @@ class _SectionCard extends StatelessWidget {
                                       openRoster!(subject['id'] as int),
                                   child: const Text('كشف الطلاب'),
                                 ),
-                              for (final tool in teacherToolLabels.entries)
+                              for (final tool in {...teacherToolLabels, 'schedule': 'الجدول ودرس الحصة'}.entries)
                                 if (tools[tool.key] == true)
                                   TextButton(
                                     onPressed: () => openTool(subject['id'] as int, tool.key),
