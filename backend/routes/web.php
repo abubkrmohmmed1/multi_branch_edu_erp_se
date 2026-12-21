@@ -3,6 +3,7 @@
 use App\Http\Controllers\Academics\AcademicResultsController;
 use App\Http\Controllers\Academics\AcademicScheduleController;
 use App\Http\Controllers\Academics\TeacherToolsController;
+use App\Http\Controllers\Academics\TeacherCoverController;
 use App\Http\Controllers\Web\AdminDashboardController;
 use App\Http\Controllers\Web\DemoWorkspaceController;
 use App\Http\Controllers\Web\ProviderConsoleController;
@@ -46,6 +47,22 @@ Route::prefix('admin')->middleware([StaffWebAccess::class, 'audit.mutation'])->g
         Route::post('/{kind}', [TeacherToolsController::class, 'store'])->whereNumber(['section', 'subject'])->whereIn('kind', ['bank', 'homework', 'exams'])->name('store');
         Route::get('/exams/{exam}', [TeacherToolsController::class, 'exam'])->whereNumber(['section', 'subject', 'exam'])->name('exam');
         Route::post('/exams/{exam}/questions', [TeacherToolsController::class, 'addQuestion'])->whereNumber(['section', 'subject', 'exam'])->name('add-question');
+    });
+
+    Route::prefix('/teacher/cover')->name('admin.teacher.cover.')->group(function () {
+        Route::get('/', [TeacherCoverController::class, 'index'])->name('index');
+        Route::post('/requests', [TeacherCoverController::class, 'create'])->name('create');
+        Route::get('/requests/{id}', [TeacherCoverController::class, 'detail'])->whereNumber('id')->name('detail');
+        Route::post('/requests/{id}/{action}', [TeacherCoverController::class, 'decide'])->whereNumber('id')->whereIn('action', ['accept', 'decline', 'withdraw'])->name('decide');
+        Route::get('/slots/{slot}/{date}', [TeacherCoverController::class, 'options'])->whereNumber('slot')->where('date', '[0-9]{4}-[0-9]{2}-[0-9]{2}')->name('options');
+        Route::get('/lessons/{slot}/{date}', [TeacherCoverController::class, 'lesson'])->whereNumber('slot')->where('date', '[0-9]{4}-[0-9]{2}-[0-9]{2}')->name('lesson');
+        Route::post('/lessons/{slot}/{date}', [TeacherCoverController::class, 'record'])->whereNumber('slot')->where('date', '[0-9]{4}-[0-9]{2}-[0-9]{2}')->name('record');
+    });
+
+    Route::prefix('/academic-cover')->name('admin.academic-cover.')->group(function () {
+        Route::get('/', [TeacherCoverController::class, 'admin'])->name('index');
+        Route::get('/requests/{id}', [TeacherCoverController::class, 'detail'])->whereNumber('id')->name('detail');
+        Route::post('/requests/{id}/{action}', [TeacherCoverController::class, 'decide'])->whereNumber('id')->whereIn('action', ['approve', 'cancel'])->name('decide');
     });
 
     Route::prefix('/academic-results')->name('admin.academic-results.')->group(function () {
