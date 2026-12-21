@@ -8,6 +8,7 @@ use App\Services\Accounting\PaymentAmount;
 use App\Services\Ai\GeminiProxyService;
 use App\Services\InvoicePrintMetadata;
 use App\Services\PermissionCatalog;
+use App\Services\Portal\GuardianPortalAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -31,7 +32,7 @@ class PortalController extends Controller
             if (($addons['guardian_portal'] ?? true) !== true) {
                 return response()->json(['message' => 'بوابة ولي الأمر غير مفعّلة في باقة المؤسسة الحالية.'], 403);
             }
-            $students = DB::table('students')
+            $students = GuardianPortalAccess::constrain(DB::table('students'), $userRow)
                 ->join('branches', 'students.branch_id', '=', 'branches.id')
                 ->leftJoin('transport_routes', 'students.transport_route_id', '=', 'transport_routes.id')
                 ->select(
@@ -41,9 +42,9 @@ class PortalController extends Controller
                     'transport_routes.driver_name',
                     'transport_routes.driver_phone'
                 )
-                ->where('students.guardian_id', $userRow->guardian_id)
                 ->get();
 
+            $students->each(fn ($student) => $this->hideProfileInternals($student));
             $studentIds = $students->pluck('id')->all();
 
             $invoices = empty($studentIds) ? collect() : DB::table('invoices')
@@ -74,6 +75,7 @@ class PortalController extends Controller
 
             $notices = DB::table('payment_notices')
                 ->where('guardian_id', $userRow->guardian_id)
+                ->whereIn('invoice_id', DB::table('invoices')->select('id')->whereIn('student_id', $studentIds))
                 ->orderByDesc('id')
                 ->get();
             $confirmedNotices = DB::table('bank_reconciliation_matches as links')
@@ -120,6 +122,8 @@ class PortalController extends Controller
         if (!$student) {
             return response()->json(['message' => 'ملف الطالب غير مرتبط بهذا الحساب.'], 404);
         }
+
+        $this->hideProfileInternals($student);
 
         $timetable = DB::table('timetable_slots')
             ->where('branch_id', $student->branch_id)
@@ -578,6 +582,11 @@ class PortalController extends Controller
         ]);
     }
 
+    private function hideProfileInternals(object $student): void
+    {
+        unset($student->national_id_lookup, $student->profile_version);
+    }
+
     public function submitPaymentNotice(Request $request, BankPaymentService $payments): JsonResponse
     {
         $erpUser = $request->attributes->get('erp_user');
@@ -595,10 +604,7 @@ class PortalController extends Controller
 
         $userRow = DB::table('users')->where('id', $erpUser['id'])->first();
         $invoice = DB::table('invoices')->where('id', $validated['invoice_id'])->first();
-        $student = DB::table('students')->where('id', $invoice->student_id)->first();
-
-        // Gap Fix: Verify invoice belongs to this Guardian's child
-        if (!$student || (int) $student->guardian_id !== (int) $userRow->guardian_id) {
+        if (! $invoice || ! GuardianPortalAccess::allows($userRow, (int) $invoice->student_id)) {
             return response()->json(['message' => 'غير مصرح لك بإرسال إشعار دفع لفاتورة لا تخص أبناءك.'], 403);
         }
 
@@ -622,11 +628,13 @@ class PortalController extends Controller
         }
 
         $userRow = DB::table('users')->where('id', $erpUser['id'])->first();
-        $notice = DB::table('payment_notices')->where('id', $id)->first();
+        $notice = DB::table('payment_notices')->join('invoices', 'invoices.id', '=', 'payment_notices.invoice_id')
+            ->where('payment_notices.id', $id)->first(['payment_notices.*', 'invoices.student_id']);
         if (!$notice) {
             return response()->json(['message' => 'إشعار الدفع غير موجود.'], 404);
         }
-        if ((int) $notice->guardian_id !== (int) ($userRow?->guardian_id ?? 0)) {
+        if ((int) $notice->guardian_id !== (int) ($userRow?->guardian_id ?? 0)
+            || ! GuardianPortalAccess::allows($userRow, (int) $notice->student_id)) {
             return response()->json(['message' => 'غير مصرح لك بعرض إيصال لا يخصك.'], 403);
         }
         if (empty($notice->receipt_image_path) || !Storage::disk('local')->exists($notice->receipt_image_path)) {

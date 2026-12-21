@@ -8,6 +8,7 @@ use App\Services\Admissions\GuardianDirectory;
 use App\Services\Academics\Enrollment;
 use App\Services\Admissions\SiblingPresence;
 use App\Services\Admissions\StudentRegistration;
+use App\Services\Admissions\StudentIdentity;
 use App\Services\SiblingMatchingService;
 use App\Traits\EnforcesBranchIsolation;
 use Illuminate\Http\JsonResponse;
@@ -110,7 +111,7 @@ class StudentAdmissionController extends Controller
         }
         $validated = $request->validate([
             'branch_id' => ['required', 'integer', 'exists:branches,id'],
-            'student_national_id' => ['nullable', 'string', 'min:6', 'max:32', 'unique:students,student_national_id'],
+            'student_national_id' => ['nullable', 'string', 'min:6', 'max:32'],
             'full_name' => ['required', 'string', 'min:4', 'max:180'],
             'grade_level' => ['required', 'string', 'max:80'],
             'guardian_national_id' => ['required', 'string', 'min:6', 'max:32'],
@@ -136,6 +137,7 @@ class StudentAdmissionController extends Controller
         $academicCode = 'STU-'.now()->format('y').'-'.strtoupper(Str::random(12));
 
         $result = $directory->locked(function () use ($validated, $academicCode, $createAccounts, $actor) {
+            $nationalId = StudentIdentity::checked($validated['student_national_id'] ?? null);
             $match = $this->matchingService->matchOrCreateGuardian(
                 $validated['full_name'],
                 $validated['guardian_national_id'],
@@ -147,7 +149,8 @@ class StudentAdmissionController extends Controller
                 'branch_id' => $validated['branch_id'],
                 'guardian_id' => $match['guardian_id'],
                 'academic_code' => $academicCode,
-                'student_national_id' => $validated['student_national_id'] ?? null,
+                'student_national_id' => $nationalId,
+                'national_id_lookup' => $nationalId,
                 'full_name' => $validated['full_name'],
                 'grade_level' => $validated['grade_level'],
                 'sibling_match_status' => $match['status'],
@@ -205,42 +208,44 @@ class StudentAdmissionController extends Controller
         return (int) $actor['id'];
     }
 
-    public function resetPortalAccounts(Request $request, int $id): JsonResponse
+    public function resetPortalAccounts(Request $request, int $id, GuardianDirectory $directory): JsonResponse
     {
-        $student = DB::table('students')->where('id', $id)->first();
-        if (!$student) {
-            return response()->json(['message' => 'الطالب غير موجود.'], 404);
-        }
-        if ($deny = $this->assertBranchAccess($request, (int) $student->branch_id)) {
-            return $deny;
-        }
+        return $directory->locked(function () use ($request, $id) {
+            $student = DB::table('students')->where('id', $id)->first();
+            if (!$student) {
+                return response()->json(['message' => 'الطالب غير موجود.'], 404);
+            }
+            if ($deny = $this->assertBranchAccess($request, (int) $student->branch_id)) {
+                return $deny;
+            }
 
-        $guardian = DB::table('guardians')->where('id', $student->guardian_id)->first();
-        if (! $guardian) {
-            $accounts = ['guardian' => null, 'student' => $this->ensureStudentAccount(
-                (int) $student->branch_id, (int) $student->id, $student->full_name, $student->academic_code, null, $request->boolean('reset_passwords', true),
-            )];
-            return response()->json(['student_id' => $student->id, 'portal_accounts' => $accounts,
-                'message' => 'تم تجهيز حساب الطالب فقط. اختيار الأب أو الأم لا يفتح حساب ولي أمر.']);
-        }
-        $accounts = $this->ensurePortalAccounts(
-            branchId: (int) $student->branch_id,
-            guardianId: (int) $student->guardian_id,
-            guardianName: $guardian?->full_name ?? 'ولي الأمر',
-            guardianNationalId: $guardian?->national_id ?? (string) $student->guardian_id,
-            guardianEmailInput: null,
-            studentId: (int) $student->id,
-            studentName: $student->full_name,
-            academicCode: $student->academic_code,
-            studentEmailInput: null,
-            resetExistingPasswords: $request->boolean('reset_passwords', true)
-        );
+            $guardian = DB::table('guardians')->where('id', $student->guardian_id)->first();
+            if (! $guardian) {
+                $accounts = ['guardian' => null, 'student' => $this->ensureStudentAccount(
+                    (int) $student->branch_id, (int) $student->id, $student->full_name, $student->academic_code, null, $request->boolean('reset_passwords', true),
+                )];
+                return response()->json(['student_id' => $student->id, 'portal_accounts' => $accounts,
+                    'message' => 'تم تجهيز حساب الطالب فقط. اختيار الأب أو الأم لا يفتح حساب ولي أمر.']);
+            }
+            $accounts = $this->ensurePortalAccounts(
+                branchId: (int) $student->branch_id,
+                guardianId: (int) $student->guardian_id,
+                guardianName: $guardian?->full_name ?? 'ولي الأمر',
+                guardianNationalId: $guardian?->national_id ?? (string) $student->guardian_id,
+                guardianEmailInput: null,
+                studentId: (int) $student->id,
+                studentName: $student->full_name,
+                academicCode: $student->academic_code,
+                studentEmailInput: null,
+                resetExistingPasswords: $request->boolean('reset_passwords', true)
+            );
 
-        return response()->json([
-            'student_id' => $student->id,
-            'portal_accounts' => $accounts,
-            'message' => 'تم تجهيز حسابات الدخول لبوابة ولي الأمر والطالب بنجاح.',
-        ]);
+            return response()->json([
+                'student_id' => $student->id,
+                'portal_accounts' => $accounts,
+                'message' => 'تم تجهيز حسابات الدخول لبوابة ولي الأمر والطالب بنجاح.',
+            ]);
+        });
     }
 
     /**
