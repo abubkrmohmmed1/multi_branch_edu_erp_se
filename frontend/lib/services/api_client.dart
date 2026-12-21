@@ -237,6 +237,39 @@ class ApiClient {
     }
   }
 
+  String _teacherResultsPath(int section, int subject) => '/teacher/sections/$section/subjects/$subject/results';
+  Future<Map<String, dynamic>> fetchTeacherResults(int section, int subject) => _fetchTeacher(_teacherResultsPath(section, subject));
+  Future<int> createResultAssessment(int section, int subject, Map<String, dynamic> payload) async =>
+      (await _writeResult(_teacherResultsPath(section, subject), payload))['id'] as int;
+  String _resultSheetPath(int section, int subject, int assessment, bool admin) => admin
+      ? '/academic-results/sections/$section/subjects/$subject/$assessment'
+      : '${_teacherResultsPath(section, subject)}/$assessment';
+  Future<Map<String, dynamic>> fetchResultSheet(int section, int subject, int assessment, {bool admin = false}) =>
+      _fetchTeacher(_resultSheetPath(section, subject, assessment, admin));
+  Future<void> writeResultSheet(int section, int subject, int assessment, String action, Map<String, dynamic> payload, {bool admin = false}) =>
+      _writeResult('${_resultSheetPath(section, subject, assessment, admin)}/$action', payload);
+  Future<Map<String, dynamic>> fetchExamRounds({int? branch, int? year, int? round, int? section, int page = 1}) => _fetchTeacher(Uri(path: '/academic-results', queryParameters: {
+    if (branch != null) 'branch': '$branch', if (year != null) 'year': '$year', if (round != null) 'round': '$round', if (section != null) 'section': '$section', 'page': '$page',
+  }).toString());
+  Future<Map<String, dynamic>> fetchExamRoundReport(int round, int section) => _fetchTeacher('/academic-results/rounds/$round/sections/$section/report');
+  Future<int> createExamRound(Map<String, dynamic> payload) async => (await _writeResult('/academic-results/rounds', payload))['round'] as int;
+  Future<void> updateExamRound(int round, List<String> subjects, int revision) => _writeResult('/academic-results/rounds/$round/plan', {'subjects':subjects,'revision':revision});
+  Future<void> publishExamRound(int round, int revision) => _writeResult('/academic-results/rounds/$round/publish', {'confirm':true,'revision':revision});
+
+  Future<Map<String, dynamic>> _writeResult(String path, Map<String, dynamic> payload) async {
+    final response = await http.post(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(payload)).timeout(const Duration(seconds: 12));
+    final data = _decodeJsonMap(response);
+    if (response.statusCode != 200 && response.statusCode != 201) {
+      final errors = data['errors'];
+      if (errors is Map && errors.isNotEmpty) {
+        final first = errors.values.first;
+        if (first is List && first.isNotEmpty) throw Exception(first.first);
+      }
+      throw Exception(data['message'] ?? 'تعذر الحفظ.');
+    }
+    return data;
+  }
+
   // Institution Setup & Role Customization
   Future<Map<String, dynamic>> fetchSetupStatus() async {
     final res = await http.get(Uri.parse('$baseUrl/setup/status'), headers: _headers).timeout(const Duration(seconds: 6));

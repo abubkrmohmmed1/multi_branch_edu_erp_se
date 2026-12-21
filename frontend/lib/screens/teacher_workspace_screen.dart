@@ -7,6 +7,7 @@ import '../widgets/change_password_dialog.dart';
 import 'login_screen.dart';
 import 'scoped_teacher_tool_screen.dart';
 import 'teacher_schedule_screen.dart';
+import 'academic_results_screen.dart';
 
 class TeacherWorkspaceScreen extends StatefulWidget {
   const TeacherWorkspaceScreen({super.key, this.loadWorkspace});
@@ -158,7 +159,9 @@ class _TeacherWorkspaceScreenState extends State<TeacherWorkspaceScreen>
                               await Navigator.of(context).push(MaterialPageRoute(
                                 builder: (_) => kind == 'schedule'
                                     ? TeacherScheduleScreen(section: section['id'] as int, subject: subject)
-                                    : ScopedTeacherToolScreen(
+                                    : kind == 'results'
+                                        ? TeacherResultsScreen(section: section['id'] as int, subject: subject)
+                                        : ScopedTeacherToolScreen(
                                         section: section['id'] as int,
                                         subject: subject,
                                         kind: kind,
@@ -237,7 +240,7 @@ class _SectionCard extends StatelessWidget {
                                       openRoster!(subject['id'] as int),
                                   child: const Text('كشف الطلاب'),
                                 ),
-                              for (final tool in {...teacherToolLabels, 'schedule': 'الجدول ودرس الحصة'}.entries)
+                              for (final tool in {...teacherToolLabels, 'schedule': 'الجدول ودرس الحصة', 'results':'درجات المادة'}.entries)
                                 if (tools[tool.key] == true)
                                   TextButton(
                                     onPressed: () => openTool(subject['id'] as int, tool.key),

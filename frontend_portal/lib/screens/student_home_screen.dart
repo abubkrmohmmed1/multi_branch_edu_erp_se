@@ -4,6 +4,7 @@ import '../main.dart';
 import '../services/portal_api_client.dart';
 import '../theme/app_theme.dart';
 import '../widgets/institution_logo.dart';
+import '../widgets/published_results_panel.dart';
 import 'portal_login_screen.dart';
 import 'student_course_detail_screen.dart';
 
@@ -23,6 +24,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   List<Map<String, dynamic>> _attendances = [];
   List<Map<String, dynamic>> _exams = [];
   List<Map<String, dynamic>> _grades = [];
+  List<Map<String, dynamic>> _publishedResults = [];
   List<Map<String, dynamic>> _behaviors = [];
   List<Map<String, dynamic>> _courses = [];
   bool _loading = true;
@@ -60,6 +62,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
           _attendances = List<Map<String, dynamic>>.from(data['attendances'] as List? ?? []);
           _exams = List<Map<String, dynamic>>.from(data['exams'] as List? ?? []);
           _grades = List<Map<String, dynamic>>.from(data['grades'] as List? ?? []);
+          _publishedResults = List<Map<String, dynamic>>.from(data['published_results'] as List? ?? []);
           _behaviors = List<Map<String, dynamic>>.from(data['behaviors'] as List? ?? []);
           _courses = List<Map<String, dynamic>>.from(data['courses'] as List? ?? []);
         });
@@ -367,7 +370,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                 ),
                               )),
                         const SizedBox(height: 16),
-                        Text(tr(context, 'الدرجات والنتائج (${_grades.length})', 'Grades (${_grades.length})'), style: Theme.of(context).textTheme.titleMedium),
+                        PublishedResultsPanel(rows: _publishedResults),
+                        const SizedBox(height: 16),
+                        Text(tr(context, 'درجات سابقة (${_grades.length})', 'Previous grades (${_grades.length})'), style: Theme.of(context).textTheme.titleMedium),
                         const SizedBox(height: 8),
                         if (_grades.isEmpty)
                           Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'لم تُضف درجات بعد.', 'No grades recorded yet.'))))
