@@ -67,6 +67,8 @@ return [
 
     'timezone' => 'UTC',
 
+    'school_timezone' => env('SCHOOL_TIMEZONE', 'Africa/Khartoum'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
