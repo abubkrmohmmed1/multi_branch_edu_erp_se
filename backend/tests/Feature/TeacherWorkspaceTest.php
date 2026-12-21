@@ -109,7 +109,7 @@ class TeacherWorkspaceTest extends TestCase
         $this->assign($employee, $section, $subject);
         $login = $this->postJson('/api/v1/auth/login', $this->credentials())->assertOk()->assertJsonMissingPath('institution')->assertJsonMissingPath('user.branch_name');
         $this->withToken($login->json('token'))->getJson('/api/v1/auth/me')->assertOk()->assertJsonMissingPath('institution');
-        $this->getJson(self::HOME)->assertExactJson(['overview' => ['section_count' => 0, 'subject_assignment_count' => 0], 'sections' => [], 'tools' => ['roster' => false]]);
+        $this->getJson(self::HOME)->assertExactJson(['overview' => ['section_count' => 0, 'subject_assignment_count' => 0], 'sections' => [], 'tools' => ['roster' => false, 'bank' => false, 'homework' => false, 'exams' => false]]);
         $this->getJson($this->apiRoster($section, $subject))->assertNotFound();
         $this->post('/admin/login', $this->credentials())->assertRedirect('/admin');
         $this->get('/admin')->assertOk()->assertSee('لسه ما اتسند ليك أي فصل أو مادة')->assertDontSee('فصل خاص')->assertDontSee('مادة خاصة');
@@ -275,4 +275,90 @@ class TeacherWorkspaceTest extends TestCase
         $this->assertDatabaseHas('users', ['id' => $id, 'employee_id' => $employee]);
         $this->assertDatabaseHas('audit_logs', ['action' => 'staff_teacher_linked', 'entity_id' => $employee]);
     }
+
+    private function toolsUrl(int $section, int $subject, string $path, bool $web = false): string
+    {
+        return ($web ? '/admin' : '/api/v1')."/teacher/sections/$section/subjects/$subject/tools/$path";
+    }
+
+    public function test_teacher_tools_share_exact_pair_checks_for_read_create_and_cross_exam_identifiers(): void
+    {
+        $employee = $this->employee();
+        $frame = $this->frame();
+        $a = $this->section($frame, 'أ');
+        $b = $this->section($frame, 'ب');
+        $math = $this->subject($frame, 'الرياضيات');
+        $physics = $this->subject($frame, 'الفيزياء');
+        $this->assign($employee, $a, $math);
+        $this->assign($employee, $b, $physics);
+        $this->withToken($this->token());
+        $this->getJson(self::HOME)->assertJsonPath('tools.bank', true)->assertJsonPath('tools.homework', true)->assertJsonPath('tools.exams', true);
+        $bankData = ['body' => 'اشرح فكرة النهايات.', 'question_type' => 'essay', 'difficulty' => 'medium', 'answer_key' => 'إجابة تجريبية'];
+        $hwData = ['title' => 'تمرين النهايات', 'body' => 'حل السؤال الأول.', 'scheduled_on' => '2027-01-05', 'max_score' => 20];
+        $examData = ['title' => 'امتحان تجريبي', 'scheduled_on' => '2027-01-05', 'max_score' => 10, 'duration_minutes' => 45];
+        foreach (['bank'=>$bankData, 'homework'=>$hwData, 'exams'=>$examData] as $kind => $data) {
+            $this->getJson($this->toolsUrl($a, $physics, $kind))->assertNotFound();
+            $this->postJson($this->toolsUrl($a, $physics, $kind), $data)->assertNotFound();
+            $this->getJson($this->toolsUrl($b, $math, $kind))->assertNotFound();
+        }
+        $bank = $this->postJson($this->toolsUrl($a, $math, 'bank'), $bankData + ['section_id' => $b, 'grade_subject_id' => $physics])->assertCreated()->json('id');
+        $this->assertDatabaseHas('academic_teacher_items', ['id' => $bank, 'section_id' => $a, 'grade_subject_id' => $math]);
+        $otherBank = $this->postJson($this->toolsUrl($b, $physics, 'bank'), array_replace($bankData, ['body' => 'ما قانون أوم؟']))->assertCreated()->json('id');
+        $this->postJson($this->toolsUrl($a, $math, 'homework'), $hwData)->assertCreated();
+        $exam = $this->postJson($this->toolsUrl($a, $math, 'exams'), $examData)->assertCreated()->json('id');
+        $this->getJson($this->toolsUrl($a, $math, "exams/$exam"))->assertOk()->assertJsonCount(1, 'bank')->assertJsonPath('bank.0.id', $bank);
+        $this->getJson($this->toolsUrl($b, $physics, "exams/$exam"))->assertNotFound();
+        $this->postJson($this->toolsUrl($b, $physics, "exams/$exam/questions"), ['bank_id' => $otherBank, 'marks'=>2])->assertNotFound();
+        $this->postJson($this->toolsUrl($a, $math, "exams/$exam/questions"), ['bank_id' => $otherBank, 'marks'=>2])->assertNotFound();
+        $this->postJson($this->toolsUrl($a, $math, "exams/$exam/questions"), ['bank_id' => $bank, 'marks'=>9])->assertCreated();
+        $this->postJson($this->toolsUrl($a, $math, "exams/$exam/questions"), ['body'=>'اذكر مثالاً آخر.', 'question_type'=>'short_answer', 'marks'=>2])->assertUnprocessable()->assertJsonValidationErrors('marks');
+        $this->getJson($this->toolsUrl($a, $math, "exams/$exam"))->assertJsonPath('questions.data.0.answer_key', $bankData['answer_key']);
+        $this->assertStringNotContainsString($bankData['answer_key'], DB::table('audit_logs')->pluck('payload')->implode(' '));
+    }
+
+    public function test_teacher_tools_web_is_real_and_fails_closed_after_revocation(): void
+    {
+        $employee = $this->employee();
+        $frame = $this->frame();
+        $a = $this->section($frame, 'أ');
+        $math = $this->subject($frame, 'الرياضيات');
+        $assign = $this->assign($employee, $a, $math);
+        $this->get($this->toolsUrl($a, $math, 'homework', true))->assertRedirect('/admin/login');
+        $this->post('/admin/login', $this->credentials())->assertRedirect('/admin');
+        $this->get('/admin')->assertOk()->assertSee('بنك الأسئلة')->assertSee('الواجبات')->assertSee('الامتحانات');
+        $this->get($this->toolsUrl($a, $math, 'homework', true))->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertSee('ما بتظهر للطلاب');
+        $this->post($this->toolsUrl($a, $math, 'bank', true), ['body'=>'نص سؤال ويب تجريبي.', 'question_type'=>'essay', 'difficulty'=>'easy'])->assertRedirect();
+        $this->get($this->toolsUrl($a, $math, 'bank', true))->assertOk()->assertSee('نص سؤال ويب تجريبي.');
+        $this->postJson($this->toolsUrl($a, $math, 'homework', true), ['title'=>'موعد غير صالح', 'scheduled_on'=>'2028-01-05','max_score'=>20])->assertUnprocessable()->assertJsonValidationErrors('scheduled_on');
+        $url = $this->toolsUrl($a, $math, 'exams', true);
+        $this->post($url, ['title'=>'مسودة امتحان من الويب', 'max_score'=>10, 'duration_minutes'=>45])->assertRedirect($url.'/2');
+        $this->get($url.'/2')->assertOk()->assertSee('مسودة امتحان من الويب')->assertSee('إضافة من بنك أسئلة المادة والفصل');
+        DB::table('academic_teaching_assignments')->where('id', $assign)->update(['ends_before' => self::TODAY]);
+        $this->get('/admin')->assertOk()->assertDontSee('بنك الأسئلة');
+        $this->get($url.'/2')->assertNotFound();
+        $this->postJson($url.'/2/questions', ['body'=>'سؤال بعد نهاية الإسناد', 'marks'=>2, 'question_type'=>'essay'])->assertNotFound();
+        $this->withToken($this->token())->postJson($this->toolsUrl($a, $math, 'bank'), ['body'=>'لازم ما يتحفظ', 'difficulty'=>'easy', 'question_type'=>'essay'])->assertNotFound();
+    }
+
+    public function test_teacher_tools_require_module_permission_or_addon_and_drafts_do_not_leak_to_legacy_apis(): void
+    {
+        $employee = $this->employee();
+        $frame = $this->frame();
+        $a = $this->section($frame, 'أ');
+        $math = $this->subject($frame, 'الرياضيات');
+        $this->assign($employee, $a, $math);
+        $teacher = $this->token();
+        $this->withToken($teacher)->postJson($this->toolsUrl($a, $math, 'homework'), ['title'=>'مسودة مخصصة للفصل', 'scheduled_on'=>'2027-01-20', 'max_score'=>20])->assertCreated();
+        $this->postJson($this->toolsUrl($a, $math, 'exams'), ['title'=>'امتحان خاص بالمعلم', 'max_score'=>100, 'duration_minutes'=>90])->assertCreated();
+        DB::table('erp_roles')->where('code', 'teacher')->update(['permissions' => json_encode(['questions.manage', 'exams.manage'])]);
+        DB::table('institution_settings')->update(['addon_features' => json_encode(['question_bank' => false])]);
+        PermissionCatalog::clearCache();
+        $this->getJson(self::HOME)->assertJsonPath('tools.homework', false)->assertJsonPath('tools.bank', false)->assertJsonPath('tools.exams', true);
+        $this->getJson($this->toolsUrl($a, $math, 'bank'))->assertForbidden();
+        $this->postJson($this->toolsUrl($a, $math, 'homework'), ['title'=>'لا يسمح بالحفظ'])->assertForbidden();
+        $this->withToken($this->token('student@madar.edu'))->getJson($this->toolsUrl($a, $math, 'exams'))->assertForbidden();
+        $this->getJson('/api/v1/portal/overview')->assertOk()->assertDontSee('مسودة مخصصة للفصل')->assertDontSee('امتحان خاص بالمعلم');
+        $this->withToken($this->token('admin@madar.edu'))->getJson('/api/v1/exams')->assertOk()->assertDontSee('امتحان خاص بالمعلم');
+    }
+
 }
