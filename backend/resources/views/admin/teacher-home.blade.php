@@ -1,0 +1,39 @@
+@extends('admin.teacher-layout')
+@section('header-tools')
+    <a class="button" href="{{ route('admin.staff.password') }}">تغيير كلمة المرور</a>
+@endsection
+@section('content')
+    <section class="hero" aria-labelledby="overview-heading">
+        <h1 id="overview-heading">نظرة عامة</h1>
+        @if($workspace['sections'] === [])
+            <p>لسه ما اتسند ليك أي فصل أو مادة</p>
+        @else
+            <p>الفصول والمواد المسندة ليك في السنة النشطة.</p>
+            <div class="stats">
+                <div class="stat"><strong>{{ $workspace['overview']['section_count'] }}</strong>الفصول</div>
+                <div class="stat"><strong>{{ $workspace['overview']['subject_assignment_count'] }}</strong>إسنادات المواد</div>
+            </div>
+        @endif
+    </section>
+    @if($workspace['sections'] !== [])
+        <h2>فصولي وموادي</h2>
+        <div class="section-grid">
+            @foreach($workspace['sections'] as $section)
+                <section class="card" aria-labelledby="section-{{ $section['id'] }}">
+                    <h3 id="section-{{ $section['id'] }}">{{ $section['grade'] }} · {{ $section['name'] }}</h3>
+                    <p>{{ $section['branch'] }} · <bdi>{{ $section['school_year'] }}</bdi></p>
+                    <div class="subject-grid">
+                        @foreach($section['subjects'] as $subject)
+                            <div class="subject">
+                                <strong>{{ $subject['name'] }}</strong>
+                                @if($workspace['tools']['roster'])
+                                    <div><a href="{{ route('admin.teacher.roster', ['section' => $section['id'], 'subject' => $subject['id']]) }}" aria-label="كشف الطلاب: {{ $section['grade'] }} {{ $section['name'] }}، {{ $subject['name'] }}">كشف الطلاب</a></div>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                </section>
+            @endforeach
+        </div>
+    @endif
+@endsection
