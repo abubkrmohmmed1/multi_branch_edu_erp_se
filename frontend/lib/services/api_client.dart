@@ -237,6 +237,19 @@ class ApiClient {
     }
   }
 
+  String _coverPath(bool staff) => staff ? '/academic-cover' : '/teacher/cover';
+  Future<Map<String, dynamic>> fetchCover({bool staff = false, String? date, int? branch, int page = 1}) => _fetchTeacher(Uri(path: _coverPath(staff), queryParameters: {
+    if (date != null) 'date':date, if (branch != null) 'branch':'$branch', 'page':'$page',
+  }).toString());
+  Future<Map<String, dynamic>> fetchCoverOptions(int slot, String date, {String? swapDate}) => _fetchTeacher(Uri(path:'/teacher/cover/slots/$slot/$date', queryParameters: {if (swapDate != null) 'swap_date':swapDate}).toString());
+  Future<int> createCover(Map<String, dynamic> payload) async => (await _writeResult('/teacher/cover/requests',payload))['id'] as int;
+  Future<Map<String, dynamic>> fetchCoverRequest(int id, {bool staff = false}) => _fetchTeacher('${_coverPath(staff)}/requests/$id');
+  Future<void> decideCover(int id, String action, int revision, {bool staff = false, String? reason}) => _writeResult('${_coverPath(staff)}/requests/$id/$action',{
+    'revision':revision, if (reason != null) 'reason':reason,
+  });
+  Future<Map<String, dynamic>> fetchCoverLesson(int slot, String date) => _fetchTeacher('/teacher/cover/lessons/$slot/$date');
+  Future<void> saveCoverLesson(int slot, String date, Map<String, dynamic> payload) => _writeResult('/teacher/cover/lessons/$slot/$date',payload);
+
   String _teacherResultsPath(int section, int subject) => '/teacher/sections/$section/subjects/$subject/results';
   Future<Map<String, dynamic>> fetchTeacherResults(int section, int subject) => _fetchTeacher(_teacherResultsPath(section, subject));
   Future<int> createResultAssessment(int section, int subject, Map<String, dynamic> payload) async =>
