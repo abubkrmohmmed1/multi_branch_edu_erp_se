@@ -310,6 +310,7 @@
                     'شؤون المدرسة' => [
                         'branches' => ['/admin/branches', 'الأفرع والطلاب'],
                         'admissions' => ['/admin/admissions', 'التسجيل وأولياء الأمور'],
+                        'academic_enrollment' => ['/admin/academic-enrollment', 'القيد والفصول'],
                         'courses' => ['/admin/courses', 'المقررات والمحتوى'],
                         'hr' => ['/admin/hr', 'الموارد البشرية'],
                     ],

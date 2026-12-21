@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Services\Academics\Enrollment;
 use App\Traits\EnforcesBranchIsolation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -204,9 +205,14 @@ class AcademicCatalogController extends Controller
             return $deny;
         }
 
-        DB::table('grade_levels')->where('id', $id)->delete();
+        return app(Enrollment::class)->atomic(function () use ($id) {
+            if (DB::table('academic_sections')->where('grade_id', $id)->exists() || DB::table('academic_grade_subjects')->where('grade_id', $id)->exists()) {
+                return response()->json(['message' => 'الصف مرتبط بقيد أكاديمي أو مواد. لا يمكن حذفه.'], 422);
+            }
 
-        return response()->json(['message' => 'تم حذف الصف الدراسي بنجاح.']);
+            DB::table('grade_levels')->where('id', $id)->delete();
+            return response()->json(['message' => 'تم حذف الصف الدراسي بنجاح.']);
+        });
     }
 
     public function storeSubject(Request $request): JsonResponse

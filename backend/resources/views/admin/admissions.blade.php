@@ -18,7 +18,7 @@
 .parent-results small,.parent-results span{display:block;font-weight:400}
 .parent-choice button{min-height:40px;margin-block:3px}
 .parent-status:not(:empty),#admission-siblings:not(:empty){display:block;padding:8px 10px;border-inline-start:3px solid var(--primary,#178374);background:var(--surface-2,#eef7f6)}
-.parent-entry [hidden]{display:none!important}
+.parent-entry [hidden],#admission-section-label[hidden]{display:none!important}
 .review-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--border);padding-block:10px}
 </style>
 <div class="section-tag">لوحة الإدارة / التسجيل</div>
@@ -44,6 +44,11 @@
                 @foreach($branchRows as $b)<option value="{{ $b->id }}" @selected((int) old('branch_id', $selectedBranchId ?? ($branchRows->count() === 1 ? $b->id : 0)) === (int) $b->id)>{{ $b->name }}</option>@endforeach
             </select></label>
             <label>الصف <input name="grade_level" id="admission-grade" list="admission-grades" required maxlength="80" value="{{ old('grade_level') }}"><datalist id="admission-grades"></datalist></label>
+            @if($academicSections->isNotEmpty())
+                <label id="admission-section-label" hidden>الفصل (اختياري الآن)
+                    <select id="admission-section" name="academic_section_id" data-initial="{{ old('academic_section_id') }}"><option value="">أكمل القيد لاحقاً</option></select>
+                </label>
+            @endif
             <label>الرقم الوطني للطالب (اختياري) <input name="student_national_id" maxlength="32" autocomplete="off" value="{{ old('student_national_id') }}"></label>
         </div>
         <div class="admission-grid">
@@ -106,8 +111,16 @@
 <script>
 (() => {
     const form = document.getElementById('admission-form'), branch = document.getElementById('admission-branch');
-    const grades = @js($grades), grade = document.getElementById('admission-grades');
+    const grades = @js($grades), gradeList = document.getElementById('admission-grades'), grade = form.elements.grade_level;
     const sibling = document.getElementById('admission-siblings'), help = document.getElementById('admission-help');
+    const section = document.getElementById('admission-section'), academicSections = @js($academicSections);
+    function sectionOptions(initial = '') {
+        if (!section) return;
+        const matches = academicSections.filter(s => String(s.branch_id) === branch.value && s.grade === grade.value.trim());
+        section.replaceChildren(new Option('أكمل القيد لاحقاً', ''), ...matches.map(s => new Option(s.name, String(s.id))));
+        section.value = matches.some(s => String(s.id) === initial) ? initial : '';
+        section.closest('label').hidden = matches.length === 0; section.disabled = matches.length === 0;
+    }
     const urls = {lookup: @js(route('admin.admissions.search')), siblings: @js(route('admin.admissions.siblings'))};
     const messages = {name_prefix: 'تطابق بالاسم، راجع الصلة قبل الاختيار', similar_name: 'احتمال ولي أمر مطابق', identity: 'مطابقة مؤكدة بالرقم الوطني', identity_legacy: 'تطابق الرقم الوطني في سجل سابق بلا بلد موثّق؛ راجع الوثيقة', identity_review: 'الرقم الوطني مطابق لأكثر من سجل ويحتاج مراجعة', phone: 'تطابق كامل في رقم الهاتف', partial_phone: 'هاتف ناقص أو تطابق جزئي، راجع الرقم الكامل', email: 'تطابق بالبريد الإلكتروني'};
     function post(url, input, signal) {
@@ -115,7 +128,7 @@
             .then(res => { if(!res.ok) throw Error(res.status === 429 ? 'تمهل قليلاً قبل البحث مرة أخرى.' : 'لم نتأكد من الطلب. راجع الفرع وحاول مرة أخرى.'); return res.json(); });
     }
     function gradeOptions() {
-        grade.replaceChildren(...grades.filter(g => String(g.branch_id) === branch.value).map(g => { const node = document.createElement('option'); node.value = g.name; return node; }));
+        gradeList.replaceChildren(...grades.filter(g => String(g.branch_id) === branch.value).map(g => { const node = document.createElement('option'); node.value = g.name; return node; }));
     }
     let cards = [];
     function updateSibling() {
@@ -190,7 +203,8 @@
         sync();
         return {hasSiblings:()=>hasSiblings, mode:()=>mode.value, clear:()=>{ clearTimeout(timer); if(req) req.abort(); if(mode.value==='existing') select(''); results.replaceChildren(); }};
     });
-    branch.addEventListener('change',()=>{gradeOptions();cards.forEach(c=>c.clear());}); gradeOptions();
+    branch.addEventListener('change',()=>{gradeOptions();sectionOptions();cards.forEach(c=>c.clear());}); gradeOptions();
+    grade.addEventListener('input',()=>sectionOptions(section?.value)); sectionOptions(section?.dataset.initial);
     form.addEventListener('submit',event=>{const modes=cards.map(c=>c.mode()); if(modes.includes('')||modes.every(m=>m==='unavailable')){event.preventDefault();help.textContent='اختر أو أضف ملفاً لولي واحد على الأقل، وسجّل سبب غياب الآخر عند الحاجة.';}});
 })();
 </script>

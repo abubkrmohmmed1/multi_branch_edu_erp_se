@@ -31,12 +31,17 @@ trait AdminAdmissions
             ->when($user->branch_id, fn ($q) => $q->where('id', $user->branch_id))->orderBy('name')->get(['id', 'name']);
         $allowed = $branchRows->pluck('id')->all();
         $grades = DB::table('grade_levels')->where('is_active', true)->whereIn('branch_id', $allowed)->orderBy('sort_order')->get(['branch_id', 'name']);
+        $today = \App\Services\Academics\Enrollment::today();
+        $academicSections = DB::table('academic_sections as s')->join('academic_branch_years as y', 'y.id', '=', 's.branch_year_id')
+            ->join('academic_active_years as a', 'a.branch_year_id', '=', 'y.id')->join('grade_levels as g', 'g.id', '=', 's.grade_id')
+            ->whereIn('y.branch_id', $allowed)->where(['s.archived' => false, 'g.is_active' => true])->whereDate('y.starts_on', '<=', $today)->whereDate('y.ends_on', '>=', $today)
+            ->orderBy('s.name')->get(['s.id', 's.name', 'y.branch_id', 'g.name as grade']);
         $reviews = DB::table('student_guardian_links as l')->join('students as s', 's.id', '=', 'l.student_id')
             ->join('guardians as g', 'g.id', '=', 'l.guardian_id')->join('branches as b', 'b.id', '=', 's.branch_id')
             ->where('l.relationship', 'legacy')->where('l.verified', false)->whereIn('s.branch_id', $allowed)
             ->when($scope, fn ($q) => $q->where('s.branch_id', $scope))->orderBy('s.id')->limit(25)
             ->get(['s.id', 's.branch_id', 's.full_name as student_name', 'b.name as branch_name', 'g.full_name as guardian_name']);
-        return view('admin.admissions', $this->viewData($request, $user, 'admissions', compact('branchRows', 'grades', 'reviews')));
+        return view('admin.admissions', $this->viewData($request, $user, 'admissions', compact('branchRows', 'grades', 'reviews', 'academicSections')));
     }
 
     public function admissionSearch(Request $request, StudentAdmissionController $api, GuardianDirectory $directory): JsonResponse

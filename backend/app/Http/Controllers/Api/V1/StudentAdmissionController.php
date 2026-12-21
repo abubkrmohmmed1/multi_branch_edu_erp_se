@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Services\PermissionCatalog;
 use App\Services\Admissions\GuardianDirectory;
+use App\Services\Academics\Enrollment;
 use App\Services\Admissions\SiblingPresence;
 use App\Services\Admissions\StudentRegistration;
 use App\Services\SiblingMatchingService;
@@ -266,7 +267,13 @@ class StudentAdmissionController extends Controller
         }
 
         $fromBranchId = (int) $student->branch_id;
-        DB::transaction(function () use ($student, $targetBranchId, $validated) {
+        app(Enrollment::class)->atomic(function () use ($student, $targetBranchId, $validated) {
+            $currentBranch = DB::table('students')->where('id', $student->id)->value('branch_id');
+            abort_unless((int) $currentBranch === (int) $student->branch_id, 409, 'فرع الطالب اتغيّر. راجع ملفه أولاً.');
+            if (DB::table('academic_enrollments as e')->join('academic_placements as p', 'p.enrollment_id', '=', 'e.id')
+                ->where('e.student_id', $student->id)->whereIn('p.state', ['current', 'planned'])->exists()) {
+                app(Enrollment::class)->fail('الطالب عنده قيد سنوي. انقله من شاشة القيد والفصول عشان يفضل تاريخه محفوظ.');
+            }
             DB::table('students')->where('id', $student->id)->update([
                 'branch_id' => $targetBranchId,
                 'grade_level' => $validated['grade_level'] ?? $student->grade_level,

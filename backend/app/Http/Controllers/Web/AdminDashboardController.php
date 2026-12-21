@@ -34,7 +34,7 @@ use Throwable;
  */
 class AdminDashboardController extends Controller
 {
-    use AdminFinancialReports, AdminInvoiceTax, AdminOperatingExpenses, AdminAdmissions;
+    use AdminFinancialReports, AdminInvoiceTax, AdminOperatingExpenses, AdminAdmissions, AdminAcademicEnrollment;
 
     private const SESSION_USER_KEY = 'admin_user_id';
     private const SESSION_BRANCH_KEY = 'admin_branch_id';
@@ -1385,7 +1385,7 @@ class AdminDashboardController extends Controller
         return array_merge([
             'adminUser' => $user,
             'permissions' => $perms,
-            'navVisibility' => $this->navVisibility($perms, $addons),
+            'navVisibility' => $this->navVisibility($perms, $addons) + ['academic_enrollment' => count(array_filter($this->academicAccess($user))) > 0],
             'roleMeta' => $this->roleMeta($user->role),
             'isGlobal' => $isGlobal,
             'switcherBranches' => $branches,
