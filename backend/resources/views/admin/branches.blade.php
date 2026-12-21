@@ -117,7 +117,11 @@
                 @forelse($students as $s)
                     <tr>
                         <td><code>{{ $s->academic_code }}</code></td>
-                        <td><strong>{{ $s->full_name }}</strong></td>
+                        <td><strong>{{ $s->full_name }}</strong>
+                        @if(in_array('students.view', $permissions, true) || in_array('students.admit', $permissions, true))
+                            <div><a href="{{ route('admin.students.profile', ['student' => $s->id]) }}">ملف الطالب</a></div>
+                        @endif
+                        </td>
                         <td>{{ $s->branch_name }}</td>
                         <td>{{ $s->grade_level }}</td>
                         <td>

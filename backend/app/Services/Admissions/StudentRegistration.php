@@ -93,13 +93,11 @@ final class StudentRegistration
             if ($error = PermissionCatalog::checkStudentQuotaError()) {
                 abort(403, $error);
             }
-            if ($studentNationalId !== null && DB::table('students')->where('student_national_id', $studentNationalId)->exists()) {
-                $this->invalid('student_national_id', 'الرقم الوطني للطالب موجود بالفعل. راجع التسجيل السابق.');
-            }
+            $studentNationalId = StudentIdentity::checked($input['student_national_id'] ?? null);
             $now = now();
             $id = DB::table('students')->insertGetId(['branch_id' => $branch, 'guardian_id' => null,
                 'academic_code' => 'STU-'.$now->format('y').'-'.strtoupper(Str::random(12)), 'full_name' => $input['full_name'],
-                'student_national_id' => $studentNationalId, 'grade_level' => $input['grade_level'], 'status' => 'active',
+                'student_national_id' => $studentNationalId, 'national_id_lookup' => $studentNationalId, 'grade_level' => $input['grade_level'], 'status' => 'active',
                 'sibling_discount_percent' => 0, 'created_at' => $now, 'updated_at' => $now]);
             $linked = [];
             foreach ($plans as $role => $plan) {

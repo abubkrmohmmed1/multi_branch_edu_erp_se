@@ -225,7 +225,7 @@ class _PortalLoginScreenState extends State<PortalLoginScreen> {
                         controller: _emailCtrl,
                         keyboardType: TextInputType.emailAddress,
                         textDirection: TextDirection.ltr,
-                        decoration: InputDecoration(labelText: tr(context, 'البريد الإلكتروني', 'Email')),
+                        decoration: InputDecoration(labelText: tr(context, 'اسم الدخول أو البريد الإلكتروني', 'Username or email')),
                       ),
                       const SizedBox(height: 12),
                       TextField(

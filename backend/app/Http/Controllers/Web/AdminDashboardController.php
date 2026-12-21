@@ -34,7 +34,7 @@ use Throwable;
  */
 class AdminDashboardController extends Controller
 {
-    use AdminFinancialReports, AdminInvoiceTax, AdminOperatingExpenses, AdminAdmissions, AdminAcademicEnrollment;
+    use AdminFinancialReports, AdminInvoiceTax, AdminOperatingExpenses, AdminAdmissions, AdminAcademicEnrollment, AdminStudentProfile;
 
     private const SESSION_USER_KEY = 'admin_user_id';
     private const SESSION_BRANCH_KEY = 'admin_branch_id';
@@ -276,9 +276,16 @@ class AdminDashboardController extends Controller
             ? []
             : DB::table('users')->whereIn('guardian_id', $guardianIds)->pluck('guardian_id')->all();
 
-        $students = $students->map(function ($student) use ($studentPortalIds, $guardianPortalIds) {
+        $grantedStudentIds = DB::table('guardian_portal_grants as g')
+            ->join('users as u', 'u.id', '=', 'g.user_id')
+            ->join('student_guardian_links as l', fn ($join) => $join->on('l.student_id', '=', 'g.student_id')->on('l.guardian_id', '=', 'g.guardian_id'))
+            ->whereIn('g.student_id', $studentIds)->whereColumn('u.guardian_id', 'g.guardian_id')
+            ->where(['l.verified' => true, 'u.role' => 'guardian'])->whereIn('l.relationship', ['father', 'mother'])
+            ->pluck('g.student_id')->flip();
+        $students = $students->map(function ($student) use ($studentPortalIds, $guardianPortalIds, $grantedStudentIds) {
             $student->has_student_portal = in_array($student->id, $studentPortalIds, true);
-            $student->has_guardian_portal = $student->guardian_id && in_array($student->guardian_id, $guardianPortalIds, true);
+            $student->has_guardian_portal = $grantedStudentIds->has($student->id)
+                || ($student->guardian_id && in_array($student->guardian_id, $guardianPortalIds, true));
             return $student;
         });
 
