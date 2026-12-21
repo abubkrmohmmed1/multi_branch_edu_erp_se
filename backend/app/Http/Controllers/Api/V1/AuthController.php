@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\AuditLogger;
 use App\Services\PermissionCatalog;
 use App\Services\Portal\PortalUsername;
+use App\Services\StaffCredentials;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -27,7 +28,7 @@ class AuthController extends Controller
 
         $user = DB::table('users')->where('email', $credentials['email'])->first();
 
-        if (!$user || !Hash::check($credentials['password'], $user->password)) {
+        if (!$user || StaffCredentials::expired($user) || !Hash::check($credentials['password'], $user->password)) {
             AuditLogger::logAction(
                 $request,
                 'auth_login_failed',
@@ -49,7 +50,8 @@ class AuthController extends Controller
         DB::table('api_tokens')->insert([
             'user_id' => $user->id,
             'token_hash' => hash('sha256', $plainToken),
-            'expires_at' => now()->addDays(7),
+            'auth_version' => $user->auth_version,
+            'expires_at' => StaffCredentials::resetRequired($user) ? $user->staff_invitation_expires_at : now()->addDays(7),
             'created_at' => now(),
         ]);
 
@@ -67,6 +69,13 @@ class AuthController extends Controller
                 'branch_id' => $user->branch_id ? (int) $user->branch_id : null,
             ]
         );
+
+        if (StaffCredentials::resetRequired($user) || $user->role === 'teacher') {
+            return response()->json([
+                'token' => $plainToken,
+                'user' => $this->limitedUser($user),
+            ])->header('Cache-Control', 'private, no-store');
+        }
 
         PermissionCatalog::ensureDefaultsSeeded();
         $settings = DB::table('institution_settings')->first();
@@ -97,8 +106,22 @@ class AuthController extends Controller
         ]);
     }
 
+    private function limitedUser(object $user): array
+    {
+        return [
+            'id' => $user->id, 'name' => $user->name, 'email' => $user->email, 'role' => $user->role,
+            'must_change_password' => StaffCredentials::resetRequired($user),
+            'permissions' => StaffCredentials::resetRequired($user) ? [] : PermissionCatalog::permissionsForRole($user->role),
+        ];
+    }
+
     public function me(Request $request): JsonResponse
     {
+        $user = $request->attributes->get('authenticated_user_record');
+        if (StaffCredentials::resetRequired($user) || $user->role === 'teacher') {
+            return response()->json(['user' => $this->limitedUser($user)])->header('Cache-Control', 'private, no-store');
+        }
+
         $settings = DB::table('institution_settings')->first();
         return response()->json([
             'user' => $request->attributes->get('erp_user'),
@@ -116,35 +139,22 @@ class AuthController extends Controller
 
     public function changePassword(Request $request): JsonResponse
     {
+        $user = $request->attributes->get('authenticated_user_record');
+        $minimum = StaffCredentials::isStaff($user) ? 12 : 6;
         $validated = $request->validate([
             'current_password' => ['required', 'string'],
-            'new_password' => ['required', 'string', 'min:6', 'max:100', 'confirmed'],
+            'new_password' => ['required', 'string', "min:$minimum", 'max:72', 'confirmed',
+                function (string $attribute, string $value, \Closure $fail): void {
+                    if (strlen($value) > 72) {
+                        $fail('كلمة المرور طويلة جداً.');
+                    }
+                }],
         ]);
-
-        $erpUser = $request->attributes->get('erp_user');
-        $user = DB::table('users')->where('id', $erpUser['id'] ?? 0)->first();
-
-        if (!$user || !Hash::check($validated['current_password'], $user->password)) {
-            return response()->json(['message' => 'كلمة المرور الحالية غير صحيحة.'], 422);
+        $tokenHash = hash('sha256', $request->bearerToken());
+        StaffCredentials::change($user, $validated['current_password'], $validated['new_password'], $tokenHash);
+        if (StaffCredentials::resetRequired($user)) {
+            DB::table('api_tokens')->where(['user_id' => $user->id, 'token_hash' => $tokenHash])->update(['expires_at' => now()->addDays(7)]);
         }
-
-        if ($validated['new_password'] === '123' || Hash::check($validated['new_password'], $user->password)) {
-            return response()->json(['message' => 'يرجى اختيار كلمة مرور جديدة مختلفة عن كلمة المرور المؤقتة أو الحالية.'], 422);
-        }
-
-        DB::table('users')->where('id', $user->id)->update([
-            'password' => Hash::make($validated['new_password']),
-            'must_change_password' => false,
-            'updated_at' => now(),
-        ]);
-
-        // Revoke all other active API tokens for this user
-        $currentBearer = $request->bearerToken();
-        $revokeQuery = DB::table('api_tokens')->where('user_id', $user->id);
-        if ($currentBearer) {
-            $revokeQuery->where('token_hash', '!=', hash('sha256', $currentBearer));
-        }
-        $revokeQuery->delete();
 
         AuditLogger::logAction($request, 'auth_password_changed', 'user', (int) $user->id);
 
