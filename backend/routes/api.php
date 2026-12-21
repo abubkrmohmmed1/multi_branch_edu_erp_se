@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Academics\AcademicResultsController;
 use App\Http\Controllers\Academics\AcademicScheduleController;
+use App\Http\Controllers\Academics\ClassroomLearningController;
 use App\Http\Controllers\Academics\TeacherToolsController;
 use App\Http\Controllers\Academics\TeacherCoverController;
 use App\Http\Controllers\Api\V1\AcademicCatalogController;
@@ -90,6 +91,20 @@ Route::prefix('v1')->group(function () {
             Route::post('/sections/{section}/subjects/{subject}/{assessment}/{decision}', [AcademicResultsController::class, 'review'])->whereNumber(['section', 'subject', 'assessment'])->whereIn('decision', ['approve', 'return'])->name('review');
         });
 
+        Route::prefix('/teacher/sections/{section}/subjects/{subject}/learning')->middleware('role:teacher')->name('api.teacher.learning.')->group(function () {
+            Route::get('/', [ClassroomLearningController::class, 'teacherIndex'])->whereNumber(['section','subject'])->name('index');
+            Route::post('/', [ClassroomLearningController::class, 'create'])->whereNumber(['section','subject'])->name('create');
+            Route::get('/{post}', [ClassroomLearningController::class, 'teacherDetail'])->whereNumber(['section','subject','post'])->name('detail');
+            Route::post('/{post}', [ClassroomLearningController::class, 'save'])->whereNumber(['section','subject','post'])->name('save');
+            Route::post('/{post}/publish', [ClassroomLearningController::class, 'publish'])->whereNumber(['section','subject','post'])->name('publish');
+            Route::get('/{post}/file', [ClassroomLearningController::class, 'teacherFile'])->whereNumber(['section','subject','post'])->name('file');
+            Route::get('/{post}/submissions', [ClassroomLearningController::class, 'reviewList'])->whereNumber(['section','subject','post'])->name('submissions');
+            Route::post('/{post}/submissions/{submission}', [ClassroomLearningController::class, 'review'])->whereNumber(['section','subject','post','submission'])->name('review');
+            Route::get('/{post}/submissions/{submission}/file', [ClassroomLearningController::class, 'submissionFile'])->whereNumber(['section','subject','post','submission'])->name('submission-file');
+        });
+
+        Route::get('/academic-learning/log', [ClassroomLearningController::class, 'supervisorLog'])->name('api.academic-learning.log');
+
         Route::prefix('/teacher/sections/{section}/subjects/{subject}/results')->middleware('role:teacher')->name('api.teacher.results.')->group(function () {
             Route::get('/', [AcademicResultsController::class, 'teacherIndex'])->whereNumber(['section', 'subject'])->name('index');
             Route::post('/', [AcademicResultsController::class, 'create'])->whereNumber(['section', 'subject'])->name('create');
@@ -123,6 +138,13 @@ Route::prefix('v1')->group(function () {
         // Guardian & Student Companion Portal
         Route::middleware('permission:portal.access')->group(function () {
             Route::get('/portal/overview', [PortalController::class, 'overview']);
+            Route::prefix('/portal/learning')->middleware('feature:courses')->name('api.portal.learning.')->group(function () {
+                Route::get('/', [ClassroomLearningController::class, 'portalIndex'])->name('index');
+                Route::get('/{post}', [ClassroomLearningController::class, 'portalDetail'])->whereNumber('post')->name('detail');
+                Route::get('/{post}/file', [ClassroomLearningController::class, 'portalPostFile'])->whereNumber('post')->name('file');
+                Route::post('/{post}/submission', [ClassroomLearningController::class, 'submit'])->whereNumber('post')->name('submit');
+                Route::get('/{post}/submission/file', [ClassroomLearningController::class, 'portalSubmissionFile'])->whereNumber('post')->name('submission-file');
+            });
             Route::get('/portal/courses/{courseId}/materials/{materialId}/download', [PortalController::class, 'downloadCourseMaterial'])
                 ->middleware('feature:student_portal');
             Route::get('/portal/assignments/{assignmentId}/attachment', [PortalController::class, 'downloadAssignmentAttachment'])
