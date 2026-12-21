@@ -245,6 +245,22 @@ final class Enrollment
         if ($s->year_state === 'closed' || $date <= $a->starts_on || $date >= $a->ends_before || $date < self::today()) {
             $this->fail('اختار تاريخ انتهاء بعد بداية الإسناد وقبل تاريخ نهايته، من اليوم وطالع.');
         }
+        if (DB::table('academic_occurrence_overrides as o')->join('academic_timetable_slots as t', 't.id', '=', 'o.slot_id')
+            ->where('t.teaching_assignment_id', $assignment)->where('o.lesson_date', '>=', $date)->exists()) {
+            $this->fail('في تغطية أو تبديل مؤكد على الإسناد ده بعد التاريخ المختار. راجع طلب التغطية أول.');
+        }
+        $qualifiedCovers = DB::table('academic_occurrence_overrides as o')->join('academic_cover_requests as r', 'r.id', '=', 'o.request_id')
+            ->join('academic_grade_subjects as covered', 'covered.id', '=', 'o.effective_grade_subject_id')
+            ->join('academic_grade_subjects as current', fn ($j) => $j->on('current.subject_id', '=', 'covered.subject_id')->where('current.id', $a->grade_subject_id))
+            ->where(['r.kind' => 'cover', 'r.branch_year_id' => $s->branch_year_id, 'o.effective_employee_id' => $a->employee_id])
+            ->where('o.lesson_date', '>=', $date)->where('o.lesson_date', '<', $a->ends_before)->get(['o.slot_id', 'o.lesson_date']);
+        $occurrences = app(CoverOccurrences::class);
+        foreach ($qualifiedCovers as $cover) {
+            $occurrence = $occurrences->get((int) $cover->slot_id, $cover->lesson_date);
+            if (!$occurrences->sameSubject($occurrence)->where('a.employee_id', $a->employee_id)->where('a.id', '!=', $assignment)->exists()) {
+                $this->fail('الإسناد ده هو أهلية المعلم لتغطية مؤكدة بعد التاريخ المختار. راجع التغطية أول.');
+            }
+        }
         DB::table('academic_teaching_assignments')->where('id', $assignment)->update(['ends_before' => $date]);
     }
 }

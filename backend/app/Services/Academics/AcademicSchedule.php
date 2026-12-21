@@ -160,6 +160,13 @@ final class AcademicSchedule
                     $this->enrollment->fail('القاعة عندها حصة متداخلة في التوقيت دا.');
                 }
             }
+            $coverCollision = DB::table('academic_occurrence_overrides as o')->join('academic_timetable_slots as t', 't.id', '=', 'o.slot_id')
+                ->where('o.effective_employee_id', $assignment->employee_id)->where('t.weekday', $data['weekday'])
+                ->where('o.lesson_date', '>=', $data['starts_on'])->where('o.lesson_date', '<', $data['ends_before'])
+                ->where('t.starts_at', '<', $toTime)->where('t.ends_at', '>', $fromTime)->exists();
+            if ($coverCollision) {
+                $this->enrollment->fail('المعلم عنده تغطية أو تبديل مؤكد في نفس الوقت. راجع طلب التغطية قبل تغيير الجدول.');
+            }
             unset($data['assignment']);
             $data['starts_at'] = $fromTime;
             $data['ends_at'] = $toTime;
@@ -180,8 +187,9 @@ final class AcademicSchedule
             abort_if($slot->year_state === 'closed', 403);
             $end = $request->validate(['ends_before' => 'required|date_format:Y-m-d'])['ends_before'];
             if ($end < max(Enrollment::today(), $slot->starts_on) || $end >= $slot->ends_before
+                || DB::table('academic_occurrence_overrides')->where('slot_id', $id)->where('lesson_date', '>=', $end)->exists()
                 || DB::table('academic_lesson_sessions')->where('slot_id', $id)->where('lesson_date', '>=', $end)->exists()) {
-                $this->enrollment->fail('اختار تاريخ إيقاف أقرب من النهاية الحالية، من اليوم وطالع، ومن غير ما تلغي حصة فيها درس محفوظ.');
+                $this->enrollment->fail('اختار تاريخ إيقاف أقرب من النهاية الحالية، من اليوم وطالع، ومن غير ما تلغي حصة فيها درس محفوظ أو تغطية مؤكدة.');
             }
             DB::table('academic_timetable_slots')->where('id', $id)->update(['ends_before' => $end, 'updated_at' => now()]);
             AuditLogger::logAction($request, 'academic_slot_ended', 'academic_slot', $id, ['ends_before' => $end], (int) $slot->branch_id);
@@ -237,13 +245,14 @@ final class AcademicSchedule
     public function lessonSheet(object $user, int $id, string $date, int $section, int $subject): array
     {
         $slot = $this->lesson($user, $id, $date, $section, $subject);
-        $lesson = DB::table('academic_lesson_sessions as lesson')->leftJoin('employees as actual', 'actual.id', '=', 'lesson.actual_employee_id')
+        $effectiveCover = app(CoverOccurrences::class)->override($id, $date);
+        $lesson = $effectiveCover ? null : DB::table('academic_lesson_sessions as lesson')->leftJoin('employees as actual', 'actual.id', '=', 'lesson.actual_employee_id')
             ->where(['slot_id' => $id, 'lesson_date' => $date])->first(['lesson.title', 'lesson.notes', 'lesson.state', 'lesson.revision', 'actual.full_name as actual_teacher']);
         $revision = (int) ($lesson?->revision ?? 0);
         $students = in_array('attendance.manage', $this->permissions($user), true)
             ? app(DailyAttendance::class)->readRoster($slot, $date)->map(fn ($s) => ['full_name' => $s->full_name, 'academic_code' => $s->academic_code, 'status' => $s->status]) : collect();
 
-        return compact('slot', 'date', 'lesson', 'students', 'revision', 'section', 'subject');
+        return compact('slot', 'date', 'lesson', 'students', 'revision', 'section', 'subject', 'effectiveCover');
     }
 
     public function recordLesson(Request $request, object $user, int $id, string $date, int $section, int $subject): void
@@ -251,6 +260,7 @@ final class AcademicSchedule
         $this->enrollment->atomic(function () use ($request, $user, $id, $date, $section, $subject): void {
             $slot = $this->lesson($user, $id, $date, $section, $subject);
             abort_unless($this->activeYear($slot), 403);
+            abort_if(app(CoverOccurrences::class)->override($id, $date), 409, 'الحصة دي عندها معلم بديل مؤكد. التسجيل من حساب المعلم البديل.');
             $data = $request->validate(['title' => 'required|string|max:160', 'notes' => 'nullable|string|max:1000', 'state' => 'required|in:planned,taught', 'revision' => 'required|integer|min:0']);
             $criteria = ['slot_id' => $id, 'lesson_date' => $date];
             $old = DB::table('academic_lesson_sessions')->where($criteria)->first();

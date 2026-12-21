@@ -62,10 +62,14 @@ final class TeacherWorkspace
 
         $permissions = PermissionCatalog::permissionsForRole($user->role);
 
+        $coverVisible = !empty($user->employee_id) && $user->branch_id !== null && in_array('timetable.manage', $permissions, true)
+            && app(CoverOccurrences::class)->eligibleBranch((int) $user->employee_id, (int) $user->branch_id);
+
         return [
             'overview' => ['section_count' => count($sections), 'subject_assignment_count' => array_sum(array_map(fn ($section) => count($section['subjects']), $sections))],
             'sections' => $sections,
             'attendance_duties' => app(DailyAttendance::class)->mySections($user),
+            ...($coverVisible ? ['cover_inbox' => app(TeacherCover::class)->inboxCount($user)] : []),
             'tools' => ['roster' => $sections !== [] && in_array('students.view', $permissions, true)]
                 + TeacherTools::visibility($permissions, $sections !== [])
                 + ['schedule' => $sections !== [] && in_array('timetable.manage', $permissions, true),
