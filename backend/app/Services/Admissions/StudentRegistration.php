@@ -3,6 +3,7 @@
 namespace App\Services\Admissions;
 
 use App\Services\PermissionCatalog;
+use App\Services\Academics\Enrollment;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -21,6 +22,7 @@ final class StudentRegistration
             'student_national_id' => ['nullable', 'string', 'min:6', 'max:32'],
             'grade_level' => ['required', 'string', 'max:80'],
             'request_key' => ['required', 'uuid'],
+            'academic_section_id' => ['nullable', 'integer', 'min:1'],
             'parents' => ['required', 'array:father,mother'],
         ];
         foreach (['father', 'mother'] as $parent) {
@@ -50,13 +52,15 @@ final class StudentRegistration
     {
         $branch = (int) $input['branch_id'];
         $key = strtolower($input['request_key']);
-        return $this->guardians->locked(function () use ($input, $actor, $branch, $key) {
+        $work = fn () => $this->guardians->locked(function () use ($input, $actor, $branch, $key) {
             $studentNationalId = GuardianDirectory::identity($input['student_national_id'] ?? null);
             $fingerprint = $input['parents'];
             ksort($fingerprint);
             foreach ($fingerprint as &$fields) { ksort($fields); }
             unset($fields);
-            $hash = hash('sha256', json_encode([$branch, $input['full_name'], $studentNationalId, $input['grade_level'], $fingerprint], JSON_THROW_ON_ERROR));
+            $values = [$branch, $input['full_name'], $studentNationalId, $input['grade_level'], $fingerprint];
+            if (isset($input['academic_section_id'])) $values[] = (int) $input['academic_section_id'];
+            $hash = hash('sha256', json_encode($values, JSON_THROW_ON_ERROR));
             $prior = DB::table('student_admission_requests')->where(['actor_id' => $actor, 'request_key' => $key])->first();
             if ($prior) {
                 if ($prior->payload_hash !== $hash) {
@@ -116,9 +120,13 @@ final class StudentRegistration
                     'verified' => true, 'created_at' => $now, 'updated_at' => $now]);
             }
             DB::table('student_admission_requests')->insert(['actor_id' => $actor, 'request_key' => $key, 'payload_hash' => $hash, 'student_id' => $id]);
+            if (isset($input['academic_section_id'])) {
+                app(Enrollment::class)->place($branch, $id, (int) $input['academic_section_id'], Enrollment::today(), $actor);
+            }
             $this->audit($branch, $actor, 'student_registered_with_parent_links', $id, ['parent_count' => count($linked), 'exception_count' => 2 - count($linked)]);
             return $this->result($id, true);
         });
+        return isset($input['academic_section_id']) ? app(Enrollment::class)->atomic($work) : $work();
     }
 
     public function verifyLegacy(int $id, int $branch, int $actor, string $role): void
