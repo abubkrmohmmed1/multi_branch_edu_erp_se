@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Academics\AcademicScheduleController;
 use App\Http\Controllers\Academics\TeacherToolsController;
 use App\Http\Controllers\Web\AdminDashboardController;
 use App\Http\Controllers\Web\DemoWorkspaceController;
@@ -45,6 +46,29 @@ Route::prefix('admin')->middleware([StaffWebAccess::class, 'audit.mutation'])->g
         Route::get('/exams/{exam}', [TeacherToolsController::class, 'exam'])->whereNumber(['section', 'subject', 'exam'])->name('exam');
         Route::post('/exams/{exam}/questions', [TeacherToolsController::class, 'addQuestion'])->whereNumber(['section', 'subject', 'exam'])->name('add-question');
     });
+
+    Route::prefix('/teacher/sections/{section}/subjects/{subject}/schedule')->name('admin.teacher.schedule.')->group(function () {
+        Route::get('/', [AcademicScheduleController::class, 'teacher'])->whereNumber(['section','subject'])->name('index');
+        Route::get('/{slot}', [AcademicScheduleController::class, 'teacherChoose'])->whereNumber(['section','subject','slot'])->name('choose');
+        Route::get('/{slot}/{date}', [AcademicScheduleController::class, 'teacherSheet'])->whereNumber(['section','subject','slot'])->where('date','[0-9]{4}-[0-9]{2}-[0-9]{2}')->name('sheet');
+        Route::post('/{slot}/{date}', [AcademicScheduleController::class, 'teacherRecord'])->whereNumber(['section','subject','slot'])->where('date','[0-9]{4}-[0-9]{2}-[0-9]{2}')->name('record');
+    });
+
+    Route::get('/academic-schedule', [AdminDashboardController::class, 'academicSchedule'])->name('admin.academic-schedule.index');
+    Route::post('/academic-schedule/sections/{section}/slots', [AdminDashboardController::class, 'addAcademicSlot'])->whereNumber('section')->name('admin.academic-schedule.create');
+    Route::post('/academic-schedule/slots/{slot}/end', [AdminDashboardController::class, 'endAcademicSlot'])->whereNumber('slot')->name('admin.academic-schedule.end');
+    Route::get('/academic-schedule/sections/{section}/attendance', [AcademicScheduleController::class, 'adminChoose'])->whereNumber('section')->name('admin.academic-schedule.choose');
+    Route::get('/academic-schedule/sections/{section}/attendance/{date}', [AcademicScheduleController::class, 'adminSheet'])->whereNumber('section')->where('date','[0-9]{4}-[0-9]{2}-[0-9]{2}')->name('admin.academic-schedule.sheet');
+    Route::post('/academic-schedule/sections/{section}/attendance/{date}', [AcademicScheduleController::class, 'adminRecord'])->whereNumber('section')->where('date','[0-9]{4}-[0-9]{2}-[0-9]{2}')->name('admin.academic-schedule.record');
+
+    Route::prefix('/attendance-duty')->name('admin.attendance-duty.')->group(function () {
+        Route::get('/', [AcademicScheduleController::class, 'myDuties'])->name('index');
+        Route::get('/sections/{section}', [AcademicScheduleController::class, 'dutyChoose'])->whereNumber('section')->name('choose');
+        Route::get('/sections/{section}/{date}', [AcademicScheduleController::class, 'dutySheet'])->whereNumber('section')->where('date','[0-9]{4}-[0-9]{2}-[0-9]{2}')->name('sheet');
+        Route::post('/sections/{section}/{date}', [AcademicScheduleController::class, 'dutyRecord'])->whereNumber('section')->where('date','[0-9]{4}-[0-9]{2}-[0-9]{2}')->name('record');
+    });
+    Route::post('/academic-schedule/sections/{section}/duty', [AcademicScheduleController::class, 'assignDuty'])->whereNumber('section')->name('admin.academic-schedule.duty-assign');
+    Route::post('/academic-schedule/duties/{duty}/end', [AcademicScheduleController::class, 'endDuty'])->whereNumber('duty')->name('admin.academic-schedule.duty-end');
 
     Route::get('/academic-enrollment', [AdminDashboardController::class, 'academicWorkspace'])->name('admin.academic');
     Route::post('/academic-enrollment/{action}', [AdminDashboardController::class, 'academicChange'])->name('admin.academic.change');
