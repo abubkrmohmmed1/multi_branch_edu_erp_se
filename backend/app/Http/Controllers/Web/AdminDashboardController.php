@@ -14,6 +14,7 @@ use App\Services\Accounting\PaymentAmount;
 use App\Services\Accounting\PaymentReceiptReviewService;
 use App\Services\Academics\AcademicSchedule;
 use App\Services\Academics\ExamRounds;
+use App\Services\Academics\LearningClassroom;
 use App\Services\Academics\TeacherCover;
 use App\Services\Academics\TeacherWorkspace;
 use App\Services\Ai\GeminiProxyService;
@@ -1449,7 +1450,7 @@ class AdminDashboardController extends Controller
         return array_merge([
             'adminUser' => $user,
             'permissions' => $perms,
-            'navVisibility' => $this->navVisibility($perms, $addons) + ['academic_enrollment' => count(array_filter($this->academicAccess($user))) > 0, 'academic_schedule' => app(AcademicSchedule::class)->canAdmin($user), 'academic_results' => app(ExamRounds::class)->canManage($user), 'academic_cover' => app(TeacherCover::class)->canAdmin($user), 'attendance_duty' => $user->role === 'academic_supervisor' && in_array('attendance.manage', $perms, true)],
+            'navVisibility' => $this->navVisibility($perms, $addons) + ['academic_enrollment' => count(array_filter($this->academicAccess($user))) > 0, 'academic_schedule' => app(AcademicSchedule::class)->canAdmin($user), 'academic_results' => app(ExamRounds::class)->canManage($user), 'academic_learning' => app(LearningClassroom::class)->canLog($user), 'academic_cover' => app(TeacherCover::class)->canAdmin($user), 'attendance_duty' => $user->role === 'academic_supervisor' && in_array('attendance.manage', $perms, true)],
             'roleMeta' => $this->roleMeta($user->role),
             'isGlobal' => $isGlobal,
             'switcherBranches' => $branches,
