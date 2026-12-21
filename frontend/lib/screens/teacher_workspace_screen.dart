@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../services/api_client.dart';
 import '../widgets/change_password_dialog.dart';
 import 'login_screen.dart';
+import 'scoped_teacher_tool_screen.dart';
 
 class TeacherWorkspaceScreen extends StatefulWidget {
   const TeacherWorkspaceScreen({super.key, this.loadWorkspace});
@@ -100,7 +101,8 @@ class _TeacherWorkspaceScreenState extends State<TeacherWorkspaceScreen>
               final sections =
                   List<Map<String, dynamic>>.from(data['sections'] as List);
               final overview = data['overview'] as Map;
-              final rosterAllowed = (data['tools'] as Map)['roster'] == true;
+              final tools = data['tools'] as Map;
+              final rosterAllowed = tools['roster'] == true;
               return RefreshIndicator(
                 onRefresh: _refresh,
                 child: ListView(
@@ -143,6 +145,17 @@ class _TeacherWorkspaceScreenState extends State<TeacherWorkspaceScreen>
                       const SizedBox(height: 8),
                       ...sections.map((section) => _SectionCard(
                             section: section,
+                            tools: tools,
+                            openTool: (subject, kind) async {
+                              await Navigator.of(context).push(MaterialPageRoute(
+                                builder: (_) => ScopedTeacherToolScreen(
+                                  section: section['id'] as int,
+                                  subject: subject,
+                                  kind: kind,
+                                ),
+                              ));
+                              if (mounted) unawaited(_refresh());
+                            },
                             openRoster: rosterAllowed
                                 ? (subject) async {
                                     await Navigator.of(context).push(
@@ -167,10 +180,17 @@ class _TeacherWorkspaceScreenState extends State<TeacherWorkspaceScreen>
 }
 
 class _SectionCard extends StatelessWidget {
-  const _SectionCard({required this.section, required this.openRoster});
+  const _SectionCard({
+    required this.section,
+    required this.openRoster,
+    required this.tools,
+    required this.openTool,
+  });
 
   final Map<String, dynamic> section;
   final Future<void> Function(int subject)? openRoster;
+  final Map tools;
+  final Future<void> Function(int subject, String kind) openTool;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -207,6 +227,12 @@ class _SectionCard extends StatelessWidget {
                                       openRoster!(subject['id'] as int),
                                   child: const Text('كشف الطلاب'),
                                 ),
+                              for (final tool in teacherToolLabels.entries)
+                                if (tools[tool.key] == true)
+                                  TextButton(
+                                    onPressed: () => openTool(subject['id'] as int, tool.key),
+                                    child: Text(tool.value),
+                                  ),
                             ]),
                       ),
                     ),
