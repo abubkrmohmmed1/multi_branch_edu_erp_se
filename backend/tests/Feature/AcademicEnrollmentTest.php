@@ -205,6 +205,8 @@ class AcademicEnrollmentTest extends TestCase
         $this->postJson(self::URL.'/place', $scope + ['student' => $student->id, 'starts_on' => '2026-09-04'])->assertUnprocessable();
         $this->postJson(self::URL.'/archive', $scope)->assertUnprocessable();
         $this->asApi();
+        $this->getJson('/api/v1/students/'.$student->id.'/transfer-destinations')->assertOk()
+            ->assertJsonPath('requires_enrollment', true)->assertJsonCount(0, 'destinations');
         $this->postJson('/api/v1/students/'.$student->id.'/transfer', ['target_branch_id' => 2])->assertUnprocessable()->assertJsonValidationErrors('academic');
         $this->post(self::URL.'/move', $scope + ['student' => $student->id, 'destination' => $b, 'starts_on' => '2026-09-10'])->assertSessionHasNoErrors();
         $this->assertDatabaseHas('academic_placements', ['section_id' => $a, 'state' => 'ended', 'ends_before' => '2026-09-10']);
@@ -225,6 +227,29 @@ class AcademicEnrollmentTest extends TestCase
         $this->assertEquals($billing, DB::table('invoices')->where('invoice_number', 'INV-ACADEMIC-STABLE')->first());
         $this->assertEquals($financial, DB::table('financial_settings')->get()->all());
         $this->assertEquals($parentLinks, DB::table('student_guardian_links')->get()->all());
+    }
+
+    public function test_transfer_destinations_respect_source_scope_and_exclude_inactive_branches(): void
+    {
+        $id = DB::table('students')->where('branch_id', 1)->value('id');
+        $preview = "/api/v1/students/$id/transfer-destinations";
+        $transfer = "/api/v1/students/$id/transfer";
+        DB::table('branches')->where('id', 3)->update(['is_active' => false]);
+        $this->asApi('teacher');
+        $this->getJson($preview)->assertForbidden();
+        $this->asApi('khartoum');
+        $this->getJson($preview)->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+            ->assertJsonPath('source.id', 1)->assertJsonPath('requires_enrollment', false)
+            ->assertJsonMissing(['id' => 3])->assertJsonCount(2, 'destinations');
+        $this->assertDatabaseHas('students', ['id' => $id, 'branch_id' => 1]);
+        $this->postJson($transfer, ['target_branch_id' => 3, 'expected_source_branch_id' => 1])
+            ->assertUnprocessable()->assertJsonValidationErrors('academic');
+        $this->postJson($transfer, ['target_branch_id' => 2, 'expected_source_branch_id' => 4])->assertConflict();
+        $this->postJson($transfer, ['target_branch_id' => 2, 'expected_source_branch_id' => 1])->assertOk()
+            ->assertJsonPath('from_branch_id', 1)->assertJsonPath('to_branch_id', 2);
+        $this->getJson($preview)->assertForbidden();
+        $this->assertDatabaseHas('students', ['id' => $id, 'branch_id' => 2]);
+        $this->assertDatabaseHas('users', ['student_id' => $id, 'branch_id' => 2]);
     }
 
     public function test_branch_rollover_closes_prior_placements_without_auto_renewal(): void

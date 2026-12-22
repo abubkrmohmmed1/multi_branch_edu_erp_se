@@ -211,6 +211,8 @@ Route::prefix('v1')->group(function () {
         Route::post('/admissions/sibling-preview', [StudentAdmissionController::class, 'siblingPreview'])->middleware(['permission:students.admit', 'throttle:60,1']);
         Route::post('/students/{id}/portal-accounts', [StudentAdmissionController::class, 'resetPortalAccounts'])
             ->middleware('permission:students.admit');
+        Route::get('/students/{id}/transfer-destinations', [StudentAdmissionController::class, 'transferDestinations'])
+            ->whereNumber('id')->middleware('permission:students.transfer');
         Route::post('/students/{id}/transfer', [StudentAdmissionController::class, 'transfer'])
             ->middleware('permission:students.transfer');
 
