@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Services\Academics\AcademicStages;
 use App\Services\Academics\Enrollment;
 use App\Traits\EnforcesBranchIsolation;
 use Illuminate\Http\JsonResponse;
@@ -146,21 +147,23 @@ class AcademicCatalogController extends Controller
 
         $nextOrder = (int) (DB::table('grade_levels')->where('branch_id', $validated['branch_id'])->max('sort_order') ?? 0) + 1;
 
-        $id = DB::table('grade_levels')->insertGetId([
+        $stage = trim((string) ($validated['stage'] ?? 'عام')) ?: 'عام';
+        $id = DB::transaction(fn () => DB::table('grade_levels')->insertGetId([
             'branch_id' => $validated['branch_id'],
             'name' => $name,
-            'stage' => trim((string) ($validated['stage'] ?? 'عام')) ?: 'عام',
+            'stage' => $stage,
+            'academic_stage_id' => app(AcademicStages::class)->existingStageId($stage),
             'sort_order' => $validated['sort_order'] ?? $nextOrder,
             'is_active' => true,
             'created_at' => now(),
             'updated_at' => now(),
-        ]);
+        ]));
 
         return response()->json([
             'id' => $id,
             'branch_id' => (int) $validated['branch_id'],
             'name' => $name,
-            'stage' => trim((string) ($validated['stage'] ?? 'عام')) ?: 'عام',
+            'stage' => $stage,
             'message' => 'تمت إضافة الصف الدراسي بنجاح.',
         ], 201);
     }
@@ -181,6 +184,7 @@ class AcademicCatalogController extends Controller
                 'branch_id' => $validated['branch_id'],
                 'name' => $g['name'],
                 'stage' => $g['stage'],
+                'academic_stage_id' => app(AcademicStages::class)->existingStageId($g['stage']),
                 'sort_order' => $g['sort_order'],
                 'is_active' => true,
                 'created_at' => now(),
