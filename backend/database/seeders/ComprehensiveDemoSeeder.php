@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Http\Controllers\Api\V1\AcademicCatalogController;
+use App\Services\Academics\AcademicStages;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -44,6 +45,7 @@ class ComprehensiveDemoSeeder extends Seeder
                     ['branch_id' => $branchId, 'name' => $grade['name']],
                     [
                         'stage' => $grade['stage'],
+                        'academic_stage_id' => app(AcademicStages::class)->existingStageId($grade['stage']),
                         'sort_order' => $grade['sort_order'],
                         'is_active' => true,
                         'created_at' => $now,
@@ -76,6 +78,7 @@ class ComprehensiveDemoSeeder extends Seeder
                     ['branch_id' => $branchId, 'name' => $grade['name']],
                     [
                         'stage' => $grade['stage'],
+                        'academic_stage_id' => app(AcademicStages::class)->existingStageId($grade['stage']),
                         'sort_order' => $grade['sort_order'],
                         'is_active' => true,
                         'created_at' => $now,
