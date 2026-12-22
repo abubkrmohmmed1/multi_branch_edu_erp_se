@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../widgets/change_password_dialog.dart';
 import '../widgets/institution_logo.dart';
 import 'admissions_screen.dart';
+import 'academic_setup_screen.dart';
 import 'admin_academic_schedule_screen.dart';
 import 'academic_results_screen.dart';
 import 'classroom_staff_screen.dart';
@@ -307,6 +308,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   );
                   if (mounted) _loadInitial();
                 },
+              ),
+            if (api.hasPermission('setup.manage') ||
+                (api.currentUser?['role'] == 'academic_supervisor' &&
+                    api.hasPermission('courses.manage')))
+              _DashboardService(
+                icon: Icons.account_tree_outlined,
+                title: tr(context, 'الإعداد الأكاديمي', 'Academic setup'),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => AcademicSetupScreen(branchId: _effectiveBranchId),
+                )),
               ),
             if (api.hasPermission('setup.manage') ||
                 api.hasPermission('courses.manage') ||
