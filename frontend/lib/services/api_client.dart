@@ -185,7 +185,11 @@ class ApiClient {
   Future<Map<String, dynamic>> changeAcademicSetup(String action, Map<String, dynamic> fields) async {
     final res = await http.post(Uri.parse('$baseUrl/academic-setup/$action'), headers: _headers, body: jsonEncode(fields)).timeout(const Duration(seconds: 12));
     final data = _decodeJsonMap(res, fallbackError: 'تعذر حفظ الإعداد الأكاديمي');
-    if (res.statusCode != 200) throw Exception(data['message'] ?? 'تعذر حفظ الإعداد الأكاديمي');
+    if (res.statusCode != 200) {
+      final errors = data['errors'];
+      final first = errors is Map && errors.isNotEmpty ? errors.values.first : null;
+      throw Exception(first is List && first.isNotEmpty ? first.first : data['message'] ?? 'تعذر حفظ الإعداد الأكاديمي');
+    }
     return data;
   }
 
@@ -558,17 +562,31 @@ class ApiClient {
     throw Exception(decoded['message'] ?? 'تعذر تجهيز أو إعادة ضبط حسابات البوابة');
   }
 
-  Future<void> transferStudent(int studentId, int targetBranchId) async {
+  Future<Map<String, dynamic>> fetchStudentTransferDestinations(int studentId) async {
+    final res = await http.get(Uri.parse('$baseUrl/students/$studentId/transfer-destinations'), headers: _headers)
+        .timeout(const Duration(seconds: 6));
+    final data = _decodeJsonMap(res, fallbackError: 'تعذر جلب الفروع للنقل');
+    if (res.statusCode != 200) throw Exception(data['message'] ?? 'تعذر جلب الفروع للنقل');
+    return data;
+  }
+
+  Future<void> transferStudent(int studentId, int targetBranchId,
+      {int? expectedSourceBranchId}) async {
     final res = await http
         .post(
           Uri.parse('$baseUrl/students/$studentId/transfer'),
           headers: _headers,
-          body: jsonEncode({'target_branch_id': targetBranchId}),
+          body: jsonEncode({
+            'target_branch_id': targetBranchId,
+            if (expectedSourceBranchId != null) 'expected_source_branch_id': expectedSourceBranchId,
+          }),
         )
         .timeout(const Duration(seconds: 6));
     if (res.statusCode != 200) {
       final decoded = jsonDecode(res.body) as Map<String, dynamic>;
-      throw Exception(decoded['message'] ?? 'تعذر نقل الطالب');
+      final errors = decoded['errors'];
+      final first = errors is Map && errors.isNotEmpty ? errors.values.first : null;
+      throw Exception(first is List && first.isNotEmpty ? first.first : decoded['message'] ?? 'تعذر نقل الطالب');
     }
   }
 
