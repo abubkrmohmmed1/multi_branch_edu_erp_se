@@ -3,15 +3,43 @@
 @section('title', 'نظرة عامة')
 
 @section('content')
-<div class="section-tag">لوحة الإدارة / نظرة عامة</div>
-<div class="page-head">
-    <div>
-        <h1>{{ $roleMeta['title'] ?? 'النظرة العامة ومؤشرات الأداء' }}</h1>
-        <p>{{ $roleMeta['subtitle'] ?? 'ملخص فوري لحالة العمل حسب صلاحيات حسابك.' }}</p>
-    </div>
-
+@php
+    $workAreas = \App\Support\AdminWorkAreas::visible($adminUser->role, $navVisibility);
+    $areaKey = request()->query('area');
+    $area = is_string($areaKey) ? ($workAreas[$areaKey] ?? null) : null;
+@endphp
+@if($area)
+    <a href="/admin" class="work-back">→ رجوع لأقسام العمل</a>
+@endif
+<div class="section-tag">لوحة الإدارة / {{ $area['label'] ?? 'نظرة عامة' }}</div>
+<div class="page-head overview-page-head">
+    <h1>{{ $area['label'] ?? ($roleMeta['title'] ?? 'النظرة العامة') }}</h1>
+    <p>{{ $area ? 'المهام المتاحة ليك في القسم دا.' : 'اختار قسم عشان تظهر ليك مهامك. القائمة الجانبية بتفتح المهام مباشرة.' }}</p>
 </div>
 
+<section class="work-section" aria-labelledby="overview-work-heading">
+    <h2 class="section-heading" id="overview-work-heading">{{ $area ? 'مهام القسم' : 'أقسام العمل' }}</h2>
+    <div class="work-grid{{ $area ? '' : ' work-grid-balanced' }}">
+        @if($area)
+            @foreach($area['links'] as $key => [$path, $label, $description])
+                <x-work-card :href="$key === 'academic_learning' ? route('admin.academic-learning.log', ['branch' => $selectedBranchId]) : $path" :title="$label" :description="$description" :marker="$loop->iteration" />
+            @endforeach
+        @else
+            @foreach($workAreas as $key => $entry)
+                <x-work-card :href="url('/admin').'?'.http_build_query(['area' => $key])" :title="$entry['label']" :description="implode(' · ', array_column($entry['links'], 1))" :marker="$loop->iteration" />
+            @endforeach
+        @endif
+    </div>
+    @if($workAreas === [])<p>ما عندك مهام ظاهرة بصلاحيات الحساب الحالي.</p>@endif
+</section>
+
+@if(! $area)
+@if(!empty($navVisibility['academic_learning']))
+<section class="work-section" aria-labelledby="learning-shortcut-heading">
+    <h2 class="section-heading" id="learning-shortcut-heading">متابعة الدروس والواجبات</h2>
+    <div class="work-grid"><x-work-card :href="route('admin.academic-learning.log', ['branch' => $selectedBranchId])" title="فتح سجل نشر الدروس والواجبات" description="سجل للمتابعة من غير اعتماد أو تعديل." /></div>
+</section>
+@endif
 <h2 class="section-heading">مؤشرات العمل</h2>
 <div class="grid grid-4" style="margin-bottom:18px;">
     @if(!empty($navVisibility['branches']) && in_array('branches.view', $permissions ?? [], true))
@@ -43,29 +71,6 @@
         </div>
     @endif
 </div>
-
-@if(!empty($navVisibility['finance']) || !empty($navVisibility['courses']) || !empty($navVisibility['hr']) || !empty($navVisibility['reports']) || !empty($navVisibility['academic_learning']))
-<section class="card overview-shortcuts" aria-label="اختصارات العمل">
-    <h2 class="card-title">اختصارات العمل</h2>
-    <div class="action-row">
-        @if(!empty($navVisibility['finance']))
-            <a href="/admin/finance" class="btn">مراجعة إشعارات بنكك ({{ $pendingNoticesCount }})</a>
-        @endif
-        @if(!empty($navVisibility['courses']))
-            <a href="/admin/courses" class="btn btn-outline">المقررات والمحتوى التفاعلي</a>
-        @endif
-        @if(!empty($navVisibility['academic_learning']))
-            <a href="{{ route('admin.academic-learning.log', ['branch' => $selectedBranchId]) }}" class="btn btn-outline">فتح سجل نشر الدروس والواجبات</a>
-        @endif
-        @if(!empty($navVisibility['hr']))
-            <a href="/admin/hr" class="btn btn-outline">الموارد البشرية والباركود</a>
-        @endif
-        @if(!empty($navVisibility['reports']))
-            <a href="/admin/reports" class="btn btn-outline">التقارير والمستشار الذكي</a>
-        @endif
-    </div>
-</section>
-@endif
 
 <div class="grid grid-2" style="margin-bottom:18px;">
     @if(!empty($navVisibility['finance']))
@@ -168,5 +173,6 @@
         </table>
     </div>
 </div>
+@endif
 @endif
 @endsection

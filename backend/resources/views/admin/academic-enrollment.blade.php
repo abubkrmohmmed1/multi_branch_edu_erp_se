@@ -4,20 +4,23 @@
 <style>
 .academic-shell{max-width:1060px}.academic-head{padding:20px 22px;background:linear-gradient(120deg,var(--surface-2,#f1f5ef),var(--surface,#fff));margin-bottom:12px}
 .academic-shell h1,.academic-shell h2,.academic-shell h3{margin:0 0 8px}.academic-shell h1{font-size:clamp(23px,3vw,32px)}.academic-shell h2{font-size:19px}.academic-shell h3{font-size:16px}.academic-shell p{margin:4px 0 10px}
-.academic-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.academic-tabs{margin:12px 0}.academic-tabs a[aria-current]{background:#205a44;color:#fff;border-color:#205a44}
+.academic-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.academic-tabs{margin:12px 0}
 .academic-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px;align-items:end}.academic-panel{margin-bottom:10px;padding:16px}.academic-field{display:block;font-weight:650;min-width:0}.academic-field input:not([type=checkbox]),.academic-field select{display:block;width:100%;max-width:100%;min-height:42px;margin-top:4px;padding:7px 9px;color:inherit;background:var(--surface,#fff);border:1px solid var(--border);border-radius:8px;font:inherit}
 .academic-shell .btn{min-height:40px;line-height:1.5;white-space:normal}.academic-stack{display:grid;gap:8px;margin:8px 0}.academic-row{border:1px solid var(--border);border-radius:10px;padding:10px 12px;min-width:0}.academic-row p{margin:3px 0}.academic-details{margin:10px 0;padding:10px 12px;border:1px solid var(--border);border-radius:10px}.academic-details summary{cursor:pointer;font-weight:700}.academic-details form{margin-top:8px}.academic-label{display:inline-block;border-radius:8px;background:var(--surface-2,#eef4ef);padding:4px 8px;font-size:13px}.academic-quiet{color:var(--muted,#4b6256)}.academic-note{border-inline-start:4px solid #478469;padding:8px 12px;background:var(--surface-2,#eef4ef);margin:8px 0 12px}.academic-shell .pagination{margin-top:8px}.academic-shell form{min-width:0}.academic-shell bdi{overflow-wrap:anywhere}
-.academic-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0 14px}.academic-steps a{line-height:1.35;white-space:normal}.academic-steps a[aria-current]{background:#205a44;color:#fff}.academic-guide{display:grid;grid-template-columns:190px minmax(0,1fr);gap:14px;align-items:start}.academic-guide .academic-steps{margin:0;grid-template-columns:minmax(0,1fr);padding:8px;background:var(--surface,#fff);border-radius:13px;border:1px solid var(--border)}.academic-guide .academic-steps a{justify-content:flex-start;text-align:start}.academic-guide-content{min-width:0}.academic-step-footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin:10px 0 16px}.academic-stage-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px}.academic-stage-cards a{display:flex;flex-direction:column;text-decoration:none;color:var(--ink);min-height:65px}.academic-stage-cards a[aria-current]{border-color:#478469;background:var(--surface-2)}
+.academic-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:6px;margin:10px 0 14px}.academic-steps a{line-height:1.35;white-space:normal}.academic-guide{display:grid;grid-template-columns:225px minmax(0,1fr);gap:14px;align-items:start}.academic-guide .academic-steps{margin:0;grid-template-columns:minmax(0,1fr)}.academic-guide .academic-steps a{text-align:start}.academic-guide-content{min-width:0}.academic-step-footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin:10px 0 16px}.academic-stage-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px}.academic-stage-cards a{display:flex;flex-direction:column;text-decoration:none;color:var(--ink);min-height:65px}.academic-stage-cards a[aria-current]{border-color:#478469;background:var(--surface-2)}
 @media(max-width:730px){.academic-guide{display:block}.academic-steps,.academic-guide .academic-steps{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:12px}.academic-guide .academic-steps a{font-size:13px}}
-@media(max-width:600px){.academic-head,.academic-panel{padding:13px}.academic-grid{gap:8px}.academic-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.academic-tabs a{justify-content:center;text-align:center;padding:6px 4px;font-size:12px}.academic-shell input,.academic-shell select{font-size:16px}}
+@media(max-width:600px){.academic-head,.academic-panel{padding:13px}.academic-grid{gap:8px}.academic-tabs{display:grid;grid-template-columns:1fr;gap:6px}.academic-tabs a{justify-content:center;text-align:start;padding:9px 12px;font-size:14px}.academic-shell input,.academic-shell select{font-size:16px}}
+.academic-steps .work-card { padding:10px; }.academic-tabs .work-card { min-height:48px; }.academic-assignment-form{max-width:740px;grid-template-columns:repeat(2,minmax(0,1fr))}.academic-assignment-footer{grid-column:1/-1;border-top:1px solid var(--border);padding-top:10px;display:flex;justify-content:flex-end}
+@media(max-width:520px){.academic-assignment-form{grid-template-columns:1fr}.academic-steps .work-card-description{display:none}.academic-steps .work-card-title{font-size:.87rem}}
 </style>
 <div class="academic-shell" id="academic-workspace">
 @php
- $link = ['branch_id' => $branch, 'year' => $yearId ?: null, 'section' => $sectionId ?: null];
+ $link = ['branch_id' => $branch, 'year' => $yearId ?: null, 'section' => request()->filled('section') ? $sectionId : null];
  $states = ['draft'=>'تحت التجهيز', 'active'=>'السنة المفعّلة', 'closed'=>'مقفولة'];
  $placementStates = ['current'=>'قيد شغّال', 'planned'=>'مجهز للسنة الجاية', 'ended'=>'قيد سابق'];
  $today = \App\Services\Academics\Enrollment::today();
  $currentBranchName = $branches->firstWhere('id', $branch)?->name;
+ $stepDescriptions = ['stages'=>'قائمة مشتركة لكل الفروع', 'grades'=>'صفوف الفرع داخل المراحل', 'year'=>'تجهيز السنة والتواريخ', 'sections'=>'الفصول داخل الصف والسنة', 'subjects'=>'مواد الصف في السنة المختارة', 'assignments'=>'المعلم والمادة والفصل', 'activate'=>'راجع جاهزية السنة قبل التفعيل'];
  $stepLabels = ['stages'=>'المراحل', 'grades'=>'الصفوف', 'year'=>'السنة والفترات', 'sections'=>'الفصول', 'subjects'=>'المواد', 'assignments'=>'الإسناد', 'activate'=>'المراجعة والتفعيل'];
  $step = is_string(request('step')) && isset($stepLabels[request('step')]) ? request('step') : null;
  $stageId = is_numeric(request('stage_id')) ? (int) request('stage_id') : null;
@@ -47,9 +50,9 @@
         <button class="btn btn-outline" type="submit">عرض</button>
     </form>
 </div>
-<nav class="academic-actions academic-tabs" aria-label="أقسام القيد والفصول">
+<nav class="work-grid academic-tabs" aria-label="أقسام القيد والفصول">
     @foreach(['setup'=>'السنة والفصول', 'roster'=>'الطلاب والترفيع', 'teaching'=>'المواد والمعلمون'] as $page => $label)
-        @if($page === 'setup' || ($page === 'roster' && $access['enroll']) || ($page === 'teaching' && $access['teach']))<a class="btn btn-outline" @if($tab === $page) aria-current="page" @endif href="{{ route('admin.academic', $link + ['tab'=>$page] + ($page === 'setup' ? ['step' => 'stages'] : [])) }}">{{ $label }}</a>@endif
+        @if($page === 'setup' || ($page === 'roster' && $access['enroll']) || ($page === 'teaching' && $access['teach']))<x-work-card :href="route('admin.academic', $link + ['tab' => $page] + ($page === 'setup' ? ['step' => 'stages'] : []))" :title="$label" :current="$tab === $page ? 'page' : null" />@endif
     @endforeach
 </nav>
 @if($step && $tab !== 'roster')<div class="academic-guide">@endif
@@ -57,7 +60,7 @@
 <nav class="academic-steps" aria-label="خطوات الإعداد الأكاديمي">
     @foreach($stepLabels as $key=>$label)
         @if(!in_array($key,['subjects','assignments']) || $access['teach'])
-            <a class="btn btn-outline" href="{{ $stepUrl($key) }}" @if($step === $key) aria-current="step" @endif>{{ $loop->iteration }}. {{ $label }}</a>
+            <x-work-card :href="$stepUrl($key, $key === 'assignments' && ! request()->filled('section') ? ['section' => null] : [])" :title="$loop->iteration.'. '.$label" :description="$stepDescriptions[$key]" :current="$step === $key ? 'step' : null" />
         @endif
     @endforeach
 </nav>
@@ -184,7 +187,7 @@
 @if(! $step || $step === 'activate')@include('admin.academic-activation-panel')@endif
 @endif
 
-@if($tab !== 'setup' && !$section)<section class="card academic-panel"><h2>ما في فصول هنا لسه</h2><p>اختار سنة عندها فصول، أو ارجع لشاشة السنة والفصول.</p></section>@endif
+@if($tab !== 'setup' && !$section)<section class="card academic-panel">@if($sections->isNotEmpty())<h2>اختار الفصل أول</h2><p>حدّد الفصل من نطاق العمل فوق واضغط عرض.</p>@else<h2>ما في فصول هنا لسه</h2><p>اختار سنة عندها فصول، أو ارجع لشاشة السنة والفصول.</p>@endif</section>@endif
 @if($tab === 'roster' && $section)
 <section class="card academic-panel" id="academic-roster">
     <h2>كشف {{ $section->grade }} · {{ $section->name }}</h2>
@@ -254,14 +257,14 @@
     @if($step !== 'subjects')
     @if($year->state !== 'closed' && !$section->archived)
     @if($subjects->isNotEmpty() && $teachers->isNotEmpty())
-    <details class="academic-details" id="academic-assign"><summary>إسناد معلم للمادة</summary>
+    <details class="academic-details" id="academic-assign" @if($errors->hasAny(['employee', 'subject', 'starts_on', 'ends_before'])) open @endif><summary>إسناد معلم للمادة</summary>
         <p>الإسناد يظهر في مساحة المعلم خلال تواريخه وفي السنة المفعّلة، بحساب المعلم المرتبط بنفس ملف الموظف.</p>
-        <form method="post" class="academic-grid" action="{{ route('admin.academic.change','assign') }}">@include('admin.academic-form-context')
-            <label class="academic-field">المادة<select name="subject" required><option value="">اختار المادة</option>@foreach($subjects as $subject)<option value="{{ $subject->id }}">{{ $subject->name }}</option>@endforeach</select></label>
-            <label class="academic-field">المعلم<select name="employee" required><option value="">اختار المعلم</option>@foreach($teachers as $teacher)<option value="{{ $teacher->id }}">{{ $teacher->full_name }} · {{ $teacher->employee_code }}</option>@endforeach</select></label>
-            <label class="academic-field">بداية الإسناد<input type="date" name="starts_on" value="{{ max($today,$year->starts_on) }}" required></label>
-            <label class="academic-field">أول يوم بدون إسناد<input type="date" name="ends_before" value="{{ \Carbon\CarbonImmutable::parse($year->ends_on)->addDay()->toDateString() }}" required></label>
-            <button class="btn btn-outline">حفظ الإسناد</button>
+        <form method="post" class="academic-grid academic-assignment-form" action="{{ route('admin.academic.change','assign') }}">@include('admin.academic-form-context')
+            <label class="academic-field">المادة<select name="subject" required><option value="">اختار المادة</option>@foreach($subjects as $subject)<option value="{{ $subject->id }}" @selected((int) old('subject') === (int) $subject->id)>{{ $subject->name }}</option>@endforeach</select></label>
+            <label class="academic-field">المعلم<select name="employee" required><option value="">اختار المعلم</option>@foreach($teachers as $teacher)<option value="{{ $teacher->id }}" @selected((int) old('employee') === (int) $teacher->id)>{{ $teacher->full_name }} · {{ $teacher->employee_code }}</option>@endforeach</select></label>
+            <label class="academic-field">بداية الإسناد<input type="date" name="starts_on" value="{{ old('starts_on', max($today, $year->starts_on)) }}" required></label>
+            <label class="academic-field">أول يوم بدون إسناد<input type="date" name="ends_before" value="{{ old('ends_before', \Carbon\CarbonImmutable::parse($year->ends_on)->addDay()->toDateString()) }}" required></label>
+            <div class="academic-assignment-footer"><button class="btn">حفظ الإسناد</button></div>
         </form>
     </details>
     @endif
