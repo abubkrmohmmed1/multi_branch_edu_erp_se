@@ -7,6 +7,8 @@
 .academic-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.academic-tabs{margin:12px 0}.academic-tabs a[aria-current]{background:#205a44;color:#fff;border-color:#205a44}
 .academic-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px;align-items:end}.academic-panel{margin-bottom:10px;padding:16px}.academic-field{display:block;font-weight:650;min-width:0}.academic-field input:not([type=checkbox]),.academic-field select{display:block;width:100%;max-width:100%;min-height:42px;margin-top:4px;padding:7px 9px;color:inherit;background:var(--surface,#fff);border:1px solid var(--border);border-radius:8px;font:inherit}
 .academic-shell .btn{min-height:40px;line-height:1.5;white-space:normal}.academic-stack{display:grid;gap:8px;margin:8px 0}.academic-row{border:1px solid var(--border);border-radius:10px;padding:10px 12px;min-width:0}.academic-row p{margin:3px 0}.academic-details{margin:10px 0;padding:10px 12px;border:1px solid var(--border);border-radius:10px}.academic-details summary{cursor:pointer;font-weight:700}.academic-details form{margin-top:8px}.academic-label{display:inline-block;border-radius:8px;background:var(--surface-2,#eef4ef);padding:4px 8px;font-size:13px}.academic-quiet{color:var(--muted,#4b6256)}.academic-note{border-inline-start:4px solid #478469;padding:8px 12px;background:var(--surface-2,#eef4ef);margin:8px 0 12px}.academic-shell .pagination{margin-top:8px}.academic-shell form{min-width:0}.academic-shell bdi{overflow-wrap:anywhere}
+.academic-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0 14px}.academic-steps a{line-height:1.35;white-space:normal}.academic-steps a[aria-current]{background:#205a44;color:#fff}.academic-guide{display:grid;grid-template-columns:190px minmax(0,1fr);gap:14px;align-items:start}.academic-guide .academic-steps{margin:0;grid-template-columns:minmax(0,1fr);padding:8px;background:var(--surface,#fff);border-radius:13px;border:1px solid var(--border)}.academic-guide .academic-steps a{justify-content:flex-start;text-align:start}.academic-guide-content{min-width:0}.academic-step-footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin:10px 0 16px}.academic-stage-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px}.academic-stage-cards a{display:flex;flex-direction:column;text-decoration:none;color:var(--ink);min-height:65px}.academic-stage-cards a[aria-current]{border-color:#478469;background:var(--surface-2)}
+@media(max-width:730px){.academic-guide{display:block}.academic-steps,.academic-guide .academic-steps{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:12px}.academic-guide .academic-steps a{font-size:13px}}
 @media(max-width:600px){.academic-head,.academic-panel{padding:13px}.academic-grid{gap:8px}.academic-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.academic-tabs a{justify-content:center;text-align:center;padding:6px 4px;font-size:12px}.academic-shell input,.academic-shell select{font-size:16px}}
 </style>
 <div class="academic-shell" id="academic-workspace">
@@ -16,17 +18,30 @@
  $placementStates = ['current'=>'قيد شغّال', 'planned'=>'مجهز للسنة الجاية', 'ended'=>'قيد سابق'];
  $today = \App\Services\Academics\Enrollment::today();
  $currentBranchName = $branches->firstWhere('id', $branch)?->name;
+ $stepLabels = ['stages'=>'المراحل', 'grades'=>'الصفوف', 'year'=>'السنة والفترات', 'sections'=>'الفصول', 'subjects'=>'المواد', 'assignments'=>'الإسناد', 'activate'=>'المراجعة والتفعيل'];
+ $step = is_string(request('step')) && isset($stepLabels[request('step')]) ? request('step') : null;
+ $stageId = is_numeric(request('stage_id')) ? (int) request('stage_id') : null;
+ $gradeId = is_numeric(request('grade_id')) ? (int) request('grade_id') : null;
+ $selectedStage = $stages->firstWhere('id', $stageId);
+ $selectedGrade = $grades->firstWhere('id', $gradeId);
+ $visibleGrades = $selectedStage ? $grades->where('academic_stage_id', $stageId) : $grades;
+ $visibleSections = $selectedGrade ? $sections->where('grade_id', $gradeId) : ($selectedStage ? $sections->where('academic_stage_id', $stageId) : $sections);
+ $link = $link + ['stage_id' => $selectedStage?->id, 'grade_id' => $selectedGrade?->id];
+ $stepUrl = fn ($s, $extra=[]) => route('admin.academic', array_replace($link, ['tab'=>in_array($s,['subjects','assignments'])?'teaching':'setup', 'step'=>$s], $extra));
 @endphp
 <header class="card academic-head">
     <span class="section-tag">شؤون المدرسة</span>
-    <h1>القيد والفصول</h1>
-    <p>جهّز السنة لكل فرع، رتّب كشوف الفصول، واربط المواد بالمعلمين.</p>
+    <h1>{{ $step ? 'الإعداد الأكاديمي خطوة بخطوة' : 'القيد والفصول' }}</h1>
+    <p>المراحل موحّدة للمؤسسة. جهّز الصفوف والفصول والمواد والإسناد لكل فرع، وفعّل السنة بعد المراجعة.</p>
     <div class="academic-actions"><span class="academic-label">{{ $currentBranchName }}</span>@if($year)<span class="academic-label"><bdi>{{ $year->name }}</bdi> · {{ $states[$year->state] }}</span>@endif</div>
 </header>
 <div class="card academic-panel">
     <form method="get" action="{{ route('admin.academic') }}" class="academic-grid" id="academic-scope">
         <input type="hidden" name="tab" value="{{ $tab }}">
-        <label class="academic-field">الفرع <select name="branch_id" data-reset="year,section">@foreach($branches as $b)<option value="{{ $b->id }}" @selected((int) $b->id === $branch)>{{ $b->name }}</option>@endforeach</select></label>
+        @if($step)<input type="hidden" name="step" value="{{ $step }}">@endif
+        <input type="hidden" name="stage_id" value="{{ $selectedStage?->id }}">
+        <input type="hidden" name="grade_id" value="{{ $selectedGrade?->id }}">
+        <label class="academic-field">الفرع <select name="branch_id" data-reset="year,section,grade_id">@foreach($branches as $b)<option value="{{ $b->id }}" @selected((int) $b->id === $branch)>{{ $b->name }}</option>@endforeach</select></label>
         <label class="academic-field">السنة الدراسية <select name="year" data-reset="section"><option value="">السنة المفعّلة أو آخر سنة</option>@foreach($years as $y)<option value="{{ $y->id }}" @selected((int) $y->id === $yearId)>{{ $y->name }} · {{ $states[$y->state] }}</option>@endforeach</select></label>
         @if($tab !== 'setup')<label class="academic-field">الفصل <select name="section"><option value="">اختار الفصل</option>@foreach($sections as $s)<option value="{{ $s->id }}" @selected((int) $s->id === $sectionId)>{{ $s->grade }} · {{ $s->name }}{{ $s->archived ? ' (مؤرشف)' : '' }}</option>@endforeach</select></label>@endif
         <button class="btn btn-outline" type="submit">عرض</button>
@@ -34,12 +49,72 @@
 </div>
 <nav class="academic-actions academic-tabs" aria-label="أقسام القيد والفصول">
     @foreach(['setup'=>'السنة والفصول', 'roster'=>'الطلاب والترفيع', 'teaching'=>'المواد والمعلمون'] as $page => $label)
-        @if($page === 'setup' || ($page === 'roster' && $access['enroll']) || ($page === 'teaching' && $access['teach']))<a class="btn btn-outline" @if($tab === $page) aria-current="page" @endif href="{{ route('admin.academic', $link + ['tab'=>$page]) }}">{{ $label }}</a>@endif
+        @if($page === 'setup' || ($page === 'roster' && $access['enroll']) || ($page === 'teaching' && $access['teach']))<a class="btn btn-outline" @if($tab === $page) aria-current="page" @endif href="{{ route('admin.academic', $link + ['tab'=>$page] + ($page === 'setup' ? ['step' => 'stages'] : [])) }}">{{ $label }}</a>@endif
     @endforeach
 </nav>
+@if($step && $tab !== 'roster')<div class="academic-guide">@endif
+@if($tab !== 'roster')
+<nav class="academic-steps" aria-label="خطوات الإعداد الأكاديمي">
+    @foreach($stepLabels as $key=>$label)
+        @if(!in_array($key,['subjects','assignments']) || $access['teach'])
+            <a class="btn btn-outline" href="{{ $stepUrl($key) }}" @if($step === $key) aria-current="step" @endif>{{ $loop->iteration }}. {{ $label }}</a>
+        @endif
+    @endforeach
+</nav>
+@endif
+@if($step && $tab !== 'roster')<div class="academic-guide-content">@endif
 @if($errors->any())<section class="card academic-panel" role="alert"><strong>راجع البيانات:</strong><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></section>@endif
 
 @if($tab === 'setup')
+@if(! $step || in_array($step, ['stages','grades']))
+<section class="card academic-panel" id="academic-grades-panel">
+    <div class="academic-actions"><span class="academic-label">قائمة واحدة لكل الفروع</span></div>
+    <h2>المراحل الدراسية</h2>
+    <p>المرحلة مشتركة، لكن الصفوف المعروضة تخص {{ $currentBranchName }}. الفصل بيأخذ مرحلته من الصف.</p>
+    @if($access['global'])
+        <details class="academic-details" id="academic-add-stage" @if($errors->has('stage_name')) open @endif>
+            <summary>إضافة مرحلة للمؤسسة</summary>
+            <form class="academic-grid" method="post" action="{{ route('admin.academic.change','stage') }}">@include('admin.academic-form-context')
+                <label class="academic-field">اسم المرحلة<input name="stage_name" value="{{ old('stage_name') }}" minlength="2" maxlength="60" required></label>
+                <button class="btn btn-outline">حفظ المرحلة</button>
+            </form>
+        </details>
+    @endif
+    <div class="academic-stage-cards">
+        @foreach($stages as $stage)
+            <a class="academic-row" @if($stage->id === $selectedStage?->id) aria-current="true" @endif href="{{ $stepUrl('grades', ['stage_id'=>$stage->id, 'grade_id'=>null, 'section'=>null]) }}"><strong>{{ $stage->name }}</strong><small>{{ $grades->where('academic_stage_id', $stage->id)->count() }} صف في الفرع</small></a>
+        @endforeach
+    </div>
+</section>
+@endif
+@if(! $step || $step === 'grades')
+<section class="card academic-panel" aria-label="صفوف المرحلة">
+    <h2>{{ $selectedStage ? 'صفوف '.$selectedStage->name : 'صفوف الفرع' }}</h2>
+    @if($access['settings'] && $stages->isNotEmpty())
+        <details class="academic-details" id="academic-add-grade" @if($errors->has('grade_name') || $errors->has('academic_stage_id')) open @endif>
+            <summary>إضافة صف دراسي</summary>
+            <form class="academic-grid" method="post" action="{{ route('admin.academic.change','grade') }}">@include('admin.academic-form-context')
+                <label class="academic-field">اسم الصف<input name="grade_name" value="{{ old('grade_name') }}" minlength="2" maxlength="80" placeholder="مثلاً: الأول الثانوي" required></label>
+                <label class="academic-field">المرحلة<select name="academic_stage_id" required><option value="">اختار المرحلة</option>@foreach($stages as $stage)<option value="{{ $stage->id }}" @selected((int) old('academic_stage_id', $selectedStage?->id) === (int) $stage->id)>{{ $stage->name }}</option>@endforeach</select></label>
+                <button class="btn btn-outline">حفظ الصف</button>
+            </form>
+        </details>
+    @endif
+    <div class="academic-stack">@forelse($visibleGrades as $g)
+        <div class="academic-row academic-actions"><strong>{{ $g->name }}</strong><span class="academic-label">{{ $g->academic_stage_id ? $g->stage : 'بدون تصنيف · '.$g->stage }}</span>
+            <a class="btn btn-outline" href="{{ $stepUrl('sections', ['grade_id'=>$g->id, 'stage_id'=>$g->academic_stage_id, 'section'=>null]) }}">فصول الصف</a>
+            @if($access['settings'])<details class="academic-details"><summary>تحديد المرحلة</summary>
+                <form class="academic-actions" method="post" action="{{ route('admin.academic.change','classify-grade') }}">@include('admin.academic-form-context', ['omitGrade'=>true])
+                    <input type="hidden" name="grade_id" value="{{ $g->id }}">
+                    <select name="academic_stage_id" required aria-label="مرحلة {{ $g->name }}"><option value="">اختار المرحلة</option>@foreach($stages as $stage)<option value="{{ $stage->id }}" @selected($g->academic_stage_id === $stage->id)>{{ $stage->name }}</option>@endforeach</select><button class="btn btn-outline">حفظ التصنيف</button>
+                </form>
+            </details>@endif
+        </div>
+    @empty<p>ما في صفوف هنا لسه.</p>@endforelse</div>
+    @if($selectedStage)<a href="{{ $stepUrl('grades',['stage_id'=>null,'grade_id'=>null]) }}">عرض كل الصفوف، بما فيها الصفوف غير المصنفة</a>@endif
+</section>
+@endif
+@if(! $step || $step === 'year')
 <section class="card academic-panel" id="academic-years-panel">
     <h2>السنة والفترات الدراسية</h2>
     @if($year)
@@ -52,14 +127,6 @@
                 <label class="academic-field">بداية الفترة<input type="date" name="starts_on" required min="{{ $year->starts_on }}" max="{{ $year->ends_on }}"></label>
                 <label class="academic-field">نهاية الفترة<input type="date" name="ends_on" required min="{{ $year->starts_on }}" max="{{ $year->ends_on }}"></label>
                 <button class="btn btn-outline">حفظ الفترة</button>
-            </form>
-        </details>
-        @endif
-        @if($access['settings'] && $year->state === 'draft')
-        <details class="academic-details"><summary>تفعيل السنة لهذا الفرع</summary>
-            <p>القيود المجهزة للسنة دي: {{ $plansCount }}. التفعيل يخص الفرع ده فقط. سنة الرسوم ما بتتغير هنا؛ راجعها في إعدادات المالية قبل إصدار فواتير السنة الجديدة.</p>
-            <form class="academic-actions" method="post" action="{{ route('admin.academic.change','activate') }}">@include('admin.academic-form-context')
-                <label><input type="checkbox" name="confirm" value="1" required> راجعت السنة والقيود المجهزة</label><button class="btn">تفعيل السنة</button>
             </form>
         </details>
         @endif
@@ -86,14 +153,16 @@
     </details>
     @endif
 </section>
+@endif
+@if(! $step || $step === 'sections')
 @if($year)
 <section class="card academic-panel" id="academic-sections-panel">
-    <h2>الفصول</h2><p>الصف مستوى دراسي. الفصل مجموعة داخله، زي «الثالث أ».</p>
+    <h2>{{ $selectedGrade ? 'فصول '.$selectedGrade->name : 'الفصول في السنة' }}</h2><p>الفصل تابع للصف في السنة المعروضة، وبيأخذ مرحلته منه.</p>
     <div class="academic-stack">
-    @forelse($sections as $s)
-        <div class="academic-row academic-actions"><strong>{{ $s->grade }} · {{ $s->name }}</strong>@if($s->archived)<span class="academic-label">مؤرشف</span>@endif
+    @forelse($visibleSections as $s)
+        <div class="academic-row academic-actions"><strong>{{ $s->grade }} · {{ $s->name }}</strong><span class="academic-label">{{ $s->grade_stage }}</span>@if($s->archived)<span class="academic-label">مؤرشف</span>@endif
             @if($access['enroll'])<a class="btn btn-outline" href="{{ route('admin.academic', array_replace($link, ['section'=>$s->id, 'tab'=>'roster'])) }}">كشف الفصل</a>@endif
-            @if($access['teach'])<a class="btn btn-outline" href="{{ route('admin.academic', array_replace($link, ['section'=>$s->id,'tab'=>'teaching'])) }}">إسناد المواد</a>@endif
+            @if($access['teach'])<a class="btn btn-outline" href="{{ route('admin.academic', array_replace($link, ['section'=>$s->id,'tab'=>'teaching','step'=>'subjects','stage_id'=>$s->academic_stage_id,'grade_id'=>$s->grade_id])) }}">إسناد المواد</a>@endif
             @if($access['settings'] && !$s->archived)
             <details class="academic-details"><summary>أرشفة</summary><form method="post" action="{{ route('admin.academic.change','archive') }}">@csrf<input type="hidden" name="branch_id" value="{{ $branch }}"><input type="hidden" name="year" value="{{ $yearId }}"><input type="hidden" name="section" value="{{ $s->id }}"><input type="hidden" name="tab" value="setup"><button class="btn btn-outline">أرشفة من غير حذف</button></form></details>
             @endif
@@ -102,15 +171,17 @@
     </div>
     @if($access['settings'] && $year->state !== 'closed')
     <details class="academic-details"><summary>إضافة فصل</summary>
-        <form class="academic-grid" method="post" action="{{ route('admin.academic.change','section') }}">@include('admin.academic-form-context')
-            <label class="academic-field">الصف<select name="grade_id" required><option value="">اختار الصف</option>@foreach($grades as $g)<option value="{{ $g->id }}">{{ $g->name }}</option>@endforeach</select></label>
+        <form class="academic-grid" method="post" action="{{ route('admin.academic.change','section') }}">@include('admin.academic-form-context', ['omitGrade'=>true])
+            <label class="academic-field">الصف<select name="grade_id" required><option value="">اختار الصف</option>@foreach($visibleGrades as $g)<option value="{{ $g->id }}" @selected($g->id === $selectedGrade?->id)>{{ $g->name }} · {{ $g->stage }}</option>@endforeach</select></label>
             <label class="academic-field">اسم الفصل<input name="name" maxlength="48" placeholder="مثلاً: أ" required></label>
             <button class="btn btn-outline">حفظ الفصل</button>
         </form>
     </details>
     @endif
 </section>
+@else<section class="card academic-panel"><h2>جهّز السنة أول</h2><a href="{{ $stepUrl('year') }}">افتح السنة والفترات</a></section>@endif
 @endif
+@if(! $step || $step === 'activate')@include('admin.academic-activation-panel')@endif
 @endif
 
 @if($tab !== 'setup' && !$section)<section class="card academic-panel"><h2>ما في فصول هنا لسه</h2><p>اختار سنة عندها فصول، أو ارجع لشاشة السنة والفصول.</p></section>@endif
@@ -169,6 +240,7 @@
 <section class="card academic-panel" id="academic-teaching">
     <h2>مواد {{ $section->grade }} · {{ $section->name }}</h2>
     <p>المواد تُجهّز للصف؛ المعلمون يُختاروا لكل فصل. ممكن أكتر من معلم لنفس المادة.</p>
+    @if($step !== 'assignments')
     <div class="academic-actions">@foreach($subjects as $subject)<span class="academic-label">{{ $subject->name }}</span>@endforeach</div>
     @if($year->state !== 'closed' && !$section->archived)
     <details class="academic-details" id="academic-add-subject"><summary>إضافة مادة للصف</summary>
@@ -177,8 +249,13 @@
             <datalist id="academic-subject-names">@foreach($catalog as $name)<option value="{{ $name }}">@endforeach</datalist><button class="btn btn-outline">حفظ المادة</button>
         </form>
     </details>
+    @endif
+    @endif
+    @if($step !== 'subjects')
+    @if($year->state !== 'closed' && !$section->archived)
     @if($subjects->isNotEmpty() && $teachers->isNotEmpty())
     <details class="academic-details" id="academic-assign"><summary>إسناد معلم للمادة</summary>
+        <p>الإسناد يظهر في مساحة المعلم خلال تواريخه وفي السنة المفعّلة، بحساب المعلم المرتبط بنفس ملف الموظف.</p>
         <form method="post" class="academic-grid" action="{{ route('admin.academic.change','assign') }}">@include('admin.academic-form-context')
             <label class="academic-field">المادة<select name="subject" required><option value="">اختار المادة</option>@foreach($subjects as $subject)<option value="{{ $subject->id }}">{{ $subject->name }}</option>@endforeach</select></label>
             <label class="academic-field">المعلم<select name="employee" required><option value="">اختار المعلم</option>@foreach($teachers as $teacher)<option value="{{ $teacher->id }}">{{ $teacher->full_name }} · {{ $teacher->employee_code }}</option>@endforeach</select></label>
@@ -198,13 +275,27 @@
     @endif
     <div class="academic-stack">
         @forelse($assignments as $a)<div class="academic-row"><strong>{{ $a->subject }} · {{ $a->full_name }}</strong><p>من <bdi>{{ $a->starts_on }}</bdi> لحد قبل <bdi>{{ $a->ends_before }}</bdi></p>
+        @if(!$a->has_teacher_login)<p class="academic-note">ما في حساب معلم مرتبط بملف الموظف ده. الإسناد محفوظ، لكنه ما حيظهر في التطبيق بحساب تاني.</p>@endif
         @if($year->state !== 'closed' && $a->ends_before > $today)<details class="academic-details"><summary>إنهاء الإسناد بتاريخ</summary><form method="post" class="academic-grid" action="{{ route('admin.academic.change','end-assignment') }}">@include('admin.academic-form-context')
             <input type="hidden" name="assignment" value="{{ $a->id }}"><label class="academic-field">أول يوم بدون إسناد<input type="date" name="ends_before" min="{{ $today }}" required></label><button class="btn btn-outline">حفظ تاريخ الانتهاء</button>
         </form></details>@endif</div>@empty<p class="academic-quiet">لسه ما في إسناد لهذا الفصل.</p>@endforelse
     </div>
     @include('admin.academic-pages', ['pageList'=>$assignments])
+    @endif
 </section>
 @endif
+@if($step && $tab !== 'roster')
+    @php($stepIndex = array_search($step, array_keys($stepLabels), true))
+    <div class="academic-step-footer">
+        @if($stepIndex > 0)<a class="btn btn-outline" href="{{ $stepUrl(array_keys($stepLabels)[$stepIndex-1]) }}">السابق: {{ array_values($stepLabels)[$stepIndex-1] }}</a>@endif
+        @if($stepIndex < count($stepLabels)-1)
+            @php($nextStep = array_keys($stepLabels)[$stepIndex+1])
+            @if(!in_array($nextStep,['subjects','assignments']) || $access['teach'])<a class="btn" href="{{ $stepUrl($nextStep) }}">التالي: {{ $stepLabels[$nextStep] }}</a>@endif
+        @endif
+    </div>
+    </div></div>
+@endif
+
 </div>
 <script>
 {const scope = document.getElementById('academic-scope'); scope.querySelectorAll('[data-reset]').forEach(select => select.addEventListener('change', () => select.dataset.reset.split(',').forEach(name => { if(scope.elements[name]) scope.elements[name].value = ''; })));}

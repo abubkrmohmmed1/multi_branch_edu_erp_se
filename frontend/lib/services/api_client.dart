@@ -177,6 +177,18 @@ class ApiClient {
     return data;
   }
 
+  Future<Map<String, dynamic>> fetchAcademicSetup(Map<String, dynamic> scope) {
+    final query = scope.map((key, value) => MapEntry(key, value.toString()));
+    return _fetchTeacher(Uri(path: '/academic-setup', queryParameters: query).toString());
+  }
+
+  Future<Map<String, dynamic>> changeAcademicSetup(String action, Map<String, dynamic> fields) async {
+    final res = await http.post(Uri.parse('$baseUrl/academic-setup/$action'), headers: _headers, body: jsonEncode(fields)).timeout(const Duration(seconds: 12));
+    final data = _decodeJsonMap(res, fallbackError: 'تعذر حفظ الإعداد الأكاديمي');
+    if (res.statusCode != 200) throw Exception(data['message'] ?? 'تعذر حفظ الإعداد الأكاديمي');
+    return data;
+  }
+
   String _teacherToolPath(int section, int subject, String path) =>
       '/teacher/sections/$section/subjects/$subject/tools/$path';
 

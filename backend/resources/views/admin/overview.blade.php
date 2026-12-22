@@ -44,7 +44,7 @@
     @endif
 </div>
 
-@if(!empty($navVisibility['finance']) || !empty($navVisibility['courses']) || !empty($navVisibility['hr']) || !empty($navVisibility['reports']))
+@if(!empty($navVisibility['finance']) || !empty($navVisibility['courses']) || !empty($navVisibility['hr']) || !empty($navVisibility['reports']) || !empty($navVisibility['academic_learning']))
 <section class="card overview-shortcuts" aria-label="اختصارات العمل">
     <h2 class="card-title">اختصارات العمل</h2>
     <div class="action-row">
@@ -53,6 +53,9 @@
         @endif
         @if(!empty($navVisibility['courses']))
             <a href="/admin/courses" class="btn btn-outline">المقررات والمحتوى التفاعلي</a>
+        @endif
+        @if(!empty($navVisibility['academic_learning']))
+            <a href="{{ route('admin.academic-learning.log', ['branch' => $selectedBranchId]) }}" class="btn btn-outline">فتح سجل نشر الدروس والواجبات</a>
         @endif
         @if(!empty($navVisibility['hr']))
             <a href="/admin/hr" class="btn btn-outline">الموارد البشرية والباركود</a>

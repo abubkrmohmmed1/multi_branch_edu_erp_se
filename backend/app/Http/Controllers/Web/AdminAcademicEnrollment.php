@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Services\Academics\AcademicStages;
 use App\Services\Academics\Enrollment;
 use App\Services\Admissions\GuardianDirectory;
 use App\Services\PermissionCatalog;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -35,6 +37,25 @@ trait AdminAcademicEnrollment
         if (! $user = $this->resolveAdminUser($request)) {
             return redirect('/admin/login');
         }
+        return view('admin.academic-enrollment', $this->viewData($request, $user, 'academic_enrollment', $this->academicData($request, $service, $user)));
+    }
+
+    public function academicApiWorkspace(Request $request, Enrollment $service): JsonResponse
+    {
+        $user = $request->attributes->get('authenticated_user_record') ?? abort(401);
+        $access = $this->academicAccess($user);
+        abort_unless($access['settings'] || $access['teach'], 403);
+        $request->validate(['tab' => 'nullable|in:setup,teaching', 'branch_id' => 'nullable|integer|min:1',
+            'year' => 'nullable|integer|min:1', 'section' => 'nullable|integer|min:1']);
+        $data = $this->academicData($request, $service, $user);
+        // Do not put the web roster, students, or session previews on the setup API.
+        return response()->json(array_intersect_key($data, array_flip(['access', 'branches', 'branch', 'years', 'year', 'yearId', 'activeId',
+            'sectionId', 'sections', 'periods', 'grades', 'stages', 'plansCount', 'subjects', 'teachers', 'otherTeachers', 'assignments', 'reviewState', 'today'])))
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function academicData(Request $request, Enrollment $service, object $user): array
+    {
         $access = $this->academicAccess($user);
         abort_unless($access['settings'] || $access['teach'] || $access['enroll'], 403);
         $branches = DB::table('branches')->where('is_active', true)->when(! $access['global'], fn ($q) => $q->where('id', $user->branch_id))->orderBy('id')->get(['id', 'name']);
@@ -50,7 +71,7 @@ trait AdminAcademicEnrollment
         abort_if($request->filled('year') && ! $year, 404);
         $yearId = (int) ($year->id ?? 0);
         $sections = DB::table('academic_sections as s')->join('grade_levels as g', 'g.id', '=', 's.grade_id')->where('s.branch_year_id', $yearId)
-            ->orderBy('g.sort_order')->orderBy('g.name')->orderBy('s.name')->get(['s.*', 'g.name as grade']);
+            ->orderBy('g.sort_order')->orderBy('g.name')->orderBy('s.name')->get(['s.*', 'g.name as grade', 'g.stage as grade_stage', 'g.academic_stage_id']);
         $section = $request->filled('section') ? $sections->firstWhere('id', (int) $request->input('section')) : ($sections->firstWhere('archived', 0) ?? $sections->first());
         abort_if($request->filled('section') && ! $section, 404);
         $sectionId = (int) ($section->id ?? 0);
@@ -59,7 +80,8 @@ trait AdminAcademicEnrollment
         abort_if($tab === 'roster' && ! $access['enroll'] || $tab === 'teaching' && ! $access['teach'], 403);
 
         $periods = DB::table('academic_periods')->where('branch_year_id', $yearId)->orderBy('starts_on')->get();
-        $grades = DB::table('grade_levels')->where(['branch_id' => $branch, 'is_active' => true])->orderBy('sort_order')->get(['id', 'name']);
+        $grades = DB::table('grade_levels')->where(['branch_id' => $branch, 'is_active' => true])->orderBy('sort_order')->get(['id', 'name', 'stage', 'academic_stage_id']);
+        $stages = DB::table('academic_stages')->orderBy('name')->get();
         $labels = $access['settings'] ? DB::table('academic_years')->orderByDesc('name')->pluck('name') : collect();
         $review = $section && $tab === 'roster' && $yearId === $activeId
             ? $service->pendingReview($branch)->where('st.grade_level', $section->grade)->orderBy('st.full_name')->orderBy('st.id')->simplePaginate(20, ['st.id', 'st.full_name', 'st.academic_code'], 'review')->withQueryString() : null;
@@ -83,27 +105,45 @@ trait AdminAcademicEnrollment
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('academic_teacher_branches as l')->whereColumn('l.employee_id', 'e.id')->where('l.branch_id', $branch))
             ->orderBy('e.full_name')->get(['e.id', 'e.full_name', 'e.employee_code', 'b.name as branch']) : collect();
         $assignments = $tab === 'teaching' && $section ? $service->assignments($sectionId)->simplePaginate(20)->withQueryString() : null;
-        $preview = $request->session()->get('academic_preview');
+        $preview = $request->hasSession() ? $request->session()->get('academic_preview') : null;
         if (($preview['branch'] ?? null) !== $branch || ($preview['section'] ?? null) !== $sectionId || ($preview['actor'] ?? null) !== (int) $user->id) {
             $preview = null;
         }
 
-        return view('admin.academic-enrollment', $this->viewData($request, $user, 'academic_enrollment', compact('access', 'branches', 'branch', 'years', 'year', 'yearId', 'activeId', 'section', 'sectionId', 'sections', 'tab', 'periods', 'grades', 'labels', 'review', 'roster', 'targets', 'preview', 'plansCount', 'subjects', 'catalog', 'teachers', 'otherTeachers', 'assignments')));
+        $today = Enrollment::today();
+        $reviewState = $service->activationStatus($branch, $year, $sections->contains(fn ($s) => ! $s->archived));
+        if ($year && $access['teach']) {
+            $reviewState['unlinked_assignments'] = $service->unlinkedAssignmentCount($yearId, $today);
+        }
+
+        return compact('access', 'branches', 'branch', 'years', 'year', 'yearId', 'activeId', 'section', 'sectionId', 'sections', 'tab', 'periods', 'grades', 'stages', 'labels', 'review', 'roster', 'targets', 'preview', 'plansCount', 'subjects', 'catalog', 'teachers', 'otherTeachers', 'assignments', 'today', 'reviewState');
     }
 
     public function academicChange(Request $request, Enrollment $service, string $action): RedirectResponse
     {
-        $user = $this->resolveAdminUser($request) ?? abort(401);
+        return $this->applyAcademicChange($request, $service, $action, $this->resolveAdminUser($request) ?? abort(401));
+    }
+
+    public function academicApiChange(Request $request, Enrollment $service, string $action): JsonResponse
+    {
+        abort_unless(in_array($action, ['stage', 'grade', 'classify-grade', 'year', 'year-dates', 'period', 'section', 'archive', 'activate',
+            'subject', 'assign', 'end-assignment', 'teacher-branch'], true), 404);
+        return $this->applyAcademicChange($request, $service, $action, $request->attributes->get('authenticated_user_record') ?? abort(401), true);
+    }
+
+    private function applyAcademicChange(Request $request, Enrollment $service, string $action, object $user, bool $api = false): RedirectResponse|JsonResponse
+    {
         $access = $this->academicAccess($user);
         $required = match ($action) {
-            'year', 'year-dates', 'period', 'section', 'archive', 'activate' => 'settings',
+            'grade', 'classify-grade', 'year', 'year-dates', 'period', 'section', 'archive', 'activate' => 'settings',
             'subject', 'assign', 'end-assignment' => 'teach',
             'place', 'move', 'preview', 'plan', 'cancel-plan' => 'enroll',
-            'teacher-branch' => 'global',
+            'teacher-branch', 'stage' => 'global',
             default => abort(404),
         };
         abort_unless($access[$required], 403);
-        $route = $request->validate(['branch_id' => 'required|integer|min:1', 'year' => 'nullable|integer|min:1', 'section' => 'nullable|integer|min:1', 'tab' => 'required|in:setup,roster,teaching']);
+        $route = $request->validate(['branch_id' => 'required|integer|min:1', 'year' => 'nullable|integer|min:1', 'section' => 'nullable|integer|min:1', 'tab' => 'required|in:setup,roster,teaching', 'step' => 'nullable|in:stages,grades,year,sections,subjects,assignments,activate',
+            'stage_id' => 'nullable|integer|min:1', 'grade_id' => 'nullable|integer|min:1']);
         $branch = (int) $route['branch_id'];
         $this->academicBranch($user, $access, $branch);
         $year = isset($route['year']) ? $service->branchYear($branch, (int) $route['year']) : null;
@@ -149,8 +189,31 @@ trait AdminAcademicEnrollment
             if ($section) {
                 $section = $service->section($branch, $section->id);
             }
-            $result = (function () use ($request, $service, $action, $branch, $year, $section, $access, $user, $actor, $today, $date, &$route) {
+            $catalogAudit = [];
+            $result = (function () use ($request, $service, $action, $branch, $year, $section, $access, $user, $actor, $today, $date, &$route, &$catalogAudit) {
                 switch ($action) {
+                    case 'stage':
+                        $name = $request->validate(['stage_name' => 'required|string|min:2|max:60'])['stage_name'];
+                        $id = app(AcademicStages::class)->createStage($name);
+                        $catalogAudit = ['branch_id' => null, 'entity_type' => 'academic_stage', 'entity_id' => $id];
+
+                        return 'اتحفظت المرحلة. تقدر تختارها عند إضافة صف.';
+                    case 'grade':
+                        $in = $request->validate(['grade_name' => 'required|string|min:2|max:80', 'academic_stage_id' => 'required|integer|min:1']);
+                        $stages = app(AcademicStages::class);
+                        $stage = $stages->stage((int) $in['academic_stage_id']);
+                        $id = $stages->createGrade($branch, $in['grade_name'], $stage);
+                        $catalogAudit = ['entity_type' => 'grade_level', 'entity_id' => $id];
+
+                        return 'اتحفظ الصف. تقدر تختاره عند إضافة فصل.';
+                    case 'classify-grade':
+                        $in = $request->validate(['grade_id' => 'required|integer|min:1', 'academic_stage_id' => 'required|integer|min:1']);
+                        $grade = $service->grade($branch, (int) $in['grade_id']);
+                        $stage = app(AcademicStages::class)->stage((int) $in['academic_stage_id']);
+                        DB::table('grade_levels')->where('id', $grade->id)->update(['academic_stage_id' => $stage->id, 'stage' => $stage->name, 'updated_at' => now()]);
+                        $catalogAudit = ['entity_type' => 'grade_level', 'entity_id' => $grade->id];
+
+                        return 'اتربط الصف بالمرحلة. الفصول والسجلات زي ما هي.';
                     case 'year':
                         $name = $request->validate(['name' => 'required|string|max:16'])['name'];
                         $request->merge(['name' => GuardianDirectory::digits(trim($name))]);
@@ -277,7 +340,7 @@ trait AdminAcademicEnrollment
                 }
                 abort(404);
             })();
-            DB::table('audit_logs')->insert(['branch_id' => $branch, 'action' => 'academic_'.str_replace('-', '_', $action), 'user_id' => $actor, 'entity_type' => 'academic_workspace', 'entity_id' => $route['section'] ?? $route['year'] ?? null,
+            DB::table('audit_logs')->insert($catalogAudit + ['branch_id' => $branch, 'action' => 'academic_'.str_replace('-', '_', $action), 'user_id' => $actor, 'entity_type' => 'academic_workspace', 'entity_id' => $route['section'] ?? $route['year'] ?? null,
                 'payload' => json_encode(['year' => $route['year'] ?? null, 'section' => $route['section'] ?? null], JSON_THROW_ON_ERROR), 'created_at' => now()]);
 
             return $result;
@@ -286,6 +349,9 @@ trait AdminAcademicEnrollment
             $request->session()->forget('academic_preview');
         }
 
+        if ($api) {
+            return response()->json(['message' => $message, 'context' => $route])->header('Cache-Control', 'private, no-store');
+        }
         return redirect()->route('admin.academic', $route)->with('status_msg', $message);
     }
 }
