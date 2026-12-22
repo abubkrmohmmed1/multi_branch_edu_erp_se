@@ -114,6 +114,28 @@ final class TeacherCover
     {
         $mine = $this->dates->teacher($actor);
         $day = $request->validate(['date' => 'nullable|date_format:Y-m-d'])['date'] ?? Enrollment::today();
+        ['slots' => $slots, 'covers' => $covers] = $this->scheduledOccurrences($day, $mine);
+        $requests = $this->listing(DB::table('academic_cover_requests as r')->where(fn ($q) => $q->where('r.from_employee_id', $mine)->orWhere('r.to_employee_id', $mine)));
+        $today = Enrollment::today();
+
+        return compact('day', 'slots', 'covers', 'requests', 'mine', 'today');
+    }
+
+    public function todayForTeacher(object $actor): ?array
+    {
+        $mine = $this->dates->teachers()->where(['e.id' => $actor->employee_id, 'e.branch_id' => $actor->branch_id, 'u.id' => $actor->id])->value('e.id');
+        if (! $mine) {
+            return null;
+        }
+        $day = Enrollment::today();
+        ['slots' => $slots, 'covers' => $covers] = $this->scheduledOccurrences($day, $mine);
+
+        return $slots->filter(fn ($slot) => ! $slot->cover)
+            ->concat($covers)->sortBy('starts_at')->values()->all();
+    }
+
+    private function scheduledOccurrences(string $day, int $mine): array
+    {
         $slots = $this->dates->on($day)->where('a.employee_id', $mine)->orderBy('t.starts_at')->get(CoverOccurrences::FIELDS)
             ->filter(fn ($o) => $this->dates->eligibleBranch($mine, (int) $o->branch_id))->values()->map(function ($o) use ($day) {
                 $o->date = $day;
@@ -127,10 +149,7 @@ final class TeacherCover
             ->join('academic_grade_subjects as og', 'og.id', '=', 'o.effective_grade_subject_id')->join('academic_subjects as om', 'om.id', '=', 'og.subject_id')
             ->where('o.effective_employee_id', $mine)->orderBy('t.starts_at')->get([...CoverOccurrences::FIELDS, 'om.name as effective_subject', 'o.request_id'])
             ->filter(fn ($o) => $this->dates->eligibleBranch($mine, (int) $o->branch_id))->values();
-        $requests = $this->listing(DB::table('academic_cover_requests as r')->where(fn ($q) => $q->where('r.from_employee_id', $mine)->orWhere('r.to_employee_id', $mine)));
-        $today = Enrollment::today();
-
-        return compact('day', 'slots', 'covers', 'requests', 'mine', 'today');
+        return compact('slots', 'covers');
     }
 
     public function inboxCount(object $actor): int
