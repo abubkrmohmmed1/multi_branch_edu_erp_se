@@ -37,7 +37,22 @@ trait AdminAcademicEnrollment
         if (! $user = $this->resolveAdminUser($request)) {
             return redirect('/admin/login');
         }
-        return view('admin.academic-enrollment', $this->viewData($request, $user, 'academic_enrollment', $this->academicData($request, $service, $user)));
+        $access = $this->academicAccess($user);
+        abort_unless($access['settings'] || $access['teach'] || $access['enroll'], 403);
+        $chosenBranch = null;
+        if ($access['global']) {
+            $in = $request->validate(['branch_id' => 'nullable|integer|min:1']);
+            $chosenBranch = (int) ($in['branch_id'] ?? ($request->has('branch_id') ? 0 : $request->session()->get(self::SESSION_BRANCH_KEY)));
+            if (! isset($in['branch_id']) && ! DB::table('branches')->where(['id' => $chosenBranch, 'is_active' => true])->exists()) {
+                $request->session()->forget(self::SESSION_BRANCH_KEY);
+
+                return view('admin.academic-choose-branch', $this->viewData($request, $user, 'academic_enrollment', [
+                    'academicBranches' => DB::table('branches')->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+                ]));
+            }
+        }
+
+        return view('admin.academic-enrollment', $this->viewData($request, $user, 'academic_enrollment', $this->academicData($request, $service, $user, $chosenBranch, true)));
     }
 
     public function academicApiWorkspace(Request $request, Enrollment $service): JsonResponse
@@ -54,12 +69,12 @@ trait AdminAcademicEnrollment
             ->header('Cache-Control', 'private, no-store');
     }
 
-    private function academicData(Request $request, Enrollment $service, object $user): array
+    private function academicData(Request $request, Enrollment $service, object $user, ?int $chosenBranch = null, bool $web = false): array
     {
         $access = $this->academicAccess($user);
         abort_unless($access['settings'] || $access['teach'] || $access['enroll'], 403);
         $branches = DB::table('branches')->where('is_active', true)->when(! $access['global'], fn ($q) => $q->where('id', $user->branch_id))->orderBy('id')->get(['id', 'name']);
-        $branch = $access['global'] ? (int) ($request->input('branch_id') ?: $branches->first()?->id) : (int) $user->branch_id;
+        $branch = $access['global'] ? ($chosenBranch ?? (int) ($request->input('branch_id') ?: $branches->first()?->id)) : (int) $user->branch_id;
         if ($request->filled('branch_id')) {
             $this->academicBranch($user, $access, (int) $request->input('branch_id'));
         }
@@ -72,7 +87,8 @@ trait AdminAcademicEnrollment
         $yearId = (int) ($year->id ?? 0);
         $sections = DB::table('academic_sections as s')->join('grade_levels as g', 'g.id', '=', 's.grade_id')->where('s.branch_year_id', $yearId)
             ->orderBy('g.sort_order')->orderBy('g.name')->orderBy('s.name')->get(['s.*', 'g.name as grade', 'g.stage as grade_stage', 'g.academic_stage_id']);
-        $section = $request->filled('section') ? $sections->firstWhere('id', (int) $request->input('section')) : ($sections->firstWhere('archived', 0) ?? $sections->first());
+        $section = $request->filled('section') ? $sections->firstWhere('id', (int) $request->input('section'))
+            : ($web && in_array($request->input('tab'), ['roster', 'teaching'], true) ? null : ($sections->firstWhere('archived', 0) ?? $sections->first()));
         abort_if($request->filled('section') && ! $section, 404);
         $sectionId = (int) ($section->id ?? 0);
         $tab = $request->input('tab', 'setup');

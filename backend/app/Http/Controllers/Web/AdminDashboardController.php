@@ -15,6 +15,7 @@ use App\Services\Accounting\PaymentReceiptReviewService;
 use App\Services\Academics\AcademicSchedule;
 use App\Services\Academics\ExamRounds;
 use App\Services\Academics\LearningClassroom;
+use App\Services\Academics\Enrollment;
 use App\Services\Academics\TeacherCover;
 use App\Services\Academics\TeacherWorkspace;
 use App\Services\Ai\GeminiProxyService;
@@ -203,8 +204,16 @@ class AdminDashboardController extends Controller
         }
 
         if ($user->role === 'teacher') {
-            return response()->view('admin.teacher-home', ['workspace' => app(TeacherWorkspace::class)->home($user)])
-                ->header('Cache-Control', 'private, no-store');
+            $workspace = app(TeacherWorkspace::class)->home($user);
+            // Use the same scoped occurrence reader as the timetable-change screen.
+            $todaySlots = array_key_exists('cover_inbox', $workspace) ? app(TeacherCover::class)->todayForTeacher($user) : null;
+            if ($todaySlots === null) {
+                unset($workspace['cover_inbox']);
+            }
+
+            return response()->view('admin.teacher-home', [
+                'workspace' => $workspace, 'todaySlots' => $todaySlots, 'schoolDate' => Enrollment::today(),
+            ])->header('Cache-Control', 'private, no-store');
         }
 
         $branchId = $this->resolveEffectiveBranchId($request, $user);
