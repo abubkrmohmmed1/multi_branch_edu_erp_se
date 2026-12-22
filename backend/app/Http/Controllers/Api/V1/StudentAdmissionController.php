@@ -248,6 +248,35 @@ class StudentAdmissionController extends Controller
         });
     }
 
+    public function transferDestinations(Request $request, int $id): JsonResponse
+    {
+        $student = DB::table('students')->where('id', $id)->first(['id', 'branch_id', 'full_name', 'academic_code']);
+        if (! $student) {
+            abort(404, 'الطالب غير موجود.');
+        }
+        $source = (int) $student->branch_id;
+        if ($deny = $this->assertBranchAccess($request, $source)) {
+            return $deny;
+        }
+        $requiresEnrollment = $this->hasOpenPlacement($id);
+
+        return response()->json([
+            'student_id' => $id,
+            'full_name' => $student->full_name,
+            'academic_code' => $student->academic_code,
+            'source' => DB::table('branches')->where('id', $source)->first(['id', 'name']),
+            'requires_enrollment' => $requiresEnrollment,
+            'destinations' => $requiresEnrollment ? [] : DB::table('branches')->where('is_active', true)
+                ->where('id', '!=', $source)->orderBy('name')->get(['id', 'name']),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    private function hasOpenPlacement(int $student): bool
+    {
+        return DB::table('academic_enrollments as e')->join('academic_placements as p', 'p.enrollment_id', '=', 'e.id')
+            ->where('e.student_id', $student)->whereIn('p.state', ['current', 'planned'])->exists();
+    }
+
     /**
      * Transfer a student between branches while preserving academic & financial balance.
      */
@@ -263,6 +292,7 @@ class StudentAdmissionController extends Controller
 
         $validated = $request->validate([
             'target_branch_id' => ['required', 'integer', 'exists:branches,id'],
+            'expected_source_branch_id' => ['sometimes', 'required', 'integer', 'min:1'],
             'grade_level' => ['nullable', 'string', 'max:80'],
         ]);
 
@@ -272,11 +302,16 @@ class StudentAdmissionController extends Controller
         }
 
         $fromBranchId = (int) $student->branch_id;
+        if (isset($validated['expected_source_branch_id']) && (int) $validated['expected_source_branch_id'] !== $fromBranchId) {
+            return response()->json(['message' => 'فرع الطالب اتغيّر. راجع ملفه أولاً.'], 409);
+        }
         app(Enrollment::class)->atomic(function () use ($student, $targetBranchId, $validated) {
             $currentBranch = DB::table('students')->where('id', $student->id)->value('branch_id');
             abort_unless((int) $currentBranch === (int) $student->branch_id, 409, 'فرع الطالب اتغيّر. راجع ملفه أولاً.');
-            if (DB::table('academic_enrollments as e')->join('academic_placements as p', 'p.enrollment_id', '=', 'e.id')
-                ->where('e.student_id', $student->id)->whereIn('p.state', ['current', 'planned'])->exists()) {
+            if (! DB::table('branches')->where(['id' => $targetBranchId, 'is_active' => true])->exists()) {
+                app(Enrollment::class)->fail('الفرع الجديد ما نشط. اختار فرع نشط.');
+            }
+            if ($this->hasOpenPlacement((int) $student->id)) {
                 app(Enrollment::class)->fail('الطالب عنده قيد سنوي. انقله من شاشة القيد والفصول عشان يفضل تاريخه محفوظ.');
             }
             DB::table('students')->where('id', $student->id)->update([
