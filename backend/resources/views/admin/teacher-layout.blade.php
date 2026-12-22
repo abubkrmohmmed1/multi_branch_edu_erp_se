@@ -32,6 +32,17 @@
         a { color: var(--blue); text-underline-offset: 3px; }
         .button { display: inline-block; padding: 7px 11px; border-radius: 9px; border: 1px solid currentColor; color: inherit; background: transparent; text-decoration: none; font: inherit; cursor: pointer; }
         :focus-visible { outline: 3px solid #d98d00; outline-offset: 3px; }
+        :root { --bg-card:var(--paper); --green:var(--blue); --green-soft:#e3f1f3; --text:var(--ink); --text-muted:var(--muted); --border:var(--line); }
+        @include('admin.work-card-style')
+        .teacher-home-hero { padding:clamp(16px, 2vw, 22px); }
+        .teacher-home-hero .stats { margin-top:10px; }
+        .teacher-home-sections { grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr)); }
+        .teacher-home-sections .subject-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); }
+        .teacher-tools { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr)); gap:7px; margin-block-start:10px; }
+        .teacher-tools .work-card { padding:8px 10px; min-height:43px; }
+        .teacher-agenda { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:10px; margin-block:10px 0; }
+        .teacher-agenda article p { margin-block:6px 10px; }
+        @media (max-width:520px) { .teacher-agenda, .subject-grid { grid-template-columns:1fr; } }
         .password { max-width: 460px; margin: auto; }
         form.stack { display: grid; gap: 12px; margin-top: 12px; }
         label { display: grid; gap: 4px; }

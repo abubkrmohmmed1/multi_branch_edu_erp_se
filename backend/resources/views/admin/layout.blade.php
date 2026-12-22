@@ -228,8 +228,10 @@
         .kpi-value { font-size:30px; font-variant-numeric:tabular-nums; }
         .kpi-sub a { text-decoration:underline; text-underline-offset:3px; }
         .section-heading { margin:0 0 9px; font-size:16px; color:var(--green); }
-        .overview-shortcuts { margin-block:18px; border-inline-start:3px solid var(--green); }
-        .overview-shortcuts .card-title { margin-bottom:8px; }
+
+        @include('admin.work-card-style')
+        .overview-page-head { display:block; }
+        .overview-page-head p { margin-block:4px 0; }
         .action-row, .page-jumps { display:flex; gap:8px; flex-wrap:wrap; }
         .page-jumps { margin-bottom:14px; }
         .page-jumps a { min-height:42px; }
@@ -304,41 +306,15 @@
         <button type="button" class="btn btn-outline mobile-menu" aria-controls="admin-nav" aria-expanded="true" id="admin-menu-toggle">القائمة</button>
         </div>
         <nav class="nav" id="admin-nav" aria-label="أقسام لوحة الإدارة">
-            @php
-                $groups = [
-                    'البداية' => ['overview' => ['/admin', 'نظرة عامة']],
-                    'شؤون المدرسة' => [
-                        'branches' => ['/admin/branches', 'الأفرع والطلاب'],
-                        'admissions' => ['/admin/admissions', 'التسجيل وأولياء الأمور'],
-                        'academic_enrollment' => ['/admin/academic-enrollment?step=stages', 'القيد والفصول'],
-                        'academic_schedule' => ['/admin/academic-schedule', 'الجدول والحضور'],
-                        'academic_results' => ['/admin/academic-results', 'دورات الامتحانات والنتائج'],
-                        'academic_learning' => ['/admin/academic-learning/log', 'سجل نشر الدروس والواجبات'],
-                        'academic_cover' => ['/admin/academic-cover', 'تغطية وتبديل الحصص'],
-                        'attendance_duty' => ['/admin/attendance-duty', 'فصول التحضير المكلّف بيها'],
-                        'courses' => ['/admin/courses', 'المقررات والمحتوى'],
-                        'hr' => ['/admin/hr', 'الموارد البشرية'],
-                    ],
-                    'المالية والتقارير' => [
-                        'finance' => ['/admin/finance', 'المالية وبنكك'],
-                        'reports' => ['/admin/reports', 'التقارير'],
-                    ],
-                    'إدارة النظام' => [
-                        'institution' => ['/admin/institution', 'المؤسسة والأدوار'],
-                        'audit_logs' => ['/admin/audit-logs', 'سجل التدقيق'],
-                    ],
-                ];
-            @endphp
-            @foreach($groups as $group => $links)
-                @php($visibleLinks = array_filter($links, fn ($key) => $key === 'overview' || !empty($navVisibility[$key]), ARRAY_FILTER_USE_KEY))
-                @if(count($visibleLinks))
-                    <section class="nav-group" aria-label="{{ $group }}">
-                        <p class="nav-label">{{ $group }}</p>
-                        @foreach($visibleLinks as $key => [$path, $label])
-                            <a href="{{ $path }}" @if($activeNav === $key) class="active" aria-current="page" @endif>{{ $label }}</a>
-                        @endforeach
-                    </section>
-                @endif
+            @php($workAreas = \App\Support\AdminWorkAreas::visible($adminUser->role, $navVisibility))
+            <a href="/admin" @if($activeNav === 'overview' && ! request()->filled('area')) class="active" aria-current="page" @endif>نظرة عامة</a>
+            @foreach($workAreas as $workArea)
+                <section class="nav-group" aria-label="{{ $workArea['label'] }}">
+                    <p class="nav-label">{{ $workArea['label'] }}</p>
+                    @foreach($workArea['links'] as $key => [$path, $label])
+                        <a href="{{ $key === 'academic_learning' ? route('admin.academic-learning.log', ['branch' => $selectedBranchId]) : $path }}" @if($activeNav === $key) class="active" aria-current="page" @endif>{{ $label }}</a>
+                    @endforeach
+                </section>
             @endforeach
         </nav>
     </aside>
@@ -351,6 +327,8 @@
                 <span class="account-label">{{ [
                     'super_admin'=>'مدير النظام', 'branch_director'=>'مدير الفرع', 'vice_principal'=>'الوكيل',
                     'finance_manager'=>'المدير المالي', 'accountant'=>'المحاسب', 'teacher'=>'المعلم',
+                    'hr_officer'=>'الموارد البشرية', 'admissions'=>'القبول والتسجيل',
+                    'academic_supervisor'=>'المشرف الأكاديمي', 'exam_office'=>'مكتب الامتحانات', 'storekeeper'=>'أمين المستودع',
                 ][$adminUser->role] ?? $adminUser->role }}</span>
                 @if(request()->attributes->get('is_demo_workspace'))
                     <span class="pill pill-gold">وضع الديمو المستقل (حد: فرعين / 30 طالب)</span>
@@ -372,7 +350,7 @@
                             @endforeach
                         </select>
                     </form>
-                @elseif($isGlobal)
+                @elseif($isGlobal && $activeNav !== 'academic_enrollment')
                     <form method="POST" action="/admin/branch-switch" style="display:flex;align-items:center;gap:6px;">
                         @csrf
                         <select name="branch_id" onchange="this.form.submit()" aria-label="تبديل الفرع">
