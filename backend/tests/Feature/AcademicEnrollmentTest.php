@@ -64,6 +64,100 @@ class AcademicEnrollmentTest extends TestCase
         return DB::table('employees')->insertGetId(['branch_id' => $branch, 'employee_code' => $code, 'full_name' => "معلم تجريبي $code", 'job_title' => 'معلم', 'role_code' => 'teacher', 'contract_type' => 'full_time', 'basic_salary' => 250, 'hire_date' => '2024-01-01', 'status' => 'active']);
     }
 
+    public function test_web_admin_can_add_a_branch_grade_before_a_year_and_use_it_for_a_section(): void
+    {
+        $this->asWeb();
+        $scope = ['branch_id' => 1, 'tab' => 'setup'];
+        $this->get(self::URL.'?branch_id=1')->assertOk()->assertSee('إضافة مرحلة للمؤسسة');
+        $this->post(self::URL.'/stage', $scope + ['stage_name' => 'المرحلة المشتركة'])->assertRedirect()->assertSessionHasNoErrors();
+        $this->postJson(self::URL.'/stage', $scope + ['stage_name' => 'المرحلة المشتركة'])->assertUnprocessable()->assertJsonValidationErrors('stage_name');
+        $stage = DB::table('academic_stages')->where('name', 'المرحلة المشتركة')->value('id');
+        $other = 987654;
+        $grade = ['grade_name' => 'الصف التجريبي', 'academic_stage_id' => $stage];
+        $this->get(self::URL.'?branch_id=1')->assertOk()->assertSee('إضافة صف دراسي');
+        $this->postJson(self::URL.'/grade', $scope + array_replace($grade, ['academic_stage_id' => $other]))->assertUnprocessable()->assertJsonValidationErrors('academic_stage_id');
+        $this->post(self::URL.'/grade', $scope + $grade)->assertRedirect()->assertSessionHasNoErrors();
+        $id = DB::table('grade_levels')->where(['branch_id' => 1, 'name' => $grade['grade_name']])->value('id');
+        $this->assertDatabaseHas('grade_levels', ['id' => $id, 'stage' => 'المرحلة المشتركة', 'academic_stage_id' => $stage, 'is_active' => true]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'academic_grade', 'entity_type' => 'grade_level', 'entity_id' => $id]);
+        $this->postJson(self::URL.'/grade', $scope + $grade)->assertUnprocessable()->assertJsonValidationErrors('grade_name');
+        $year = $this->year(1, '2026-2027', '2026-09-01', '2027-06-30');
+        $this->get(self::URL.'?branch_id=1&year='.$year)->assertOk()->assertSee($grade['grade_name']);
+        $this->assertNotNull($this->section(1, $year, $id, 'أ'));
+        $this->get(self::URL.'?branch_id=1&year='.$year)->assertSee('الصف التجريبي · أ')->assertSee('المرحلة المشتركة');
+        $this->asWeb('supervisor');
+        $this->get(self::URL.'?branch_id=1')->assertOk()->assertDontSee('إضافة صف دراسي');
+        $this->postJson(self::URL.'/grade', $scope + $grade)->assertForbidden();
+        $this->postJson(self::URL.'/stage', $scope + ['stage_name' => 'تمهيدي'])->assertForbidden();
+        $this->postJson(self::URL.'/grade', array_replace($scope, ['branch_id' => 2]) + $grade)->assertForbidden();
+        $this->assertDatabaseMissing('grade_levels', ['branch_id' => 2, 'name' => $grade['grade_name']]);
+    }
+
+    public function test_staff_api_uses_shared_stages_with_branch_scoped_setup_on_both_surfaces(): void
+    {
+        $api = '/api/v1/academic-setup';
+        $this->asApi();
+        $base = ['tab' => 'setup', 'branch_id' => 1];
+        $label = ['stage_name' => 'مرحلة مشتركة جديدة'];
+        $this->postJson($api.'/stage', $base + $label)->assertOk();
+        $stage = DB::table('academic_stages')->where('name', $label['stage_name'])->value('id');
+        $this->getJson($api.'?branch_id=2')->assertOk()->assertJsonFragment(['id' => $stage, 'name' => $label['stage_name']]);
+        $this->postJson($api.'/stage', ['tab' => 'setup', 'branch_id' => 2] + $label)->assertUnprocessable();
+        $this->postJson($api.'/grade', $base + ['grade_name' => 'صف الفرع الأول', 'academic_stage_id' => $stage])->assertOk();
+        $grade = DB::table('grade_levels')->where('name', 'صف الفرع الأول')->value('id');
+        $year = $this->postJson($api.'/year', $base + ['name' => '2026-2027', 'starts_on' => '2026-09-01', 'ends_on' => '2027-06-30'])->assertOk()->json('context.year');
+        $this->getJson($api.'?branch_id=1&year='.$year)->assertOk()->assertJsonPath('reviewState.eligible', false);
+        $scope = $base + ['year' => $year];
+        $section = $this->postJson($api.'/section', $scope + ['grade_id' => $grade, 'name' => 'ب'])->assertOk()->json('context.section');
+        $this->postJson($api.'/period', $scope + ['name' => 'الفترة الأولى', 'starts_on' => '2026-09-01', 'ends_on' => '2026-12-31'])->assertOk();
+        $teach = array_replace($scope, ['tab' => 'teaching', 'section' => $section]);
+        $this->postJson($api.'/subject', $teach + ['name' => 'فيزياء'])->assertOk();
+        $subject = DB::table('academic_grade_subjects')->value('id');
+        $employee = $this->teacher(1, 'T-API');
+        $this->postJson($api.'/assign', $teach + ['employee' => $employee, 'subject' => $subject, 'starts_on' => '2026-09-10', 'ends_before' => '2027-07-01'])->assertOk();
+        $this->getJson($api.'?'.http_build_query($teach))->assertOk()->assertJsonPath('sections.0.academic_stage_id', $stage)
+            ->assertJsonPath('assignments.data.0.subject', 'فيزياء')->assertJsonMissingPath('roster');
+        $this->postJson($api.'/activate', $scope)->assertUnprocessable();
+        $this->postJson($api.'/activate', $scope + ['confirm' => true])->assertOk();
+        $this->asWeb();
+        $this->get(self::URL.'?branch_id=1&year='.$year.'&step=sections&grade_id='.$grade)->assertOk()->assertSee('صف الفرع الأول · ب')->assertSee('مرحلة مشتركة جديدة');
+        $this->get(self::URL.'?branch_id=2&step=stages')->assertOk()->assertSee('مرحلة مشتركة جديدة')->assertDontSee('صف الفرع الأول');
+        $this->asApi('supervisor');
+        $this->getJson($api.'?branch_id=2')->assertForbidden();
+        $this->getJson($api.'?branch_id=1&tab=roster')->assertUnprocessable();
+        $this->postJson($api.'/stage', $base + ['stage_name' => 'غير مصرح بها'])->assertForbidden();
+        $this->postJson($api.'/activate', $scope + ['confirm' => true])->assertForbidden();
+        $this->asApi('teacher');
+        $this->getJson($api.'?branch_id=1')->assertForbidden();
+    }
+
+    public function test_same_day_assignment_appears_on_existing_teacher_session_only_for_linked_employee(): void
+    {
+        $this->travelTo(now('Africa/Khartoum')->setDate(2026, 12, 22)->setTime(8, 0));
+        $this->asWeb();
+        $year = $this->year(1, '2026-2027', '2026-12-01', '2027-11-30');
+        $section = $this->section(1, $year, $this->grade(1, 'الصف التجريبي'), 'أ');
+        $this->activate(1, $year);
+        $employee = $this->teacher(1, 'TEACHER-TEST');
+        $scope = ['branch_id' => 1, 'year' => $year, 'section' => $section, 'tab' => 'teaching'];
+        $this->post(self::URL.'/subject', $scope + ['name' => 'فيزياء تجريبية'])->assertSessionHasNoErrors();
+        $subject = DB::table('academic_grade_subjects')->value('id');
+        $this->asApi('teacher');
+        $url = '/api/v1/teacher/workspace';
+        $this->getJson($url)->assertOk()->assertJsonCount(0, 'sections');
+        $this->post(self::URL.'/assign', $scope + ['subject' => $subject, 'employee' => $employee,
+            'starts_on' => '2026-12-22', 'ends_before' => '2027-12-01'])->assertSessionHasNoErrors();
+        $page = self::URL.'?'.http_build_query($scope);
+        $this->get($page)->assertSee('ما في حساب معلم مرتبط بملف الموظف ده.');
+        $this->getJson($url)->assertOk()->assertJsonCount(0, 'sections');
+        $user = DB::table('users')->where('email', 'teacher@madar.edu')->value('id');
+        $this->artisan('staff:link-teacher', ['user_id' => $user, 'employee_id' => $employee])
+            ->expectsConfirmation('Have you verified both records are the same person? Link now?', 'yes')->assertSuccessful();
+        $this->getJson($url)->assertOk()->assertJsonPath('sections.0.id', $section)
+            ->assertJsonPath('sections.0.subjects.0.name', 'فيزياء تجريبية');
+        $this->get($page)->assertDontSee('ما في حساب معلم مرتبط بملف الموظف ده.');
+    }
+
     public function test_distinct_branch_dates_and_periods_share_one_name_and_activate_independently(): void
     {
         $this->asWeb();

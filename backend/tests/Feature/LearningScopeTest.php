@@ -258,6 +258,11 @@ final class LearningScopeTest extends TestCase
         $this->post("$route/$post/publish", ['revision' => 0, 'confirm' => '1'])->assertRedirect();
         $this->get("$route/$post")->assertOk()->assertSee('منشور للفصل')->assertDontSee('انشر للفصل الآن');
         $this->withSession(['admin_user_id' => $supervisor])->get('/admin/academic-learning/log')->assertOk()->assertSee('درس تجريبي')->assertSee('عرض فقط')->assertDontSee('شرح التمرين')->assertDontSee('انشر للفصل الآن');
+        foreach (['/admin', '/admin/courses'] as $page) {
+            $this->get($page)->assertOk()->assertSee('فتح سجل نشر الدروس والواجبات')
+                ->assertSee(route('admin.academic-learning.log', ['branch' => 1]));
+        }
+        $this->get($route)->assertForbidden();
     }
 
     public function test_school_timezone_deadlines_and_recent_placement_have_distinct_status(): void
