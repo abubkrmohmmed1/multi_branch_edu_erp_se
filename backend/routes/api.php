@@ -33,6 +33,7 @@ use App\Http\Controllers\Api\V1\StudentCreditController;
 use App\Http\Controllers\Api\V1\TimetableController;
 use App\Http\Controllers\Api\V1\TeacherWorkspaceController;
 use App\Http\Controllers\Api\V1\TransportController;
+use App\Http\Controllers\Web\AdminDashboardController;
 use App\Http\Middleware\BranchIsolationMiddleware;
 use Illuminate\Support\Facades\Route;
 
@@ -52,6 +53,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/teacher/workspace', [TeacherWorkspaceController::class, 'index'])->middleware('role:teacher')->name('api.teacher.workspace');
         Route::get('/teacher/sections/{section}/subjects/{subject}/students', [TeacherWorkspaceController::class, 'roster'])
             ->whereNumber(['section', 'subject'])->middleware(['role:teacher', 'permission:students.view'])->name('api.teacher.roster');
+
+        Route::get('/academic-setup', [AdminDashboardController::class, 'academicApiWorkspace'])->name('api.academic-setup');
+        Route::post('/academic-setup/{action}', [AdminDashboardController::class, 'academicApiChange'])->name('api.academic-setup.change');
 
         // Institution Setup & Customizable Administrative Roles
         Route::get('/setup/status', [SetupController::class, 'status'])->middleware('permission:setup.manage');
