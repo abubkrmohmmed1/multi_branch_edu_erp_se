@@ -10,6 +10,14 @@
     </div>
 </div>
 
+@if(!empty($navVisibility['academic_learning']))
+<section class="card" style="margin-bottom:18px;">
+    <h2 class="card-title">دروس وواجبات الفصل</h2>
+    <p>دي غير المقررات والمرئيات التحت. المعلم المكلّف ينشر من مساحة المعلم، ومن هنا تقدر تتابع المنشور.</p>
+    <a class="btn btn-outline" href="{{ route('admin.academic-learning.log', ['branch' => $selectedBranchId]) }}">فتح سجل نشر الدروس والواجبات</a>
+</section>
+@endif
+
 @if(!empty($addons['ai_visual_studio']) && !empty($visualPacks) && $courses->isNotEmpty())
 <div class="card" style="margin-bottom:18px;border-right:4px solid var(--gold);background:var(--gold-soft);">
     <h2 class="card-title">استيراد حزمة مرئيات المناهج السودانية الجاهزة (بدون تكلفة AI)</h2>
