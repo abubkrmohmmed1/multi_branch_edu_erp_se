@@ -123,6 +123,9 @@ final class TeacherCoverTest extends TestCase
         [$qualifyingAssignment] = $this->assign($frame, $b, $substitute, 'رياضيات');
         $slot = $this->existingSlot($assignment, ['starts_at' => '09:00:00', 'ends_at' => '09:45:00']);
         $main = "/api/v1/teacher/sections/$a/subjects/$subject/schedule/$slot/".self::TODAY;
+        $this->web(self::TEACHER);
+        $this->get('/admin')->assertOk()->assertSeeInOrder(['حصصي اليوم', 'فتح درس الحصة', 'الدروس والواجبات المنشورة'])
+            ->assertSee('/admin/teacher/sections/'.$a.'/subjects/'.$subject.'/schedule/'.$slot.'/'.self::TODAY, false);
         $this->api();
         $this->postJson($main, ['revision' => 0, 'title' => 'خطة المعلم الأصلية', 'state' => 'planned'])->assertOk();
         $this->getJson(self::API."/slots/$slot/".self::TODAY)->assertOk()->assertJsonPath('teachers.0.id', $substitute);
@@ -149,6 +152,12 @@ final class TeacherCoverTest extends TestCase
         $this->postJson("$staff/approve", ['revision' => 0])->assertUnprocessable();
         $this->postJson("$staff/approve", ['revision' => 1])->assertOk()->assertJsonPath('state', 'confirmed');
         $this->assertDatabaseHas('academic_occurrence_overrides', ['slot_id' => $slot, 'lesson_date' => self::TODAY, 'effective_employee_id' => $substitute, 'effective_grade_subject_id' => $subject]);
+        $this->web(self::TEACHER);
+        $this->get('/admin')->assertOk()->assertSee('ما عندك حصص في جدول اليوم.')->assertDontSee('فتح درس الحصة');
+        $this->web(self::SUB);
+        $this->get('/admin')->assertOk()->assertSee('تغطية أو تبديل مؤكد')->assertSee('/admin/teacher/cover/lessons/'.$slot.'/'.self::TODAY, false);
+        $this->web(self::OUTSIDER);
+        $this->get('/admin')->assertOk()->assertDontSee('تغطية أو تبديل مؤكد')->assertDontSee('فتح درس الحصة');
         $this->assertDatabaseCount('academic_timetable_slots', 1);
         $this->assertDatabaseHas('academic_lesson_sessions', ['title' => 'خطة المعلم الأصلية', 'state' => 'planned']);
         $this->web(self::SUP);
