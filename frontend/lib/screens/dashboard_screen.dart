@@ -6,6 +6,8 @@ import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 import '../widgets/change_password_dialog.dart';
 import '../widgets/institution_logo.dart';
+import '../widgets/student_transfer_dialog.dart';
+import '../widgets/task_cards.dart';
 import 'admissions_screen.dart';
 import 'academic_setup_screen.dart';
 import 'admin_academic_schedule_screen.dart';
@@ -48,7 +50,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int? _selectedBranchId;
   final _liveStudents = ValueNotifier<List<Map<String, dynamic>>>([]);
   int _studentRequest = 0;
-  bool _loading = true;
+  bool _loading = true, _openingTransfer = false;
   String? _error;
 
   @override
@@ -81,10 +83,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final branches = api.hasPermission('branches.view')
           ? await api.fetchBranches()
           : <Map<String, dynamic>>[];
-      final branchId = _selectedBranchId ??
-          (!api.isSuperAdmin && branches.isNotEmpty
-              ? int.tryParse(branches.first['id'].toString())
-              : null);
+      final branchId = _selectedBranchId;
       final students = api.hasPermission('students.view')
           ? await api.fetchStudents(branchId: branchId)
           : <Map<String, dynamic>>[];
@@ -137,8 +136,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
           final sEmail = resetResult?['student']?['email']?.toString() ??
               s['student_portal_email']?.toString() ??
               'غير منشأ بعد';
-          final gPass = resetResult?['guardian']?['temporary_password']?.toString();
-          final sPass = resetResult?['student']?['temporary_password']?.toString();
+          final gPass =
+              resetResult?['guardian']?['temporary_password']?.toString();
+          final sPass =
+              resetResult?['student']?['temporary_password']?.toString();
 
           return AlertDialog(
             title: Text('حسابات بوابة الأسرة والطالب — ${s['full_name']}'),
@@ -148,18 +149,39 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('ولي الأمر: ${s['guardian_name'] ?? ''}'),
-                  Text('إيميل الدخول (ولي الأمر): $gEmail', style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Text(
+                    'إيميل الدخول (ولي الأمر): $gEmail',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
                   if (gPass != null)
-                    Text('كلمة المرور المؤقتة الجديدة: $gPass', style: TextStyle(color: ReviewPalette.of(context).academicFg, fontWeight: FontWeight.bold)),
+                    Text(
+                      'كلمة المرور المؤقتة الجديدة: $gPass',
+                      style: TextStyle(
+                        color: ReviewPalette.of(context).academicFg,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   const Divider(height: 20),
                   Text('الطالب: ${s['full_name']} (${s['academic_code']})'),
-                  Text('إيميل الدخول (الطالب): $sEmail', style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Text(
+                    'إيميل الدخول (الطالب): $sEmail',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
                   if (sPass != null)
-                    Text('كلمة المرور المؤقتة الجديدة: $sPass', style: TextStyle(color: ReviewPalette.of(context).academicFg, fontWeight: FontWeight.bold)),
+                    Text(
+                      'كلمة المرور المؤقتة الجديدة: $sPass',
+                      style: TextStyle(
+                        color: ReviewPalette.of(context).academicFg,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   const SizedBox(height: 12),
                   Text(
                     'يسجّل ولي الأمر والطالب الدخول عبر تطبيق (بوابة الأسرة والطالب) باستخدام البريد الإلكتروني أعلاه وكلمة المرور المؤقتة.',
-                    style: TextStyle(fontSize: 12, color: ReviewPalette.of(context).navySecondary),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: ReviewPalette.of(context).navySecondary,
+                    ),
                   ),
                 ],
               ),
@@ -173,7 +195,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ].join('\n');
                   Clipboard.setData(ClipboardData(text: text));
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('تم نسخ بيانات البوابة للحافظة.')),
+                    const SnackBar(
+                      content: Text('تم نسخ بيانات البوابة للحافظة.'),
+                    ),
                   );
                 },
                 icon: const Icon(Icons.copy, size: 16),
@@ -185,13 +209,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     : () async {
                         setDialogState(() => resetting = true);
                         try {
-                          final res = await ApiClient.instance.resetStudentPortalAccounts(
+                          final res = await ApiClient.instance
+                              .resetStudentPortalAccounts(
                             int.parse(s['id'].toString()),
                             resetPasswords: true,
                           );
                           if (ctx.mounted) {
                             setDialogState(() {
-                              resetResult = Map<String, dynamic>.from(res['portal_accounts'] as Map? ?? {});
+                              resetResult = Map<String, dynamic>.from(
+                                res['portal_accounts'] as Map? ?? {},
+                              );
                               resetting = false;
                             });
                           }
@@ -200,16 +227,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           if (ctx.mounted) {
                             setDialogState(() => resetting = false);
                             ScaffoldMessenger.of(ctx).showSnackBar(
-                              SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+                              SnackBar(
+                                content: Text(
+                                  e.toString().replaceFirst('Exception: ', ''),
+                                ),
+                              ),
                             );
                           }
                         }
                       },
                 child: resetting
-                    ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: ReviewPalette.of(context).onPrimaryAction))
+                    ? SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: ReviewPalette.of(context).onPrimaryAction,
+                        ),
+                      )
                     : const Text('إصدار / إعادة ضبط كلمة المرور'),
               ),
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق')),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إغلاق'),
+              ),
             ],
           );
         },
@@ -219,9 +260,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _openFiscalLockScreen() async {
     final assigned = ApiClient.instance.activeBranchId;
-    final choices = _branches.where((branch) => assigned == null || int.tryParse(branch['id'].toString()) == assigned).toList();
+    final choices = _branches
+        .where(
+          (branch) =>
+              assigned == null ||
+              int.tryParse(branch['id'].toString()) == assigned,
+        )
+        .toList();
     if (choices.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, 'تعذر التحقق من الفرع. لم يُفتح قفل الفترة.', 'Could not verify the branch. The period lock did not open.'))));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              context,
+              'تعذر التحقق من الفرع. لم يُفتح قفل الفترة.',
+              'Could not verify the branch. The period lock did not open.',
+            ),
+          ),
+        ),
+      );
       return;
     }
     final branch = assigned != null
@@ -229,19 +286,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
         : await showDialog<Map<String, dynamic>>(
             context: context,
             builder: (ctx) => SimpleDialog(
-              title: Text(tr(ctx, 'اختر الفرع المراد قفل فترته', 'Choose a branch for the posting lock')),
+              title: Text(
+                tr(
+                  ctx,
+                  'اختر الفرع المراد قفل فترته',
+                  'Choose a branch for the posting lock',
+                ),
+              ),
               children: [
                 for (final candidate in choices)
-                  SimpleDialogOption(onPressed: () => Navigator.pop(ctx, candidate), child: Text(candidate['name'].toString())),
+                  SimpleDialogOption(
+                    onPressed: () => Navigator.pop(ctx, candidate),
+                    child: Text(candidate['name'].toString()),
+                  ),
               ],
             ),
           );
     if (branch == null || !mounted) return;
     final id = int.tryParse(branch['id'].toString());
     if (id == null) return;
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => FiscalClosingScreen(branchId: id, branchName: branch['name'].toString()),
-    ));
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => FiscalClosingScreen(
+          branchId: id,
+          branchName: branch['name'].toString(),
+        ),
+      ),
+    );
   }
 
   Future<void> _openBankReconciliation() async {
@@ -254,32 +325,118 @@ class _DashboardScreenState extends State<DashboardScreen> {
       branch = await showDialog<int>(
         context: context,
         builder: (ctx) => SimpleDialog(
-          title: Text(tr(ctx, 'اختر فرعاً للمطابقة البنكية', 'Choose a branch for bank reconciliation')),
+          title: Text(
+            tr(
+              ctx,
+              'اختر فرعاً للمطابقة البنكية',
+              'Choose a branch for bank reconciliation',
+            ),
+          ),
           children: [
             for (final choice in _branches)
               SimpleDialogOption(
-                onPressed: () => Navigator.pop(ctx, int.tryParse(choice['id'].toString())),
+                onPressed: () =>
+                    Navigator.pop(ctx, int.tryParse(choice['id'].toString())),
                 child: Text(choice['name'].toString()),
               ),
           ],
         ),
       );
     } else if (branch == null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context,
-          'حسابك غير مرتبط بفرع للمطابقة البنكية.', 'Your account does not have a branch for bank reconciliation.'))));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              context,
+              'حسابك غير مرتبط بفرع للمطابقة البنكية.',
+              'Your account does not have a branch for bank reconciliation.',
+            ),
+          ),
+        ),
+      );
     }
     if (!mounted || branch == null) return;
     final chosenBranch = branch;
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => BankReconciliationScreen(branchId: chosenBranch)));
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => BankReconciliationScreen(branchId: chosenBranch),
+      ),
+    );
   }
 
-  int get _effectiveBranchId =>
-      _selectedBranchId ??
-      ApiClient.instance.activeBranchId ??
-      (_branches.isNotEmpty ? int.parse(_branches.first['id'].toString()) : 1);
+  static int? _id(Object? value) =>
+      value == null ? null : int.tryParse('$value');
+
+  Map<int, String> get _activeBranchChoices => {
+        for (final branch in _branches)
+          if (_id(branch['id']) != null &&
+              branch['is_active'] != false &&
+              branch['is_active'] != 0)
+            _id(branch['id'])!: branch['name'].toString(),
+      };
+
+  Future<void> _openScoped(Widget Function(int branchId) build) async {
+    final api = ApiClient.instance;
+    final assigned = api.activeBranchId;
+    final global = api.isSuperAdmin ||
+        (api.currentUser?['role'] == 'finance_manager' && assigned == null);
+    final choices = _activeBranchChoices;
+    int? branch = global ? _selectedBranchId : assigned;
+    if (global && !choices.containsKey(branch)) {
+      branch = choices.isEmpty
+          ? null
+          : await showDialog<int>(
+              context: context,
+              builder: (dialog) => SimpleDialog(
+                title: Text(
+                  tr(
+                    dialog,
+                    'اختار فرع للمهمة',
+                    'Choose a branch for this task',
+                  ),
+                ),
+                children: [
+                  for (final choice in choices.entries)
+                    SimpleDialogOption(
+                      onPressed: () => Navigator.pop(dialog, choice.key),
+                      child: Text(choice.value),
+                    ),
+                ],
+              ),
+            );
+      if (!mounted || (branch == null && choices.isNotEmpty)) return;
+    }
+    if (branch == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              tr(
+                context,
+                'ما في فرع متاح للمهمة دي.',
+                'No branch is available for this task.',
+              ),
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    final id = branch;
+    if (mounted) {
+      await Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => build(id)));
+    }
+  }
 
   String get _effectiveBranchName {
-    if (_selectedBranchId == null) return 'جميع الأفرع (الإدارة العليا)';
+    if (_selectedBranchId == null) {
+      final api = ApiClient.instance;
+      return api.isSuperAdmin || api.currentUser?['role'] == 'finance_manager'
+          ? tr(context, 'جميع الأفرع', 'All branches')
+          : tr(context, 'ما في فرع محدد', 'No branch assigned');
+    }
     final found = _branches
         .where((b) => int.tryParse(b['id'].toString()) == _selectedBranchId)
         .toList();
@@ -291,7 +448,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<_DashboardSection> _sections(ApiClient api) => [
         _DashboardSection(
           title: tr(context, 'الشؤون الأكاديمية', 'Academics'),
-          subtitle: tr(context, 'الطلاب والحضور والجداول', 'Students, attendance and schedules'),
+          subtitle: tr(
+            context,
+            'الطلاب والحضور والجداول',
+            'Students, attendance and schedules',
+          ),
           icon: Icons.school_outlined,
           background: ReviewPalette.of(context).academicBg,
           foreground: ReviewPalette.of(context).academicFg,
@@ -299,6 +460,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             if (api.hasPermission('branches.manage'))
               _DashboardService(
                 icon: Icons.apartment_outlined,
+                group: _AcademicGroup.tools,
                 title: tr(context, 'إدارة الأفرع', 'Branches'),
                 onPressed: () async {
                   await Navigator.of(context).push(
@@ -314,10 +476,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     api.hasPermission('courses.manage')))
               _DashboardService(
                 icon: Icons.account_tree_outlined,
+                group: _AcademicGroup.setup,
                 title: tr(context, 'الإعداد الأكاديمي', 'Academic setup'),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => AcademicSetupScreen(branchId: _effectiveBranchId),
-                )),
+                subtitle: tr(context, 'المراحل والفصول والإسناد',
+                    'Stages, sections and assignments'),
+                onPressed: () =>
+                    _openScoped((id) => AcademicSetupScreen(branchId: id)),
               ),
             if (api.hasPermission('setup.manage') ||
                 api.hasPermission('courses.manage') ||
@@ -326,157 +490,235 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 api.hasPermission('students.admit'))
               _DashboardService(
                 icon: Icons.class_outlined,
-                title: tr(context, 'الصفوف والمواد الدراسية', 'Grades and subjects'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        GradesSubjectsScreen(branchId: _effectiveBranchId),
-                  ),
+                group: _AcademicGroup.legacy,
+                title: tr(
+                  context,
+                  'الصفوف والمواد الدراسية',
+                  'Grades and subjects',
                 ),
+                onPressed: () =>
+                    _openScoped((id) => GradesSubjectsScreen(branchId: id)),
               ),
             if (api.hasPermission('students.admit'))
               _DashboardService(
                 icon: Icons.person_add_outlined,
+                group: _AcademicGroup.admissions,
                 title: tr(context, 'بوابة القبول والتسجيل', 'Admissions'),
                 onPressed: () async {
-                  await Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => AdmissionsScreen(
-                        branchId: _effectiveBranchId,
-                        branches: _branches,
-                      ),
-                    ),
+                  await _openScoped(
+                    (id) => AdmissionsScreen(branchId: id, branches: _branches),
                   );
                   _loadStudents();
                 },
               ),
-            if (api.currentUser?['role'] == 'academic_supervisor' && api.hasPermission('attendance.manage'))
+            if (api.currentUser?['role'] == 'academic_supervisor' &&
+                api.hasPermission('attendance.manage'))
               _DashboardService(
                 icon: Icons.fact_check_outlined,
-                title: tr(context, 'فصول التحضير المكلّف بيها', 'Assigned attendance registers'),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AttendanceDutiesScreen())),
+                group: _AcademicGroup.daily,
+                title: tr(
+                  context,
+                  'فصول التحضير المكلّف بيها',
+                  'Assigned attendance registers',
+                ),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const AttendanceDutiesScreen(),
+                  ),
+                ),
               ),
             if (api.hasPermission('timetable.manage') ||
-                (api.hasPermission('attendance.manage') && ['super_admin', 'branch_director', 'vice_principal'].contains(api.currentUser?['role'])))
+                (api.hasPermission('attendance.manage') &&
+                    [
+                      'super_admin',
+                      'branch_director',
+                      'vice_principal',
+                    ].contains(api.currentUser?['role'])))
               _DashboardService(
                 icon: Icons.calendar_month_outlined,
-                title: tr(context, 'الجدول والحضور', 'Class timetable and attendance'),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => AdminAcademicScheduleScreen(initialBranch: _selectedBranchId),
-                )),
+                group: _AcademicGroup.daily,
+                title: tr(
+                  context,
+                  'الجدول والحضور',
+                  'Class timetable and attendance',
+                ),
+                onPressed: () => _openScoped(
+                  (id) => AdminAcademicScheduleScreen(initialBranch: id),
+                ),
               ),
-            if (api.hasPermission('timetable.manage') && ['super_admin','branch_director','vice_principal','academic_supervisor'].contains(api.currentUser?['role']))
+            if (api.hasPermission('timetable.manage') &&
+                [
+                  'super_admin',
+                  'branch_director',
+                  'vice_principal',
+                  'academic_supervisor',
+                ].contains(api.currentUser?['role']))
               _DashboardService(
                 icon: Icons.swap_horiz,
-                title: tr(context, 'سجل تغطية وتبديل الحصص', 'Cover and swap register'),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => TeacherCoverScreen(staff: true, initialBranch: _selectedBranchId))),
+                group: _AcademicGroup.daily,
+                title: tr(
+                  context,
+                  'سجل تغطية وتبديل الحصص',
+                  'Cover and swap register',
+                ),
+                onPressed: () => _openScoped(
+                  (id) => TeacherCoverScreen(staff: true, initialBranch: id),
+                ),
               ),
             if (api.hasPermission('attendance.manage'))
               _DashboardService(
                 icon: Icons.fact_check_outlined,
-                title: tr(context, 'الحضور اليومي (السابق)', 'Daily attendance (legacy)'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        AttendanceScreen(branchId: _selectedBranchId),
-                  ),
+                group: _AcademicGroup.legacy,
+                title: tr(
+                  context,
+                  'الحضور اليومي (السابق)',
+                  'Daily attendance (legacy)',
                 ),
+                onPressed: () =>
+                    _openScoped((id) => AttendanceScreen(branchId: id)),
               ),
             if (api.hasPermission('timetable.manage'))
               _DashboardService(
                 icon: Icons.schedule_outlined,
-                title: tr(context, 'جداول الصفوف القديمة', 'Legacy timetables'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        TimetableScreen(branchId: _effectiveBranchId),
-                  ),
+                group: _AcademicGroup.legacy,
+                title: tr(
+                  context,
+                  'جداول الصفوف القديمة',
+                  'Legacy timetables',
                 ),
+                onPressed: () =>
+                    _openScoped((id) => TimetableScreen(branchId: id)),
               ),
-            if (api.hasPermission('exams.manage') && ['super_admin', 'branch_director', 'academic_supervisor', 'exam_office'].contains(api.currentUser?['role']))
+            if (api.hasPermission('exams.manage') &&
+                [
+                  'super_admin',
+                  'branch_director',
+                  'academic_supervisor',
+                  'exam_office',
+                ].contains(api.currentUser?['role']))
               _DashboardService(
                 icon: Icons.fact_check_outlined,
-                title: tr(context, 'دورات الامتحانات والنتائج', 'Exam rounds and results'),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ExamRoundsScreen(initialBranch: _selectedBranchId))),
+                group: _AcademicGroup.exams,
+                title: tr(
+                  context,
+                  'دورات الامتحانات والنتائج',
+                  'Exam rounds and results',
+                ),
+                onPressed: () => _openScoped(
+                  (id) => ExamRoundsScreen(initialBranch: id),
+                ),
               ),
             if (api.hasPermission('exams.manage') ||
                 api.hasPermission('exams.print'))
               _DashboardService(
                 icon: Icons.assignment_turned_in_outlined,
-                title: tr(context, 'الامتحانات والشهادات', 'Exams and certificates'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => ExamsScreen(branchId: _effectiveBranchId),
-                  ),
+                group: _AcademicGroup.exams,
+                title: tr(
+                  context,
+                  'الامتحانات والشهادات',
+                  'Exams and certificates',
                 ),
+                onPressed: () => _openScoped((id) => ExamsScreen(branchId: id)),
               ),
-            if (api.hasAddonFeature('courses') && api.hasPermission('courses.manage') && ['super_admin', 'academic_supervisor'].contains(api.currentUser?['role']))
+            if (api.hasAddonFeature('courses') &&
+                api.hasPermission('courses.manage') &&
+                [
+                  'super_admin',
+                  'academic_supervisor',
+                ].contains(api.currentUser?['role']))
               _DashboardService(
                 icon: Icons.history_edu_outlined,
-                title: tr(context, 'سجل نشر الدروس والواجبات', 'Classroom publication log'),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ClassroomLogScreen(branch: _effectiveBranchId))),
+                group: _AcademicGroup.learning,
+                title: tr(
+                  context,
+                  'سجل نشر الدروس والواجبات',
+                  'Classroom publication log',
+                ),
+                onPressed: () =>
+                    _openScoped((id) => ClassroomLogScreen(branch: id)),
               ),
             if (api.hasAddonFeature('courses') &&
                 api.hasPermission('courses.manage'))
               _DashboardService(
                 icon: Icons.menu_book_outlined,
-                title: tr(context, 'المواد والمقررات والواجبات', 'Courses and assignments'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => CoursesScreen(branchId: _effectiveBranchId),
-                  ),
+                group: _AcademicGroup.legacy,
+                title: tr(
+                  context,
+                  'المواد والمقررات والواجبات',
+                  'Courses and assignments',
                 ),
+                onPressed: () =>
+                    _openScoped((id) => CoursesScreen(branchId: id)),
               ),
             if (api.hasAddonFeature('behavior') &&
                 api.hasPermission('behavior.manage'))
               _DashboardService(
                 icon: Icons.star_outline,
-                title: tr(context, 'السلوك والواتساب', 'Behavior and WhatsApp'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => BehaviorScreen(branchId: _selectedBranchId),
-                  ),
+                group: _AcademicGroup.daily,
+                title: tr(
+                  context,
+                  'السلوك والواتساب',
+                  'Behavior and WhatsApp',
                 ),
+                onPressed: () =>
+                    _openScoped((id) => BehaviorScreen(branchId: id)),
               ),
             if (api.hasAddonFeature('question_bank') &&
                 api.hasPermission('questions.manage'))
               _DashboardService(
                 icon: Icons.quiz_outlined,
+                group: _AcademicGroup.tools,
                 title: tr(context, 'بنك الأسئلة', 'Question bank'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        QuestionBankScreen(branchId: _effectiveBranchId),
-                  ),
-                ),
+                onPressed: () =>
+                    _openScoped((id) => QuestionBankScreen(branchId: id)),
               ),
             if (api.hasAddonFeature('ai_assistant') &&
                 api.hasPermission('ai.use'))
               _DashboardService(
                 icon: Icons.auto_awesome_outlined,
-                title: tr(context, 'المساعد التعليمي (AI)', 'Teaching assistant (AI)'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        AiAssistantScreen(branchId: _effectiveBranchId),
-                  ),
+                group: _AcademicGroup.tools,
+                title: tr(
+                  context,
+                  'المساعد التعليمي (AI)',
+                  'Teaching assistant (AI)',
                 ),
+                onPressed: () =>
+                    _openScoped((id) => AiAssistantScreen(branchId: id)),
               ),
           ],
           showStudents: api.hasPermission('students.view'),
+          academic: true,
         ),
         _DashboardSection(
-          title: tr(context, 'المالية والأقساط', 'Finance and installments'),
-          subtitle: tr(context, 'الفواتير والمطابقة البنكية', 'Invoices and bank reconciliation'),
+          title: tr(
+            context,
+            'المالية والأقساط',
+            'Finance and installments',
+          ),
+          subtitle: tr(
+            context,
+            'الفواتير والمطابقة البنكية',
+            'Invoices and bank reconciliation',
+          ),
           icon: Icons.account_balance_outlined,
           background: ReviewPalette.of(context).financeBg,
-          foreground: ReviewPalette.of(context).dark ? ReviewPalette.of(context).financeFg : const Color(0xFF674A19),
+          foreground: ReviewPalette.of(context).dark
+              ? ReviewPalette.of(context).financeFg
+              : const Color(0xFF674A19),
           services: [
             if (api.hasPermission('invoices.view'))
               _DashboardService(
                 icon: Icons.receipt_long_outlined,
-                title: tr(context, 'الفواتير والأقساط', 'Invoices and installments'),
-                subtitle: tr(context, 'عرض الفواتير وحالة الأقساط', 'View invoices and payment status'),
+                title: tr(
+                  context,
+                  'الفواتير والأقساط',
+                  'Invoices and installments',
+                ),
+                subtitle: tr(
+                  context,
+                  'عرض الفواتير وحالة الأقساط',
+                  'View invoices and payment status',
+                ),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => InvoicesScreen(branchId: _selectedBranchId),
@@ -486,15 +728,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
             if (api.hasPermission('payments.reconcile'))
               _DashboardService(
                 icon: Icons.account_balance_wallet_outlined,
-                title: tr(context, 'المطابقة البنكية', 'Bank reconciliation'),
-                subtitle: tr(context, 'مراجعة إشعارات بنكك ومطابقتها', 'Review and match Bankak notices'),
+                title: tr(
+                  context,
+                  'المطابقة البنكية',
+                  'Bank reconciliation',
+                ),
+                subtitle: tr(
+                  context,
+                  'مراجعة إشعارات بنكك ومطابقتها',
+                  'Review and match Bankak notices',
+                ),
                 onPressed: _openBankReconciliation,
               ),
             if (api.hasPermission('reports.view'))
               _DashboardService(
                 icon: Icons.analytics_outlined,
                 title: tr(context, 'التقارير لأصحاب الشأن', 'Reports'),
-                subtitle: tr(context, 'التحصيل والمبالغ المتبقية، والتقارير الأخرى', 'Collections, balances and other reports'),
+                subtitle: tr(
+                  context,
+                  'التحصيل والمبالغ المتبقية، والتقارير الأخرى',
+                  'Collections, balances and other reports',
+                ),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => ReportsScreen(branchId: _selectedBranchId),
@@ -504,19 +758,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
             if (api.hasPermission('fees.manage'))
               _DashboardService(
                 icon: Icons.payments_outlined,
-                title: tr(context, 'هياكل الرسوم والخصومات', 'Fee structures and discounts'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        FeeStructuresScreen(branchId: _effectiveBranchId),
-                  ),
+                title: tr(
+                  context,
+                  'هياكل الرسوم والخصومات',
+                  'Fee structures and discounts',
                 ),
+                onPressed: () =>
+                    _openScoped((id) => FeeStructuresScreen(branchId: id)),
               ),
             if (api.hasPermission('fees.manage') ||
                 api.hasPermission('setup.manage'))
               _DashboardService(
                 icon: Icons.tune_outlined,
-                title: tr(context, 'الإعدادات المالية والرواتب', 'Finance and payroll settings'),
+                title: tr(
+                  context,
+                  'الإعدادات المالية والرواتب',
+                  'Finance and payroll settings',
+                ),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => FinancialSettingsScreen(
@@ -525,10 +783,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ),
               ),
-            if (api.hasPermission('fiscal.close') && ['finance_manager', 'super_admin'].contains(api.currentUser?['role']))
+            if (api.hasPermission('fiscal.close') &&
+                [
+                  'finance_manager',
+                  'super_admin',
+                ].contains(api.currentUser?['role']))
               _DashboardService(
                 icon: Icons.lock_clock_outlined,
-                title: tr(context, 'قفل فترة الترحيل', 'Posting period lock'),
+                title: tr(
+                  context,
+                  'قفل فترة الترحيل',
+                  'Posting period lock',
+                ),
                 onPressed: _openFiscalLockScreen,
               ),
             if (api.hasPermission('reports.view') ||
@@ -549,49 +815,55 @@ class _DashboardScreenState extends State<DashboardScreen> {
           title: tr(context, 'الموارد البشرية', 'Human resources'),
           subtitle: tr(context, 'الموظفون والرواتب', 'Staff and payroll'),
           icon: Icons.badge_outlined,
-          background: ReviewPalette.of(context).dark ? ReviewPalette.of(context).financeBg : const Color(0xFFF5EBDD),
-          foreground: ReviewPalette.of(context).dark ? ReviewPalette.of(context).financeFg : const Color(0xFF674520),
+          background: ReviewPalette.of(context).dark
+              ? ReviewPalette.of(context).financeBg
+              : const Color(0xFFF5EBDD),
+          foreground: ReviewPalette.of(context).dark
+              ? ReviewPalette.of(context).financeFg
+              : const Color(0xFF674520),
           services: [
             if (api.hasAddonFeature('hr_payroll') &&
                 api.hasPermission('hr.attendance'))
               _DashboardService(
                 icon: Icons.qr_code_scanner_outlined,
-                title: tr(context, 'حضور الموظفين بالباركود', 'Staff barcode attendance'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        StaffAttendanceScreen(branchId: _selectedBranchId),
-                  ),
+                title: tr(
+                  context,
+                  'حضور الموظفين بالباركود',
+                  'Staff barcode attendance',
+                ),
+                onPressed: () => _openScoped(
+                  (id) => StaffAttendanceScreen(branchId: id),
                 ),
               ),
             if (api.hasAddonFeature('hr_payroll') &&
                 api.hasPermission('hr.manage'))
               _DashboardService(
                 icon: Icons.badge_outlined,
-                title: tr(context, 'الموظفون والعقود', 'Employees and contracts'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        EmployeesScreen(branchId: _effectiveBranchId),
-                  ),
+                title: tr(
+                  context,
+                  'الموظفون والعقود',
+                  'Employees and contracts',
                 ),
+                onPressed: () =>
+                    _openScoped((id) => EmployeesScreen(branchId: id)),
               ),
             if (api.hasAddonFeature('hr_payroll') &&
                 api.hasPermission('payroll.manage'))
               _DashboardService(
                 icon: Icons.calculate_outlined,
                 title: tr(context, 'مسيرات الرواتب', 'Payroll runs'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => PayrollScreen(branchId: _effectiveBranchId),
-                  ),
-                ),
+                onPressed: () =>
+                    _openScoped((id) => PayrollScreen(branchId: id)),
               ),
           ],
         ),
         _DashboardSection(
           title: tr(context, 'المخازن والخدمات', 'Inventory and services'),
-          subtitle: tr(context, 'المخازن والعهد والترحيل', 'Inventory, custody and transport'),
+          subtitle: tr(
+            context,
+            'المخازن والعهد والترحيل',
+            'Inventory, custody and transport',
+          ),
           icon: Icons.inventory_2_outlined,
           background: ReviewPalette.of(context).inventoryBg,
           foreground: ReviewPalette.of(context).inventoryFg,
@@ -600,25 +872,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 api.hasPermission('inventory.manage'))
               _DashboardService(
                 icon: Icons.inventory_2_outlined,
-                title: tr(context, 'المخازن والعهد', 'Inventory and custody'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        InventoryScreen(branchId: _selectedBranchId),
-                  ),
+                title: tr(
+                  context,
+                  'المخازن والعهد',
+                  'Inventory and custody',
                 ),
+                onPressed: () =>
+                    _openScoped((id) => InventoryScreen(branchId: id)),
               ),
             if (api.hasAddonFeature('transport') &&
                 api.hasPermission('transport.manage'))
               _DashboardService(
                 icon: Icons.directions_bus_outlined,
                 title: tr(context, 'خطوط الترحيل', 'Transport routes'),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        TransportScreen(branchId: _effectiveBranchId),
-                  ),
-                ),
+                onPressed: () =>
+                    _openScoped((id) => TransportScreen(branchId: id)),
               ),
           ],
         ),
@@ -638,11 +906,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(tr(context, 'الطلاب المسجلون (${students.length})', 'Registered students (${students.length})'),
-                  style: Theme.of(context).textTheme.titleMedium),
+              Text(
+                tr(
+                  context,
+                  'الطلاب المسجلون (${students.length})',
+                  'Registered students (${students.length})',
+                ),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
               const SizedBox(height: 12),
               if (students.isEmpty)
-                Text(tr(context, 'لا يوجد طلاب مسجلون في هذا النطاق بعد.', 'No students in this scope.')),
+                Text(
+                  tr(
+                    context,
+                    'لا يوجد طلاب مسجلون في هذا النطاق بعد.',
+                    'No students in this scope.',
+                  ),
+                ),
               for (final student in students.take(10)) ...[
                 _studentDetails(context, student),
                 Divider(color: ReviewPalette.of(context).borderPrimary),
@@ -658,8 +938,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final api = ApiClient.instance;
     final palette = ReviewPalette.of(context);
     final canManagePortal = api.hasPermission('students.admit');
+    final source = _id(student['branch_id']);
     final canTransfer =
-        api.hasPermission('students.transfer') && _branches.length > 1;
+        api.hasPermission('students.transfer') && source != null;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -669,131 +950,248 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
         const SizedBox(width: 10),
         Expanded(
-            child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('${student['full_name']} (${student['academic_code']})',
-                style: Theme.of(context).textTheme.titleMedium),
-            Text(
-                tr(context, '${student['branch_name'] ?? ''} • ${student['grade_level']} • خصم الإخوة: ${student['sibling_discount_percent']}%', '${student['branch_name'] ?? ''} • ${student['grade_level']} • Sibling discount: ${student['sibling_discount_percent']}%')),
-            Text(
-                tr(context, 'بوابة الطالب: ${student['student_portal_email'] ?? 'غير مفعّل'}', 'Student portal: ${student['student_portal_email'] ?? 'Not active'}')),
-            Text(
-                tr(context, 'ولي الأمر: ${student['guardian_portal_email'] ?? 'غير مفعّل'}', 'Guardian portal: ${student['guardian_portal_email'] ?? 'Not active'}')),
-            if (canManagePortal || canTransfer)
-              Wrap(spacing: 4, children: [
-                if (canManagePortal)
-                  IconButton(
-                    tooltip: tr(context, 'حسابات بوابة الأسرة والطالب', 'Family and student portal accounts'),
-                    icon: Icon(Icons.vpn_key_outlined,
-                        color: palette.academicFg),
-                    onPressed: () => _showStudentPortalDialog(student),
-                  ),
-                if (canTransfer)
-                  IconButton(
-                    tooltip: tr(context, 'نقل الطالب لفرع آخر', 'Transfer student to another branch'),
-                    icon: Icon(Icons.swap_horiz_rounded,
-                        color: palette.skyPrimary),
-                    onPressed: () => _transferStudent(student),
-                  ),
-              ]),
-          ],
-        )),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${student['full_name']} (${student['academic_code']})',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              Text(
+                tr(
+                  context,
+                  '${student['branch_name'] ?? ''} • ${student['grade_level']} • خصم الإخوة: ${student['sibling_discount_percent']}%',
+                  '${student['branch_name'] ?? ''} • ${student['grade_level']} • Sibling discount: ${student['sibling_discount_percent']}%',
+                ),
+              ),
+              Text(
+                tr(
+                  context,
+                  'بوابة الطالب: ${student['student_portal_email'] ?? 'غير مفعّل'}',
+                  'Student portal: ${student['student_portal_email'] ?? 'Not active'}',
+                ),
+              ),
+              Text(
+                tr(
+                  context,
+                  'ولي الأمر: ${student['guardian_portal_email'] ?? 'غير مفعّل'}',
+                  'Guardian portal: ${student['guardian_portal_email'] ?? 'Not active'}',
+                ),
+              ),
+              if (canManagePortal || canTransfer)
+                Wrap(
+                  spacing: 4,
+                  children: [
+                    if (canManagePortal)
+                      IconButton(
+                        tooltip: tr(
+                          context,
+                          'حسابات بوابة الأسرة والطالب',
+                          'Family and student portal accounts',
+                        ),
+                        icon: Icon(
+                          Icons.vpn_key_outlined,
+                          color: palette.academicFg,
+                        ),
+                        onPressed: () => _showStudentPortalDialog(student),
+                      ),
+                    if (canTransfer)
+                      IconButton(
+                        tooltip: tr(
+                          context,
+                          'نقل الطالب لفرع آخر',
+                          'Transfer student to another branch',
+                        ),
+                        icon: Icon(
+                          Icons.swap_horiz_rounded,
+                          color: palette.skyPrimary,
+                        ),
+                        onPressed: _openingTransfer
+                            ? null
+                            : () => _transferStudent(student),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        ),
       ],
     );
   }
 
   Future<void> _transferStudent(Map<String, dynamic> student) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final currentId = int.parse(student['branch_id'].toString());
-    final other = _branches.firstWhere(
-      (branch) => int.parse(branch['id'].toString()) != currentId,
-      orElse: () => _branches.first,
-    );
-    final targetId = int.parse(other['id'].toString());
-    if (targetId == currentId) return;
+    final id = _id(student['id']);
+    final source = _id(student['branch_id']);
+    if (id == null || source == null) return;
+    if (_openingTransfer) return;
+    setState(() => _openingTransfer = true);
+    final api = ApiClient.instance;
+    void note(String message) => ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
     try {
-      await ApiClient.instance
-          .transferStudent(int.parse(student['id'].toString()), targetId);
+      final plan = await api.fetchStudentTransferDestinations(id);
       if (!mounted) return;
-      messenger.showSnackBar(
-          SnackBar(content: Text('تم نقل الطالب إلى ${other['name']} بنجاح.')));
-      _loadStudents();
-    } catch (error) {
-      if (mounted) {
-        messenger.showSnackBar(SnackBar(content: Text(error.toString())));
+      final sourceRow = plan['source'] as Map?;
+      if (_id(plan['student_id']) != id || _id(sourceRow?['id']) != source) {
+        note('فرع الطالب اتغيّر. حدّث قائمة الطلاب وراجع الملف من جديد.');
+        await _loadStudents();
+        return;
       }
+      if (plan['requires_enrollment'] == true) {
+        note(
+          'الطالب عنده قيد سنوي. استخدم القيد والفصول في لوحة الويب عشان يفضل تاريخه محفوظ.',
+        );
+        return;
+      }
+      final options = plan['destinations'] as List? ?? const [];
+      final destinations = <int, String>{
+        for (final row in options.whereType<Map>())
+          if (_id(row['id']) != null &&
+              _id(row['id']) != source &&
+              row['name'] is String)
+            _id(row['id'])!: row['name'] as String,
+      };
+      final sourceName = sourceRow?['name'];
+      if (sourceName is! String || destinations.isEmpty) {
+        note('ما في فرع آخر متاح للنقل.');
+        return;
+      }
+      final chosen = await showDialog<int>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => StudentTransferDialog(
+          student: '${plan['full_name']} (${plan['academic_code']})',
+          source: sourceName,
+          destinations: destinations,
+          transfer: (target) =>
+              api.transferStudent(id, target, expectedSourceBranchId: source),
+        ),
+      );
+      if (!mounted || chosen == null) return;
+      note('تم نقل الطالب إلى ${destinations[chosen]} بنجاح.');
+      await _loadStudents();
+    } catch (error) {
+      if (mounted) note(error.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _openingTransfer = false);
     }
   }
 
-  void _openSection(_DashboardSection section) {
+  void _openSection(_DashboardSection section) =>
+      _openTasks(section, section.title);
+
+  void _openTasks(
+    _DashboardSection section,
+    String title, {
+    _AcademicGroup? group,
+  }) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ReviewTheme(preferences: staffUiPreferences, lightTheme: AppTheme.light,
-          child: Builder(builder: (context) => _buildDepartment(context, section))),
+        builder: (_) => ReviewTheme(
+          preferences: staffUiPreferences,
+          lightTheme: AppTheme.light,
+          child: Builder(
+            builder: (context) =>
+                _buildDepartment(context, section, title, group),
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildDepartment(BuildContext context, _DashboardSection section) {
-    final palette = ReviewPalette.of(context);
+  Widget _buildDepartment(
+    BuildContext context,
+    _DashboardSection section,
+    String title,
+    _AcademicGroup? group,
+  ) {
+    final services = [
+      ...section.services,
+      if (section.showStudents)
+        _DashboardService(
+          group: _AcademicGroup.admissions,
+          icon: Icons.people_outline,
+          title: tr(context, 'سجل الطلاب', 'Student register'),
+          subtitle: tr(
+            context,
+            'الملفات وحسابات البوابة والنقل',
+            'Records, portal accounts and transfer',
+          ),
+          onPressed: () => _openTasks(
+            section,
+            tr(context, 'سجل الطلاب', 'Student register'),
+            group: _AcademicGroup.students,
+          ),
+        ),
+    ];
+    Widget serviceCard(_DashboardService service) => TaskCard(
+          icon: service.icon,
+          title: service.title,
+          subtitle: service.subtitle,
+          onTap: service.onPressed,
+          accent: section.foreground,
+          tint: section.background,
+        );
+    final entries = <Widget>[];
+    if (section.academic && group == null) {
+      for (final category in _AcademicGroup.categories) {
+        final visible = services.where((s) => s.group == category).toList();
+        if (visible.isEmpty) continue;
+        if (category == _AcademicGroup.setup) {
+          entries.add(serviceCard(visible.single));
+        } else {
+          final entry = category.label(context);
+          entries.add(
+            TaskCard(
+              icon: category.icon,
+              title: entry,
+              subtitle: category.description(context),
+              accent: section.foreground,
+              tint: section.background,
+              onTap: visible.length == 1 && category != _AcademicGroup.legacy
+                  ? visible.single.onPressed
+                  : () => _openTasks(section, entry, group: category),
+            ),
+          );
+        }
+      }
+    } else if (group != _AcademicGroup.students) {
+      entries.addAll(
+        services
+            .where((s) => group == null || s.group == group)
+            .map(serviceCard),
+      );
+    }
     return Scaffold(
-      appBar: AppBar(title: Text(section.title)),
+      appBar: AppBar(title: Text(title)),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           _DashboardBranch(name: _effectiveBranchName),
-          const SizedBox(height: 20),
-          Text(tr(context, 'خدمات القسم', 'Services'), style: _heading(context)),
-          const SizedBox(height: 12),
-          for (final service in section.services) ...[
-            Card(
-              margin: EdgeInsets.zero,
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: service.onPressed,
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Row(
-                    children: [
-                      _DashboardIcon(
-                        icon: service.icon,
-                        background: palette.dark ? palette.scheme.surfaceContainerHighest : section.background,
-                        foreground: palette.dark ? palette.scheme.onSurface : section.foreground,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(service.title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-                            if (service.subtitle != null) Text(service.subtitle!),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Icon(Icons.arrow_forward_ios_rounded, size: 15, color: palette.skyPrimary),
-                    ],
-                  ),
-                ),
-              ),
+          const SizedBox(height: 16),
+          if (group == _AcademicGroup.students)
+            _studentList(context)
+          else ...[
+            Text(
+              tr(context, 'خدمات القسم', 'Services'),
+              style: _heading(context),
             ),
             const SizedBox(height: 10),
+            TaskCardGrid(children: entries),
           ],
-          if (section.showStudents) _studentList(context),
         ],
       ),
     );
   }
 
-  TextStyle? _heading(BuildContext context) => Theme.of(context)
-      .textTheme
-      .titleLarge
-      ?.copyWith(
-        color: Theme.of(context).brightness == Brightness.dark
-            ? Theme.of(context).colorScheme.onSurface : ReviewPalette.of(context).forestPrimary,
-        fontWeight: FontWeight.w800,
-      );
+  TextStyle? _heading(BuildContext context) =>
+      Theme.of(context).textTheme.titleLarge?.copyWith(
+            color: Theme.of(context).brightness == Brightness.dark
+                ? Theme.of(context).colorScheme.onSurface
+                : ReviewPalette.of(context).forestPrimary,
+            fontWeight: FontWeight.w800,
+          );
 
   Future<void> _accountAction(String action) async {
     final api = ApiClient.instance;
@@ -853,14 +1251,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) => ReviewTheme(
-    preferences: staffUiPreferences, lightTheme: AppTheme.light,
-    child: Builder(builder: _buildDashboard),
-  );
+        preferences: staffUiPreferences,
+        lightTheme: AppTheme.light,
+        child: Builder(builder: _buildDashboard),
+      );
 
   Widget _buildDashboard(BuildContext context) {
     final api = ApiClient.instance;
     final institutionName = api.institution?['name']?.toString().trim();
-    final isGlobalScope = api.isSuperAdmin || api.activeBranchId == null;
+    final isGlobalScope = api.isSuperAdmin ||
+        (api.currentUser?['role'] == 'finance_manager' &&
+            api.activeBranchId == null);
     final sections = _sections(api);
 
     return Scaffold(
@@ -899,16 +1300,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
             icon: const Icon(Icons.menu_rounded),
             onSelected: _accountAction,
             itemBuilder: (_) => [
-              PopupMenuItem(value: 'account', child: Text(tr(context, 'حساب الموظف', 'Staff account'))),
+              PopupMenuItem(
+                value: 'account',
+                child: Text(tr(context, 'حساب الموظف', 'Staff account')),
+              ),
               PopupMenuItem(
                 value: 'password',
-                child: Text(tr(context, 'تغيير كلمة المرور', 'Change password')),
+                child: Text(
+                  tr(context, 'تغيير كلمة المرور', 'Change password'),
+                ),
               ),
               PopupMenuItem(
                 value: 'preferences',
-                child: Text(tr(context, 'اللغة والمظهر', 'Language and appearance')),
+                child: Text(
+                  tr(context, 'اللغة والمظهر', 'Language and appearance'),
+                ),
               ),
-              PopupMenuItem(value: 'logout', child: Text(tr(context, 'تسجيل الخروج', 'Sign out'))),
+              PopupMenuItem(
+                value: 'logout',
+                child: Text(tr(context, 'تسجيل الخروج', 'Sign out')),
+              ),
             ],
           ),
         ],
@@ -925,7 +1336,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         Text(
                           _error!,
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: Theme.of(context).colorScheme.error),
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         FilledButton.icon(
@@ -945,143 +1358,90 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     children: [
                       _DashboardBranch(
                         name: _effectiveBranchName,
-                        selector: isGlobalScope && _branches.isNotEmpty
-                            ? DropdownButton<int>(
-                                value: _branches.any((branch) =>
-                                        int.tryParse(branch['id'].toString()) ==
-                                        _selectedBranchId)
-                                    ? _selectedBranchId
-                                    : null,
-                                hint: Text(_effectiveBranchName),
-                                isExpanded: true,
-                                underline: const SizedBox.shrink(),
-                                icon: const Icon(Icons.expand_more_rounded),
-                                items: [
-                                  DropdownMenuItem<int>(
-                                    child: Text(tr(context, 'جميع الأفرع (الإدارة العليا)', 'All branches (administration)')),
-                                  ),
-                                  ..._branches.map(
-                                    (branch) => DropdownMenuItem<int>(
-                                      value: int.parse(branch['id'].toString()),
-                                      child: Text(
-                                        branch['name'].toString(),
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
+                        selector:
+                            isGlobalScope && _activeBranchChoices.isNotEmpty
+                                ? DropdownButton<int>(
+                                    value: _activeBranchChoices
+                                            .containsKey(_selectedBranchId)
+                                        ? _selectedBranchId
+                                        : null,
+                                    hint: Text(_effectiveBranchName),
+                                    isExpanded: true,
+                                    underline: const SizedBox.shrink(),
+                                    icon: const Icon(Icons.expand_more_rounded),
+                                    items: [
+                                      DropdownMenuItem<int>(
+                                        child: Text(
+                                          tr(
+                                            context,
+                                            'جميع الأفرع (الإدارة العليا)',
+                                            'All branches (administration)',
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                  ),
-                                ],
-                                onChanged: (id) {
-                                  if (id == _selectedBranchId) return;
-                                  setState(() => _selectedBranchId = id);
-                                  _liveStudents.value = [];
-                                  _loadStudents();
-                                },
-                              )
-                            : null,
+                                      ..._activeBranchChoices.entries.map(
+                                        (branch) => DropdownMenuItem<int>(
+                                          value: branch.key,
+                                          child: Text(
+                                            branch.value,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                    onChanged: (id) {
+                                      if (id == _selectedBranchId) return;
+                                      setState(() => _selectedBranchId = id);
+                                      _liveStudents.value = [];
+                                      _loadStudents();
+                                    },
+                                  )
+                                : null,
                       ),
                       if (_branches.isEmpty &&
                           api.hasPermission('branches.manage'))
                         Padding(
                           padding: const EdgeInsets.only(top: 12),
                           child: Text(
-                            tr(context, 'الخطوة التالية: إضافة الفرع الأول للمدرسة من قسم الشؤون الأكاديمية.', 'Add the first branch from Academics.'),
+                            tr(
+                              context,
+                              'الخطوة التالية: إضافة الفرع الأول للمدرسة من قسم الشؤون الأكاديمية.',
+                              'Add the first branch from Academics.',
+                            ),
                           ),
                         ),
                       const SizedBox(height: 20),
-                      Text(tr(context, 'الأقسام', 'Departments'), style: _heading(context)),
+                      Text(
+                        tr(context, 'الأقسام', 'Departments'),
+                        style: _heading(context),
+                      ),
                       const SizedBox(height: 12),
                       if (sections.isEmpty)
-                        Text(tr(context, 'لا توجد أقسام متاحة لهذا الحساب.', 'No departments are available for this account.')),
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          final columns = constraints.maxWidth >= 900
-                              ? 4
-                              : constraints.maxWidth < 270 ||
-                                      MediaQuery.textScalerOf(context)
-                                              .scale(16) >
-                                          22
-                                  ? 1
-                                  : 2;
-                          const gap = 10.0;
-                          final width =
-                              (constraints.maxWidth - (columns - 1) * gap) /
-                                  columns;
-                          return Wrap(
-                            spacing: gap,
-                            runSpacing: gap,
-                            children: [
-                              for (final section in sections)
-                                SizedBox(
-                                  width: width,
-                                  child: _departmentCard(context, section),
-                                ),
-                            ],
-                          );
-                        },
+                        Text(
+                          tr(
+                            context,
+                            'لا توجد أقسام متاحة لهذا الحساب.',
+                            'No departments are available for this account.',
+                          ),
+                        ),
+                      TaskCardGrid(
+                        children: [
+                          for (final section in sections)
+                            TaskCard(
+                              icon: section.icon,
+                              title: section.title,
+                              subtitle: section.subtitle,
+                              accent: section.foreground,
+                              tint: section.background,
+                              onTap: () => _openSection(section),
+                            ),
+                        ],
                       ),
                     ],
                   ),
                 ),
     );
-  }
-
-  Widget _departmentCard(BuildContext context, _DashboardSection section) {
-    final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
-    final colors = theme.colorScheme;
-    final ink = dark ? colors.onSurface : section.foreground;
-    final background = dark
-        ? Color.alphaBlend(section.foreground.withValues(alpha: .30), colors.surfaceContainerHigh)
-        : section.background;
-    return Card(
-        color: background,
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => _openSection(section),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 132),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _DashboardIcon(
-                        icon: section.icon,
-                        foreground: ink,
-                        background: dark ? colors.surface : ReviewPalette.of(context).surface,
-                      ),
-                      Icon(
-                        Icons.arrow_forward_ios_rounded,
-                        size: 15,
-                        color: ink,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    section.title,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 15,
-                      color: ink,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    section.subtitle,
-                    style: TextStyle(fontSize: 12, color: ink),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
   }
 }
 
@@ -1107,7 +1467,7 @@ class _DashboardBranch extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(tr(context, 'الفرع النشط', 'Current branch')),
+                    Text(tr(context, 'نطاق العمل', 'Working scope')),
                     if (selector != null)
                       selector!
                     else
@@ -1152,6 +1512,7 @@ class _DashboardSection {
     required this.foreground,
     required this.services,
     this.showStudents = false,
+    this.academic = false,
   });
   final String title;
   final String subtitle;
@@ -1159,7 +1520,7 @@ class _DashboardSection {
   final Color background;
   final Color foreground;
   final List<_DashboardService> services;
-  final bool showStudents;
+  final bool showStudents, academic;
 }
 
 class _DashboardService {
@@ -1167,10 +1528,98 @@ class _DashboardService {
     required this.icon,
     required this.title,
     this.subtitle,
+    this.group,
     required this.onPressed,
   });
   final IconData icon;
   final String title;
   final String? subtitle;
   final VoidCallback onPressed;
+  final _AcademicGroup? group;
+}
+
+enum _AcademicGroup {
+  setup,
+  daily,
+  admissions,
+  learning,
+  exams,
+  tools,
+  legacy,
+  students;
+
+  static const categories = [
+    daily,
+    setup,
+    admissions,
+    learning,
+    exams,
+    tools,
+    legacy,
+  ];
+
+  IconData get icon => switch (this) {
+        setup => Icons.account_tree_outlined,
+        daily => Icons.calendar_month_outlined,
+        admissions => Icons.person_add_outlined,
+        learning => Icons.menu_book_outlined,
+        exams => Icons.fact_check_outlined,
+        tools => Icons.tune_outlined,
+        legacy => Icons.history_outlined,
+        students => Icons.people_outline,
+      };
+
+  String label(BuildContext context) => switch (this) {
+        setup => tr(context, 'الإعداد الأكاديمي', 'Academic setup'),
+        daily => tr(context, 'الجدول والحضور', 'Timetable and attendance'),
+        admissions => tr(context, 'القبول والقيد', 'Admissions and enrollment'),
+        learning => tr(context, 'الدروس والواجبات', 'Lessons and homework'),
+        exams => tr(context, 'الامتحانات والنتائج', 'Exams and results'),
+        tools => tr(context, 'المراجع والأدوات', 'Reference and tools'),
+        legacy => tr(context, 'السجلات السابقة', 'Legacy records'),
+        students => tr(context, 'سجل الطلاب', 'Student register'),
+      };
+
+  String description(BuildContext context) => switch (this) {
+        setup => tr(
+            context,
+            'المراحل والفصول والإسناد',
+            'Stages, sections and assignments',
+          ),
+        daily => tr(
+            context,
+            'جدول الحصص والتحضير والتغطية',
+            'Timetables, attendance and cover',
+          ),
+        admissions => tr(
+            context,
+            'التسجيل وملفات الطلاب والنقل',
+            'Admissions, student records and transfer',
+          ),
+        learning => tr(
+            context,
+            'سجل نشر المعلّمين للإشراف',
+            'Teacher publication log',
+          ),
+        exams => tr(
+            context,
+            'الدورات والرصد والشهادات',
+            'Rounds, results, and certificates',
+          ),
+        tools => tr(
+            context,
+            'الأفرع وبنك الأسئلة والأدوات',
+            'Branches, question bank and tools',
+          ),
+        legacy => tr(
+            context,
+            'الشاشات القديمة منفصلة عن المسار الحالي',
+            'Older tools, separate from current workflows',
+          ),
+        students => tr(
+            context,
+            'ملفات الطلاب والنقل',
+            'Student records and transfer',
+          ),
+      };
 }
