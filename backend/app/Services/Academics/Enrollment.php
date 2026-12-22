@@ -158,23 +158,35 @@ final class Enrollment
         return CarbonImmutable::parse($date)->addDay()->toDateString();
     }
 
+    public function activationStatus(int $branch, ?object $year, bool $hasSection): array
+    {
+        $today = self::today();
+        $reason = match (true) {
+            $year === null => 'جهّز السنة الدراسية أول.',
+            $year->state !== 'draft' => 'التفعيل متاح للسنة تحت التجهيز فقط.',
+            $year->starts_on > $today || $year->ends_on < $today => 'فعّل السنة من تاريخ بدايتها ولحد تاريخ نهايتها، بعد تجهيزها.',
+            ! $hasSection => 'جهّز فصل واحد على الأقل قبل تفعيل السنة.',
+            default => null,
+        };
+        $oldId = DB::table('academic_active_years')->where('branch_id', $branch)->value('branch_year_id');
+        if ($reason === null && $oldId) {
+            $old = $this->branchYear($branch, $oldId);
+            if ($year->starts_on <= $old->ends_on) {
+                $reason = 'السنة الجديدة ما ممكن تتداخل مع السنة الحالية في نفس الفرع.';
+            }
+        }
+
+        return ['eligible' => $reason === null, 'reason' => $reason, 'active_year_id' => $oldId];
+    }
+
     public function activate(int $branch, int $id): int
     {
         $year = $this->branchYear($branch, $id);
-        $today = self::today();
-        if ($year->state !== 'draft' || $year->starts_on > $today || $year->ends_on < $today) {
-            $this->fail('فعّل السنة من تاريخ بدايتها ولحد تاريخ نهايتها، بعد تجهيزها.');
+        $review = $this->activationStatus($branch, $year, DB::table('academic_sections')->where(['branch_year_id' => $id, 'archived' => false])->exists());
+        if (! $review['eligible']) {
+            $this->fail($review['reason']);
         }
-        if (! DB::table('academic_sections')->where(['branch_year_id' => $id, 'archived' => false])->exists()) {
-            $this->fail('جهّز فصل واحد على الأقل قبل تفعيل السنة.');
-        }
-        $oldId = DB::table('academic_active_years')->where('branch_id', $branch)->value('branch_year_id');
-        if ($oldId) {
-            $old = $this->branchYear($branch, $oldId);
-            if ($year->starts_on <= $old->ends_on) {
-                $this->fail('السنة الجديدة ما ممكن تتداخل مع السنة الحالية في نفس الفرع.');
-            }
-        }
+        $oldId = $review['active_year_id'];
         $plans = DB::table('academic_placements as p')->join('academic_enrollments as e', 'e.id', '=', 'p.enrollment_id')
             ->join('academic_sections as s', 's.id', '=', 'p.section_id')->where(['s.branch_year_id' => $id, 'p.state' => 'planned'])
             ->orderBy('p.id')->get(['p.*', 'e.student_id']);
@@ -194,6 +206,7 @@ final class Enrollment
             $this->setCurrent($plan->student_id, $plan->id, $section);
         }
         if ($oldId) {
+            $old = $this->branchYear($branch, $oldId);
             $left = DB::table('academic_current_placements as c')->join('academic_placements as p', 'p.id', '=', 'c.placement_id')
                 ->join('academic_sections as s', 's.id', '=', 'p.section_id')->where('s.branch_year_id', $oldId)->get(['p.id', 'p.starts_on']);
             foreach ($left as $current) {
@@ -218,7 +231,22 @@ final class Enrollment
         return DB::table('academic_teaching_assignments as a')->join('employees as e', 'e.id', '=', 'a.employee_id')
             ->join('academic_grade_subjects as gs', 'gs.id', '=', 'a.grade_subject_id')->join('academic_subjects as m', 'm.id', '=', 'gs.subject_id')
             ->where('a.section_id', $sectionId)->orderBy('m.name')->orderByDesc('a.starts_on')
-            ->select(['a.*', 'e.full_name', 'm.name as subject']);
+            ->select(['a.*', 'e.full_name', 'm.name as subject'])
+            ->selectSub($this->linkedTeacherLogin()->limit(1), 'has_teacher_login');
+    }
+
+    private function linkedTeacherLogin(): Builder
+    {
+        return DB::table('users as u')->selectRaw('1')->whereColumn('u.employee_id', 'e.id')
+            ->whereColumn('u.branch_id', 'e.branch_id')->where('u.role', 'teacher');
+    }
+
+    public function unlinkedAssignmentCount(int $year, string $today): int
+    {
+        return DB::table('academic_teaching_assignments as a')->join('academic_sections as s', 's.id', '=', 'a.section_id')
+            ->join('employees as e', 'e.id', '=', 'a.employee_id')
+            ->where(['s.branch_year_id' => $year, 's.archived' => false])->where('a.ends_before', '>', $today)
+            ->whereNotExists($this->linkedTeacherLogin())->count();
     }
 
     /** Exclusive end date means a replacement can start the day the predecessor stops. */
