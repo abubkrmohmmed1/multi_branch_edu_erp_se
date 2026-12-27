@@ -39,5 +39,6 @@ class ProductionBootstrapSeeder extends Seeder
                 'updated_at' => now(),
             ]
         );
+        app(\App\Services\StaffRoles::class)->syncFromPrimaryRole(true);
     }
 }

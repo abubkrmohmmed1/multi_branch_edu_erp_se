@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Services\AuditLogger;
 use App\Services\PermissionCatalog;
+use App\Services\StaffRoles;
 use App\Services\Portal\PortalUsername;
 use App\Services\StaffCredentials;
 use Illuminate\Http\JsonResponse;
@@ -92,7 +93,8 @@ class AuthController extends Controller
                 'branch_name' => $branch?->name,
                 'branch_currency' => $branch?->currency_code,
                 'must_change_password' => (bool) ($user->must_change_password ?? false),
-                'permissions' => PermissionCatalog::permissionsForRole($user->role),
+                'permissions' => PermissionCatalog::permissionsForUser($user),
+                'roles' => app(StaffRoles::class)->rolesForUser((int) $user->id),
             ],
             'institution' => [
                 'name' => $settings?->institution_name ?? 'المؤسسة التعليمية',
@@ -111,7 +113,7 @@ class AuthController extends Controller
         return [
             'id' => $user->id, 'name' => $user->name, 'email' => $user->email, 'role' => $user->role,
             'must_change_password' => StaffCredentials::resetRequired($user),
-            'permissions' => StaffCredentials::resetRequired($user) ? [] : PermissionCatalog::permissionsForRole($user->role),
+            'permissions' => StaffCredentials::resetRequired($user) ? [] : PermissionCatalog::permissionsForUser($user),
         ];
     }
 

@@ -381,7 +381,7 @@ class AdminDashboardController extends Controller
             return redirect('/admin/login');
         }
 
-        $perms = PermissionCatalog::permissionsForRole($user->role);
+        $perms = PermissionCatalog::permissionsForUser($user);
         if ($user->role !== 'super_admin' && !in_array('branches.manage', $perms, true)) {
             abort(403, 'غير مصرح لك بإنشاء أفرع جديدة.');
         }
@@ -875,7 +875,7 @@ class AdminDashboardController extends Controller
             return redirect('/admin/login');
         }
 
-        $perms = PermissionCatalog::permissionsForRole($user->role);
+        $perms = PermissionCatalog::permissionsForUser($user);
         if (!in_array($user->role, ['super_admin', 'finance_manager'], true) && !in_array('payments.reconcile', $perms, true)) {
             abort(403, 'غير مصرح لك باعتماد إشعارات الدفع.');
         }
@@ -953,7 +953,7 @@ class AdminDashboardController extends Controller
             return redirect('/admin/login');
         }
 
-        $perms = PermissionCatalog::permissionsForRole($user->role);
+        $perms = PermissionCatalog::permissionsForUser($user);
         if (!in_array($user->role, ['super_admin', 'finance_manager'], true) && !in_array('payments.reconcile', $perms, true)) {
             abort(403, 'غير مصرح لك برفض إشعارات الدفع.');
         }
@@ -1453,13 +1453,13 @@ class AdminDashboardController extends Controller
             ? (string) ($branches->firstWhere('id', $selectedBranchId)?->name ?? "فرع #{$selectedBranchId}")
             : 'جميع الأفرع';
 
-        $perms = PermissionCatalog::permissionsForRole($user->role);
+        $perms = PermissionCatalog::permissionsForUser($user);
         $addons = PermissionCatalog::addonFeatures();
 
         return array_merge([
             'adminUser' => $user,
             'permissions' => $perms,
-            'navVisibility' => $this->navVisibility($perms, $addons) + ['academic_enrollment' => count(array_filter($this->academicAccess($user))) > 0, 'academic_schedule' => app(AcademicSchedule::class)->canAdmin($user), 'academic_results' => app(ExamRounds::class)->canManage($user), 'supervisor_sections' => app(\App\Services\Academics\SupervisorScope::class)->canAssign($user), 'academic_learning' => app(LearningClassroom::class)->canLog($user), 'academic_cover' => app(TeacherCover::class)->canAdmin($user), 'attendance_duty' => $user->role === 'academic_supervisor' && in_array('attendance.manage', $perms, true)],
+            'navVisibility' => $this->navVisibility($perms, $addons) + ['staff_roles' => $isGlobal || app(\App\Services\StaffRoles::class)->canAssign($user, $selectedBranchId ?? ($user->branch_id !== null ? (int) $user->branch_id : null), 'exam_office'), 'academic_enrollment' => count(array_filter($this->academicAccess($user))) > 0, 'academic_schedule' => app(AcademicSchedule::class)->canAdmin($user), 'academic_results' => app(ExamRounds::class)->canManage($user), 'supervisor_sections' => app(\App\Services\Academics\SupervisorScope::class)->canAssign($user), 'academic_learning' => app(LearningClassroom::class)->canLog($user), 'academic_cover' => app(TeacherCover::class)->canAdmin($user), 'attendance_duty' => $user->role === 'academic_supervisor' && in_array('attendance.manage', $perms, true)],
             'roleMeta' => $this->roleMeta($user->role),
             'isGlobal' => $isGlobal,
             'switcherBranches' => $branches,
@@ -1491,7 +1491,7 @@ class AdminDashboardController extends Controller
     private function denyUnlessSection(object $user, string $section): ?RedirectResponse
     {
         PermissionCatalog::ensureDefaultsSeeded();
-        $perms = PermissionCatalog::permissionsForRole($user->role);
+        $perms = PermissionCatalog::permissionsForUser($user);
         $addons = PermissionCatalog::addonFeatures();
         $vis = $this->navVisibility($perms, $addons);
 
@@ -1655,7 +1655,7 @@ class AdminDashboardController extends Controller
             return redirect('/admin/login');
         }
 
-        $perms = PermissionCatalog::permissionsForRole($user->role);
+        $perms = PermissionCatalog::permissionsForUser($user);
         if (!in_array('reports.view', $perms, true) && !in_array('setup.manage', $perms, true)) {
             return redirect('/admin')->with('error_msg', 'ليست لديك صلاحية عرض سجل المراجعة والتدقيق.');
         }

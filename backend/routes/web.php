@@ -7,6 +7,7 @@ use App\Http\Controllers\Academics\ClassroomLearningController;
 use App\Http\Controllers\Academics\TeacherToolsController;
 use App\Http\Controllers\Academics\TeacherCoverController;
 use App\Http\Controllers\Web\AdminDashboardController;
+use App\Http\Controllers\Web\AdminStaffRolesController;
 use App\Http\Controllers\Web\DemoWorkspaceController;
 use App\Http\Controllers\Web\ProviderConsoleController;
 use App\Http\Controllers\Web\SetupWizardWebController;
@@ -202,5 +203,8 @@ Route::prefix('admin')->middleware([StaffWebAccess::class, 'audit.mutation'])->g
     Route::get('/institution', [AdminDashboardController::class, 'institution']);
     Route::get('/institution/invoice-print-contact', [AdminDashboardController::class, 'invoicePrintContact'])->name('admin.invoice-print-contact');
     Route::post('/institution/invoice-print-contact', [AdminDashboardController::class, 'updateInvoicePrintContact'])->name('admin.invoice-print-contact.store');
+    Route::get('/staff-roles', [AdminStaffRolesController::class, 'index'])->name('admin.staff-roles.index');
+    Route::post('/staff-roles/assign', [AdminStaffRolesController::class, 'assign'])->name('admin.staff-roles.assign');
+    Route::post('/staff-roles/{assignment}/revoke', [AdminStaffRolesController::class, 'revoke'])->whereNumber('assignment')->name('admin.staff-roles.revoke');
     Route::post('/roles/{code}', [AdminDashboardController::class, 'updateRole']);
 });

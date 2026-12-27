@@ -260,7 +260,7 @@ class PermissionCatalog
                 'display_name_ar' => 'مكتب الامتحانات',
                 'display_name_en' => 'Exam Office',
                 'scope' => 'branch',
-                'permissions' => ['branches.view', 'exams.print', 'exams.results_publish', 'reports.view'],
+                'permissions' => ['branches.view', 'students.view', 'exams.print', 'exams.results_publish', 'reports.view'],
             ],
             [
                 'code' => 'storekeeper',
@@ -331,6 +331,12 @@ class PermissionCatalog
         });
 
         return $rolesMap[$roleCode] ?? [];
+    }
+
+    /** صلاحيات الحساب = دوره الأساسي + كل الأدوار المسندة له. */
+    public static function permissionsForUser(object $user): array
+    {
+        return app(StaffRoles::class)->permissionsForUser($user);
     }
 
     public static function addonFeatures(): array

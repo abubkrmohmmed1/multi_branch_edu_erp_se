@@ -71,7 +71,7 @@ class BranchIsolationMiddleware
             'branch_id' => $limited ? null : $user->branch_id,
             'branch_name' => $branchName,
             'must_change_password' => (bool) ($user->must_change_password ?? false),
-            'permissions' => StaffCredentials::resetRequired($user) ? [] : PermissionCatalog::permissionsForRole($user->role),
+            'permissions' => StaffCredentials::resetRequired($user) ? [] : PermissionCatalog::permissionsForUser($user),
         ]);
 
         $request->attributes->set('authenticated_user_record', $user);

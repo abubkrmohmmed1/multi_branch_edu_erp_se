@@ -1133,5 +1133,6 @@ class ComprehensiveDemoSeeder extends Seeder
                 ]
             );
         }
+        app(\App\Services\StaffRoles::class)->syncFromPrimaryRole(true);
     }
 }

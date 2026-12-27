@@ -31,6 +31,21 @@ class ApiClient {
 
   bool get isSuperAdmin => currentUser?['role']?.toString() == 'super_admin';
 
+  /// كل أدوار الحساب: الدور الأساسي + الأدوار المسندة له في الفرع.
+  List<String> get roles {
+    final assigned =
+        List<String>.from(currentUser?['roles'] as List? ?? const []);
+    final primary = currentUser?['role']?.toString();
+    if (primary != null && primary.isNotEmpty && !assigned.contains(primary)) {
+      return [primary, ...assigned];
+    }
+    return assigned;
+  }
+
+  bool hasRole(String code) => roles.contains(code);
+
+  bool hasAnyRole(List<String> codes) => codes.any(roles.contains);
+
   bool hasPermission(String permission) {
     final perms = List<String>.from(currentUser?['permissions'] as List? ?? const []);
     return perms.contains(permission);
