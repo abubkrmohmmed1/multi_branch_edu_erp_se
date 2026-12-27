@@ -305,6 +305,11 @@ class ApiClient {
   Future<Map<String, dynamic>> fetchExamRounds({int? branch, int? year, int? round, int? section, int page = 1}) => _fetchTeacher(Uri(path: '/academic-results', queryParameters: {
     if (branch != null) 'branch': '$branch', if (year != null) 'year': '$year', if (round != null) 'round': '$round', if (section != null) 'section': '$section', 'page': '$page',
   }).toString());
+  Future<Map<String, dynamic>> fetchExamRoundStudents(int round, int section) => _fetchTeacher('/academic-results/rounds/$round/sections/$section/students');
+  Future<Map<String, dynamic>> fetchSupervisorSections({int? branch, int? year}) => _fetchTeacher(Uri(path: '/supervisor-sections', queryParameters: {
+    if (branch != null) 'branch': '$branch', if (year != null) 'year': '$year',
+  }).toString());
+  Future<void> writeSupervisorSections(String path, Map<String, dynamic> payload) => _writeResult('/supervisor-sections$path', payload);
   Future<Map<String, dynamic>> fetchExamRoundReport(int round, int section) => _fetchTeacher('/academic-results/rounds/$round/sections/$section/report');
   Future<int> createExamRound(Map<String, dynamic> payload) async => (await _writeResult('/academic-results/rounds', payload))['round'] as int;
   Future<void> updateExamRound(int round, List<String> subjects, int revision) => _writeResult('/academic-results/rounds/$round/plan', {'subjects':subjects,'revision':revision});

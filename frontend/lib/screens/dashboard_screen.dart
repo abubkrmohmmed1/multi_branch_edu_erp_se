@@ -12,6 +12,7 @@ import 'admissions_screen.dart';
 import 'academic_setup_screen.dart';
 import 'admin_academic_schedule_screen.dart';
 import 'academic_results_screen.dart';
+import 'supervisor_sections_screen.dart';
 import 'classroom_staff_screen.dart';
 import 'teacher_cover_screen.dart';
 import 'teacher_schedule_screen.dart';
@@ -589,13 +590,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 onPressed: () =>
                     _openScoped((id) => TimetableScreen(branchId: id)),
               ),
-            if (api.hasPermission('exams.manage') &&
-                [
-                  'super_admin',
-                  'branch_director',
-                  'academic_supervisor',
-                  'exam_office',
-                ].contains(api.currentUser?['role']))
+            if (['super_admin', 'vice_principal']
+                .contains(api.currentUser?['role']))
+              _DashboardService(
+                icon: Icons.supervisor_account_outlined,
+                group: _AcademicGroup.exams,
+                title: tr(context, 'فصول المشرفين', 'Supervisor sections'),
+                subtitle: tr(context, 'حدد الفصول المسندة لكل مشرف',
+                    'Choose the sections each supervisor follows'),
+                onPressed: () => _openScoped(
+                  (id) => SupervisorSectionsScreen(initialBranch: id),
+                ),
+              ),
+            if ((api.hasPermission('exams.manage') &&
+                    [
+                      'super_admin',
+                      'branch_director',
+                      'academic_supervisor',
+                      'exam_office',
+                    ].contains(api.currentUser?['role'])) ||
+                (api.hasPermission('exams.results_publish') &&
+                    api.currentUser?['role'] == 'exam_office'))
               _DashboardService(
                 icon: Icons.fact_check_outlined,
                 group: _AcademicGroup.exams,

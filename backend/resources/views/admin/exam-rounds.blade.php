@@ -31,22 +31,28 @@
     </section>
     @if(session('teacher_notice'))<p class="notice" role="status">{{ session('teacher_notice') }}</p>@endif
     @if($errors->any())<ul class="errors" role="alert">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
+    @if($enforced && $problems !== [])<ul class="errors" role="alert">@foreach($problems as $problem)<li>{{ $problem }}</li>@endforeach</ul>@endif
+    @if($enforced && !$canPlan)<p class="notice">{{ $scoped ? 'بتشوف كشوف الفصول المسندة ليك بس.' : 'متابعة فقط. اعتماد الكشوف من مشرف الفصل.' }} إنشاء الدورة ونشر النتائج من مكتب الامتحانات.</p>@endif
     @if($round)
-        <div class="tool-grid">
+        @if($planned->isNotEmpty())<section class="card round-space" aria-label="طلاب ومواد الدورة"><h2>طلاب ومواد الدورة</h2>
+            <ul class="people">@foreach($planned->groupBy('section_id') as $sectionKey => $rows)<li><div><strong>{{ $rows->first()['grade'] }} · {{ $rows->first()['section'] }}</strong><p>{{ $rows->pluck('subject')->implode('، ') }}</p></div>
+                <a href="{{ route('admin.academic-results.students', ['round' => $round->id, 'section' => $sectionKey]) }}">قائمة الطلاب</a></li>@endforeach</ul>
+        </section>@endif
+        <div class="tool-grid round-space">
             <section class="card round-table"><h2>{{ $round->name }}</h2><p>{{ $round->period }} · <bdi>{{ $round->starts_on }}</bdi> إلى <bdi>{{ $round->ends_on }}</bdi></p>
                 <ul class="people" aria-label="كشوف المواد">@forelse($assessments as $a)
                     <li><div><strong>{{ $a->grade }} · {{ $a->section }} · {{ $a->subject }}</strong><p>{{ $a->title }} · {{ \App\Services\Academics\AcademicResults::STATES[$a->state] }}</p></div>
                         <a href="{{ route('admin.academic-results.sheet', ['section' => $a->section_id, 'subject' => $a->grade_subject_id, 'assessment' => $a->id]) }}" aria-label="فتح كشف {{ $a->grade }} {{ $a->section }}، {{ $a->subject }}">فتح الكشف</a></li>
                 @empty <li>لسه ما في كشوف للفصول المعروضة.</li> @endforelse</ul>{{ $assessments->links('pagination::simple-tailwind') }}
             </section>
-            <section class="card"><h2>نشر الدورة كاملة</h2>
+            <section class="card"><h2>{{ $canPlan ? 'نشر الدورة كاملة' : 'حالة الكشوف' }}</h2>
                 @if($round->published_at)
                     <p class="notice">النتائج منشورة للطلاب وأولياء الأمور المرتبطين بيهم. عدد الكشوف: {{ $totalPlanned }}.</p>
                     @if($section && $planned->contains('section_id', $section->id))
                         <a href="{{ route('admin.academic-results.report', ['round' => $round->id, 'section' => $section->id]) }}">فتح تقرير الفصل القابل للطباعة</a>
                     @else <p>اختار فصل من القائمة لعرض تقريره القابل للطباعة.</p>@endif
                 @else
-                    <p>الكشوف المعتمدة: {{ $approved }} من {{ $totalPlanned }} في كل فصول الدورة. النشر ما بيتأثر بتصفية الفصل.</p>
+                    <p>الكشوف المعتمدة: {{ $approved }} من {{ $totalPlanned }} في {{ $scoped ? 'فصولك' : 'كل فصول الدورة. النشر ما بيتأثر بتصفية الفصل' }}.</p>
                     @if($pending->isNotEmpty())<details class="round-space"><summary>الكشوف المتبقية</summary><ul>@foreach($pending as $p)
                         <li>{{ $p['grade'] }} · {{ $p['section'] }} · {{ $p['subject'] }}: {{ \App\Services\Academics\AcademicResults::STATES[$p['state']] ?? 'لسه ما اتفتح كشف' }}</li>
                     @endforeach</ul></details>@endif
@@ -55,7 +61,7 @@
                             <input type="hidden" name="revision" value="{{ $round->revision }}"><label class="check-line"><input type="checkbox" required name="confirm" value="1"> جاهز أعرض كل كشوف الدورة للطلاب وأولياء أمورهم</label>
                             <button class="button primary">نشر نتائج الدورة كاملة</button>
                         </form>
-                    @else <p class="round-space">زر النشر بيفتح بعد اعتماد كل الكشوف المخطط ليها.</p>@endif
+                    @elseif($canPlan) <p class="round-space">زر النشر بيفتح بعد اعتماد كل الكشوف المخطط ليها.</p>@endif
                 @endif
             </section>
         </div>
@@ -77,7 +83,7 @@
                     <label>الفترة الدراسية<select name="period_id" required>@foreach($periods as $period)<option value="{{ $period->id }}">{{ $period->name }}</option>@endforeach</select></label>
                     <label>أول يوم<input name="starts_on" type="date" required value="{{ old('starts_on') }}"></label><label>آخر يوم<input name="ends_on" type="date" required value="{{ old('ends_on') }}"></label>
                 </div>
-                @include('admin.exam-round-subjects', ['selectChoices' => $choices, 'checkedSubjects' => []])
+                @include('admin.exam-round-subjects', ['selectChoices' => $choices, 'checkedSubjects' => $enforced ? $choices->pluck('key')->all() : []])
                 <button class="button primary">تجهيز الدورة</button>
             </form>
         </details>

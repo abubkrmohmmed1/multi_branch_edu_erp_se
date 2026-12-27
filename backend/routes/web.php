@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Academics\SupervisorSectionsController;
 use App\Http\Controllers\Academics\AcademicResultsController;
 use App\Http\Controllers\Academics\AcademicScheduleController;
 use App\Http\Controllers\Academics\ClassroomLearningController;
@@ -66,10 +67,18 @@ Route::prefix('admin')->middleware([StaffWebAccess::class, 'audit.mutation'])->g
         Route::post('/requests/{id}/{action}', [TeacherCoverController::class, 'decide'])->whereNumber('id')->whereIn('action', ['approve', 'cancel'])->name('decide');
     });
 
+    Route::prefix('/supervisor-sections')->name('admin.supervisor-sections.')->group(function () {
+        Route::get('/', [SupervisorSectionsController::class, 'index'])->name('index');
+        Route::post('/sections/{section}', [SupervisorSectionsController::class, 'assign'])->whereNumber('section')->name('assign');
+        Route::post('/sections/{section}/supervisors/{user}/remove', [SupervisorSectionsController::class, 'remove'])->whereNumber(['section', 'user'])->name('remove');
+        Route::post('/workflow', [SupervisorSectionsController::class, 'toggle'])->name('workflow');
+    });
+
     Route::prefix('/academic-results')->name('admin.academic-results.')->group(function () {
         Route::get('/', [AcademicResultsController::class, 'staffIndex'])->name('index');
         Route::post('/rounds', [AcademicResultsController::class, 'createRound'])->name('create');
         Route::get('/rounds/{round}/sections/{section}/report', [AcademicResultsController::class, 'report'])->whereNumber(['round', 'section'])->name('report');
+        Route::get('/rounds/{round}/sections/{section}/students', [AcademicResultsController::class, 'students'])->whereNumber(['round', 'section'])->name('students');
         Route::post('/rounds/{round}/plan', [AcademicResultsController::class, 'updatePlan'])->whereNumber('round')->name('plan');
         Route::post('/rounds/{round}/publish', [AcademicResultsController::class, 'publishRound'])->whereNumber('round')->name('publish');
         Route::get('/sections/{section}/subjects/{subject}/{assessment}', [AcademicResultsController::class, 'staffSheet'])->whereNumber(['section', 'subject', 'assessment'])->name('sheet');

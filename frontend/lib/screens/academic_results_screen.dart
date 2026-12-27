@@ -45,9 +45,16 @@ Widget _resultPage(String title, Future<Map<String, dynamic>> future,
               return const Center(child: CircularProgressIndicator());
             if (!snapshot.hasData)
               return Center(
-                  child: TextButton(
-                      onPressed: refresh,
-                      child: const Text('تعذر جلب الكشف. حاول تاني.')));
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                        '${snapshot.error}'.replaceFirst('Exception: ', ''),
+                        textAlign: TextAlign.center)),
+                TextButton(
+                    onPressed: refresh,
+                    child: const Text('تعذر جلب الكشف. حاول تاني.')),
+              ]));
             return ready(snapshot.requireData);
           },
         ),
@@ -373,6 +380,7 @@ class _ResultSheetScreenState extends State<ResultSheetScreen> {
         final editable =
             !widget.admin && a['state'] == 'draft' && data['writable'] == true;
         final review = widget.admin &&
+            data['canReview'] != false &&
             ['submitted', 'approved'].contains(a['state']) &&
             data['writable'] == true;
         return ListView(padding: const EdgeInsets.all(16), children: [
@@ -575,7 +583,9 @@ class _ExamRoundsScreenState extends State<ExamRoundsScreen> {
     final fields = await showDialog<Map<String, dynamic>>(
         context: context,
         builder: (_) => _RoundEditor(
-            periods: _rows(data['periods']), choices: _rows(data['choices'])));
+            periods: _rows(data['periods']),
+            choices: _rows(data['choices']),
+            selectAll: data['enforced'] == true));
     if (fields == null || !mounted) return;
     await _mutate(() async {
       _round = await ApiClient.instance.createExamRound(fields);
@@ -631,7 +641,9 @@ class _ExamRoundsScreenState extends State<ExamRoundsScreen> {
   Widget _filter(String label, int? selected,
           List<Map<String, dynamic>> choices, void Function(int?) change,
           {bool all = false}) =>
-      DropdownButtonFormField<int>(
+      Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 8),
+          child: DropdownButtonFormField<int>(
         key: ValueKey('$label-$selected'),
         initialValue: selected,
         isExpanded: true,
@@ -648,7 +660,7 @@ class _ExamRoundsScreenState extends State<ExamRoundsScreen> {
                     overflow: TextOverflow.ellipsis))
         ],
         onChanged: _busy ? null : change,
-      );
+      ));
 
   @override
   Widget build(BuildContext context) =>
@@ -664,6 +676,14 @@ class _ExamRoundsScreenState extends State<ExamRoundsScreen> {
         final pending = _rows(data['pending']);
         final total = data['totalPlanned'] as int? ?? 0;
         final published = round['published_at'] != null;
+        final enforced = data['enforced'] == true;
+        final canPlan = data['canPlan'] != false;
+        final planned = <int, List<Map<String, dynamic>>>{};
+        for (final row in _rows(data['planned'])) {
+          if (row['section_id'] is int && row['subject'] != null) {
+            planned.putIfAbsent(row['section_id'] as int, () => []).add(row);
+          }
+        }
         final selectedSection = _map(data['section'])['id'] as int?;
         final hasReport = selectedSection != null &&
             _rows(data['planned'])
@@ -711,13 +731,42 @@ class _ExamRoundsScreenState extends State<ExamRoundsScreen> {
                   child: const Text('تجهيز دورة امتحانات جديدة')),
             ],
           ])),
+          if (enforced && !canPlan)
+            Padding(
+                padding: const EdgeInsets.all(14),
+                child: Text(
+                    '${data['scoped'] == true ? 'بتشوف كشوف الفصول المسندة ليك بس.' : 'متابعة فقط. اعتماد الكشوف من مشرف الفصل.'} إنشاء الدورة ونشر النتائج من مكتب الامتحانات.')),
+          for (final problem in List<String>.from(
+              data['problems'] as List? ?? const []))
+            Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                child: Text(problem,
+                    style: TextStyle(
+                        color: Theme.of(context).colorScheme.error))),
+          if (planned.isNotEmpty)
+            _card(_column([
+              Text('طلاب ومواد الدورة',
+                  style: Theme.of(context).textTheme.titleLarge),
+              for (final entry in planned.entries)
+                ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                        '${entry.value.first['grade']} · ${entry.value.first['section']}'),
+                    subtitle: Text(
+                        entry.value.map((r) => '${r['subject']}').join('، ')),
+                    trailing: const Icon(Icons.people_outline),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => RoundStudentsScreen(
+                            round: round['id'] as int, section: entry.key)))),
+            ])),
           if (round.isEmpty)
             const Padding(
                 padding: EdgeInsets.all(14),
                 child: Text('لسه ما في دورة امتحانات في السنة المختارة.'))
           else ...[
             _card(_column([
-              Text('نشر الدورة كاملة',
+              Text(canPlan ? 'نشر الدورة كاملة' : 'حالة الكشوف',
                   style: Theme.of(context).textTheme.titleLarge),
               if (published) ...[
                 Text(
@@ -734,7 +783,7 @@ class _ExamRoundsScreenState extends State<ExamRoundsScreen> {
                   const Text('اختار فصل من القائمة عشان تفتح تقريره.'),
               ] else ...[
                 Text(
-                    'الكشوف المعتمدة: ${data['approved']} من $total. ده عدد كل فصول الدورة.'),
+                    'الكشوف المعتمدة: ${data['approved']} من $total. ${data['scoped'] == true ? 'ده عدد فصولك.' : 'ده عدد كل فصول الدورة.'}'),
                 if (pending.isNotEmpty)
                   ExpansionTile(
                       tilePadding: EdgeInsets.zero,
@@ -750,7 +799,8 @@ class _ExamRoundsScreenState extends State<ExamRoundsScreen> {
                   OutlinedButton(
                       onPressed: _busy ? null : () => _edit(data, round),
                       child: const Text('تعديل خطة الدورة')),
-                FilledButton(
+                if (canPlan)
+                  FilledButton(
                     onPressed: !_busy && data['canPublish'] == true
                         ? () => _publish(round, total)
                         : null,
@@ -795,7 +845,11 @@ class _ExamRoundsScreenState extends State<ExamRoundsScreen> {
 
 class _RoundEditor extends StatefulWidget {
   const _RoundEditor(
-      {required this.periods, required this.choices, this.planned});
+      {required this.periods,
+      required this.choices,
+      this.planned,
+      this.selectAll = false});
+  final bool selectAll;
   final List<Map<String, dynamic>> periods, choices;
   final List<Map<String, dynamic>>? planned;
   @override
@@ -805,7 +859,8 @@ class _RoundEditor extends StatefulWidget {
 class _RoundEditorState extends State<_RoundEditor> {
   final _name = TextEditingController();
   late final _chosen = {
-    for (final item in widget.planned ?? const <Map<String, dynamic>>[])
+    for (final item in widget.planned ??
+        (widget.selectAll ? widget.choices : const <Map<String, dynamic>>[]))
       '${item['key']}'
   };
   late final _locked = {
@@ -977,4 +1032,47 @@ class _RoundReportState extends State<_RoundReport> {
           () => setState(() {
                 _data = _load();
               }));
+}
+
+/// Read-only class list of one planned section: no guardian or contact data.
+class RoundStudentsScreen extends StatefulWidget {
+  const RoundStudentsScreen(
+      {super.key, required this.round, required this.section, this.load});
+  final int round, section;
+  final Future<Map<String, dynamic>> Function()? load;
+  @override
+  State<RoundStudentsScreen> createState() => _RoundStudentsScreenState();
+}
+
+class _RoundStudentsScreenState extends State<RoundStudentsScreen> {
+  late Future<Map<String, dynamic>> _future = _load();
+  Future<Map<String, dynamic>> _load() =>
+      widget.load?.call() ??
+      ApiClient.instance.fetchExamRoundStudents(widget.round, widget.section);
+
+  @override
+  Widget build(BuildContext context) =>
+      _resultPage('طلاب الفصل', _future, (data) {
+        final section = _map(data['section']);
+        final students = _rows(data['students']);
+        final subjects = List<String>.from(data['subjects'] as List? ?? []);
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          _card(_column([
+            Text('${section['grade']} · ${section['name']}',
+                style: Theme.of(context).textTheme.titleLarge),
+            Text('${_map(data['round'])['name']} · قراءة فقط'),
+            Text('المواد: ${subjects.join('، ')}'),
+            Text('عدد الطلاب: ${students.length}'),
+          ])),
+          if (students.isEmpty)
+            const ListTile(title: Text('ما في طلاب مقيدين في الفصل حالياً.')),
+          for (final student in students)
+            Card(
+                child: ListTile(
+                    title: Text('${student['full_name']}'),
+                    subtitle: Text('${student['academic_code']}'))),
+        ]);
+      }, () => setState(() {
+            _future = _load();
+          }));
 }

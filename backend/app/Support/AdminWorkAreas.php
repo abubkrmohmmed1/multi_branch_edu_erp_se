@@ -17,6 +17,7 @@ final class AdminWorkAreas
                 'academic_enrollment' => ['/admin/academic-enrollment?step=stages', 'القيد والفصول', 'الإعداد الأكاديمي والإسناد والقيد حسب صلاحيتك.'],
                 'academic_cover' => ['/admin/academic-cover', 'تغطية وتبديل الحصص', 'راجع طلبات التغطية والتبديل.'],
                 'attendance_duty' => ['/admin/attendance-duty', 'فصول التحضير المكلّف بيها', 'افتح الفصول المسندة ليك للتحضير.'],
+                'supervisor_sections' => ['/admin/supervisor-sections', 'فصول المشرفين', 'حدد الفصول المسندة لكل مشرف.'],
                 'academic_results' => ['/admin/academic-results', 'دورات الامتحانات والنتائج', 'افتح الدورات والنتائج حسب صلاحيتك.'],
                 'courses' => ['/admin/courses', 'المقررات والمحتوى', 'افتح أدوات المقررات والمحتوى المتاحة ليك.'],
             ]],
