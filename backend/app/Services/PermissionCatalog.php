@@ -152,6 +152,7 @@ class PermissionCatalog
         'timetable.manage',
         'exams.manage',
         'exams.print',
+        'exams.results_publish',
         'courses.manage',
         'behavior.manage',
         'questions.manage',
@@ -259,7 +260,7 @@ class PermissionCatalog
                 'display_name_ar' => 'مكتب الامتحانات',
                 'display_name_en' => 'Exam Office',
                 'scope' => 'branch',
-                'permissions' => ['branches.view', 'exams.print', 'reports.view'],
+                'permissions' => ['branches.view', 'exams.print', 'exams.results_publish', 'reports.view'],
             ],
             [
                 'code' => 'storekeeper',

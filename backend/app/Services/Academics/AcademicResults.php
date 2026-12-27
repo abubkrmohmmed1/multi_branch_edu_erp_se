@@ -68,9 +68,9 @@ final class AcademicResults
     {
         abort_unless($this->rounds->canManage($actor), 403);
         $pair = $this->scope->pair($section, $subject);
-        $this->rounds->authorize($actor, (int) $pair->branch_id);
+        $this->rounds->authorizeSection($actor, (int) $pair->branch_id, $section);
 
-        return $this->sheet($pair, $id);
+        return $this->sheet($pair, $id) + ['canReview' => $this->rounds->canReview($actor, (int) $pair->branch_id, $section)];
     }
 
     private function sheet(object $pair, int $id): array
@@ -166,6 +166,7 @@ final class AcademicResults
             abort_unless($this->rounds->canManage($actor), 403);
             $pair = $this->scope->pair($section, $subject);
             $this->rounds->authorize($actor, (int) $pair->branch_id);
+            abort_unless($this->rounds->canReview($actor, (int) $pair->branch_id, $section), 403);
             abort_unless($this->scope->writable($pair), 403, 'السنة دي مقفولة للتعديل.');
             $a = $this->selected($pair, $id);
             $rev = $this->revision($request, $a);

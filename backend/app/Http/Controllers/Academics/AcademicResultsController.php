@@ -109,6 +109,15 @@ final class AcademicResultsController extends Controller
         return $this->present($request, 'admin.exam-round-report', $rounds->report($this->actor($request), $round, $section, $published));
     }
 
+    public function students(Request $request, int $round, int $section, ExamRounds $rounds): Response
+    {
+        if (!$this->api($request) && !$request->session()->has('admin_user_id')) {
+            return redirect('/admin/login');
+        }
+
+        return $this->present($request, 'admin.exam-round-students', $rounds->students($this->actor($request), $round, $section));
+    }
+
     public function staffSheet(Request $request, int $section, int $subject, int $assessment): Response
     {
         if (!$this->api($request) && !$request->session()->has('admin_user_id')) {

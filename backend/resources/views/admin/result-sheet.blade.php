@@ -46,7 +46,7 @@
                 <input type="hidden" name="revision" value="{{ $assessment->revision }}"><button class="button">إرسال الكشف للمراجعة</button></form>
         </section>
     @endif
-    @if(!$teacher && $writable && in_array($assessment->state, ['submitted', 'approved'], true))
+    @if(!$teacher && ($canReview ?? false) && $writable && in_array($assessment->state, ['submitted', 'approved'], true))
         <div class="tool-grid" style="margin-top:14px">
             @if($assessment->state === 'submitted')<section class="card"><h2>اعتماد الكشف</h2><p>الاعتماد ما بنشر الدرجات. نشر الدورة كاملة خطوة منفصلة.</p>
                 <form action="{{ route('admin.academic-results.review', $scope + ['decision' => 'approve']) }}" method="post" class="stack">@csrf
