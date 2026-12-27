@@ -50,6 +50,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/auth/me', [AuthController::class, 'me'])->name('api.auth.me');
         Route::post('/auth/change-password', [AuthController::class, 'changePassword'])->middleware('throttle:auth-login')->name('api.auth.change-password');
         Route::post('/auth/logout', [AuthController::class, 'logout'])->name('api.auth.logout');
+        Route::post('/auth/active-role', [AuthController::class, 'activeRole'])->name('api.auth.active-role');
 
         Route::get('/teacher/workspace', [TeacherWorkspaceController::class, 'index'])->middleware('role:teacher')->name('api.teacher.workspace');
         Route::get('/teacher/sections/{section}/subjects/{subject}/students', [TeacherWorkspaceController::class, 'roster'])

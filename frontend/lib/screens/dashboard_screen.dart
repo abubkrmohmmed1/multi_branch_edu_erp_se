@@ -318,10 +318,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _openBankReconciliation() async {
     final api = ApiClient.instance;
-    final role = api.currentUser?['role'];
     final assigned = api.activeBranchId;
     int? branch = assigned;
-    if (branch == null && ['finance_manager', 'super_admin'].contains(role)) {
+    if (branch == null &&
+        api.hasAnyRole(const ['finance_manager', 'super_admin'])) {
       // Do not use the dashboard's default branch for bank work.
       branch = await showDialog<int>(
         context: context,
@@ -380,7 +380,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final api = ApiClient.instance;
     final assigned = api.activeBranchId;
     final global = api.isSuperAdmin ||
-        (api.currentUser?['role'] == 'finance_manager' && assigned == null);
+        (api.hasRole('finance_manager') && assigned == null);
     final choices = _activeBranchChoices;
     int? branch = global ? _selectedBranchId : assigned;
     if (global && !choices.containsKey(branch)) {
@@ -431,10 +431,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  String _roleLabel(String code) => switch (code) {
+        'super_admin' => 'مدير النظام',
+        'branch_director' => 'مدير الفرع',
+        'vice_principal' => 'الوكيل',
+        'finance_manager' => 'المدير المالي',
+        'accountant' => 'المحاسب',
+        'hr_officer' => 'الموارد البشرية',
+        'admissions' => 'القبول والتسجيل',
+        'academic_supervisor' => 'المشرف الأكاديمي',
+        'teacher' => 'المعلم',
+        'exam_office' => 'مكتب الامتحانات',
+        'storekeeper' => 'أمين المستودع',
+        _ => code,
+      };
+
   String get _effectiveBranchName {
     if (_selectedBranchId == null) {
       final api = ApiClient.instance;
-      return api.isSuperAdmin || api.currentUser?['role'] == 'finance_manager'
+      return api.isSuperAdmin || api.hasRole('finance_manager')
           ? tr(context, 'جميع الأفرع', 'All branches')
           : tr(context, 'ما في فرع محدد', 'No branch assigned');
     }
@@ -473,7 +488,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 },
               ),
             if (api.hasPermission('setup.manage') ||
-                (api.currentUser?['role'] == 'academic_supervisor' &&
+                (api.hasRole('academic_supervisor') &&
                     api.hasPermission('courses.manage')))
               _DashboardService(
                 icon: Icons.account_tree_outlined,
@@ -512,7 +527,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   _loadStudents();
                 },
               ),
-            if (api.currentUser?['role'] == 'academic_supervisor' &&
+            if (api.hasRole('academic_supervisor') &&
                 api.hasPermission('attendance.manage'))
               _DashboardService(
                 icon: Icons.fact_check_outlined,
@@ -530,11 +545,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             if (api.hasPermission('timetable.manage') ||
                 (api.hasPermission('attendance.manage') &&
-                    [
+                    api.hasAnyRole(const [
                       'super_admin',
                       'branch_director',
                       'vice_principal',
-                    ].contains(api.currentUser?['role'])))
+                    ])))
               _DashboardService(
                 icon: Icons.calendar_month_outlined,
                 group: _AcademicGroup.daily,
@@ -548,12 +563,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
               ),
             if (api.hasPermission('timetable.manage') &&
-                [
+                api.hasAnyRole(const [
                   'super_admin',
                   'branch_director',
                   'vice_principal',
                   'academic_supervisor',
-                ].contains(api.currentUser?['role']))
+                ]))
               _DashboardService(
                 icon: Icons.swap_horiz,
                 group: _AcademicGroup.daily,
@@ -590,8 +605,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 onPressed: () =>
                     _openScoped((id) => TimetableScreen(branchId: id)),
               ),
-            if (['super_admin', 'vice_principal']
-                .contains(api.currentUser?['role']))
+            if (api.hasAnyRole(const ['super_admin', 'vice_principal']))
               _DashboardService(
                 icon: Icons.supervisor_account_outlined,
                 group: _AcademicGroup.exams,
@@ -603,14 +617,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
               ),
             if ((api.hasPermission('exams.manage') &&
-                    [
-                      'super_admin',
-                      'branch_director',
-                      'academic_supervisor',
-                      'exam_office',
-                    ].contains(api.currentUser?['role'])) ||
+                    api.hasAnyRole(const ['super_admin', 'branch_director', 'academic_supervisor', 'exam_office'])) ||
                 (api.hasPermission('exams.results_publish') &&
-                    api.currentUser?['role'] == 'exam_office'))
+                    api.hasRole('exam_office')))
               _DashboardService(
                 icon: Icons.fact_check_outlined,
                 group: _AcademicGroup.exams,
@@ -637,10 +646,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             if (api.hasAddonFeature('courses') &&
                 api.hasPermission('courses.manage') &&
-                [
-                  'super_admin',
-                  'academic_supervisor',
-                ].contains(api.currentUser?['role']))
+                api.hasAnyRole(const ['super_admin', 'academic_supervisor']))
               _DashboardService(
                 icon: Icons.history_edu_outlined,
                 group: _AcademicGroup.learning,
@@ -799,10 +805,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
               ),
             if (api.hasPermission('fiscal.close') &&
-                [
-                  'finance_manager',
-                  'super_admin',
-                ].contains(api.currentUser?['role']))
+                api.hasAnyRole(const ['finance_manager', 'super_admin']))
               _DashboardService(
                 icon: Icons.lock_clock_outlined,
                 title: tr(
@@ -1227,7 +1230,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         );
       case 'account':
         final license = api.institution?['license'];
-        final roleTitle = switch (api.currentUser?['role']?.toString()) {
+        final roleTitle = switch (api.activeRole ??
+            api.currentUser?['role']?.toString()) {
           'super_admin' => 'لوحة الإدارة التنفيذية الشاملة',
           'branch_director' => 'مساحة عمل مدير الفرع',
           'vice_principal' => 'مساحة عمل الوكيل الإداري',
@@ -1245,13 +1249,43 @@ class _DashboardScreenState extends State<DashboardScreen> {
           context: context,
           builder: (context) => AlertDialog(
             title: Text(tr(context, 'حساب الموظف', 'Staff account')),
-            content: Text(
-              [
-                if (api.currentUser?['name'] case final String name) name,
-                roleTitle,
-                if (license is Map)
-                  'الباقة: ${license['plan_label_ar'] ?? 'مخصصة'}',
-              ].join('\n'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  [
+                    if (api.currentUser?['name'] case final String name) name,
+                    roleTitle,
+                    if (license is Map)
+                      'الباقة: ${license['plan_label_ar'] ?? 'مخصصة'}',
+                  ].join('\n'),
+                ),
+                if (api.roles.length > 1) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    tr(context, 'بدّل الواجهة الشغّالة', 'Switch active role'),
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final code in api.roles)
+                        ChoiceChip(
+                          label: Text(_roleLabel(code)),
+                          selected: api.activeRole == code,
+                          onSelected: (_) async {
+                            Navigator.pop(context);
+                            await api.switchRole(code);
+                            if (mounted) _loadInitial();
+                          },
+                        ),
+                    ],
+                  ),
+                ],
+              ],
             ),
             actions: [
               TextButton(
@@ -1275,7 +1309,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final api = ApiClient.instance;
     final institutionName = api.institution?['name']?.toString().trim();
     final isGlobalScope = api.isSuperAdmin ||
-        (api.currentUser?['role'] == 'finance_manager' &&
+        (api.hasRole('finance_manager') &&
             api.activeBranchId == null);
     final sections = _sections(api);
 

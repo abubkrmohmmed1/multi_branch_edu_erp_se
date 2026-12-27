@@ -288,7 +288,7 @@ class AdminDashboardController extends Controller
         if (!$user) {
             return redirect('/admin/login');
         }
-        if ($deny = $this->denyUnlessSection($user, 'branches')) {
+        if ($deny = $this->denyUnlessSection($request, $user, 'branches')) {
             return $deny;
         }
 
@@ -381,7 +381,8 @@ class AdminDashboardController extends Controller
             return redirect('/admin/login');
         }
 
-        $perms = PermissionCatalog::permissionsForRole($user->role);
+        $activeRole = app(\App\Services\StaffRoles::class)->activeRole($user, $request->session()->get('admin_active_role'));
+        $perms = PermissionCatalog::permissionsForRole($activeRole);
         if ($user->role !== 'super_admin' && !in_array('branches.manage', $perms, true)) {
             abort(403, 'غير مصرح لك بإنشاء أفرع جديدة.');
         }
@@ -424,7 +425,7 @@ class AdminDashboardController extends Controller
         if (!$user) {
             return redirect('/admin/login');
         }
-        if ($deny = $this->denyUnlessSection($user, 'finance')) {
+        if ($deny = $this->denyUnlessSection($request, $user, 'finance')) {
             return $deny;
         }
 
@@ -875,7 +876,8 @@ class AdminDashboardController extends Controller
             return redirect('/admin/login');
         }
 
-        $perms = PermissionCatalog::permissionsForRole($user->role);
+        $activeRole = app(\App\Services\StaffRoles::class)->activeRole($user, $request->session()->get('admin_active_role'));
+        $perms = PermissionCatalog::permissionsForRole($activeRole);
         if (!in_array($user->role, ['super_admin', 'finance_manager'], true) && !in_array('payments.reconcile', $perms, true)) {
             abort(403, 'غير مصرح لك باعتماد إشعارات الدفع.');
         }
@@ -953,7 +955,8 @@ class AdminDashboardController extends Controller
             return redirect('/admin/login');
         }
 
-        $perms = PermissionCatalog::permissionsForRole($user->role);
+        $activeRole = app(\App\Services\StaffRoles::class)->activeRole($user, $request->session()->get('admin_active_role'));
+        $perms = PermissionCatalog::permissionsForRole($activeRole);
         if (!in_array($user->role, ['super_admin', 'finance_manager'], true) && !in_array('payments.reconcile', $perms, true)) {
             abort(403, 'غير مصرح لك برفض إشعارات الدفع.');
         }
@@ -980,7 +983,7 @@ class AdminDashboardController extends Controller
         if (!$user) {
             return redirect('/admin/login');
         }
-        if ($deny = $this->denyUnlessSection($user, 'hr')) {
+        if ($deny = $this->denyUnlessSection($request, $user, 'hr')) {
             return $deny;
         }
 
@@ -1031,7 +1034,7 @@ class AdminDashboardController extends Controller
         if (!$user) {
             return redirect('/admin/login');
         }
-        if ($deny = $this->denyUnlessSection($user, 'courses')) {
+        if ($deny = $this->denyUnlessSection($request, $user, 'courses')) {
             return $deny;
         }
 
@@ -1110,7 +1113,7 @@ class AdminDashboardController extends Controller
         if (!$user) {
             return redirect('/admin/login');
         }
-        if ($deny = $this->denyUnlessSection($user, 'courses')) {
+        if ($deny = $this->denyUnlessSection($request, $user, 'courses')) {
             return $deny;
         }
         $addons = PermissionCatalog::addonFeatures();
@@ -1137,7 +1140,7 @@ class AdminDashboardController extends Controller
         if (!$user) {
             return redirect('/admin/login');
         }
-        if ($deny = $this->denyUnlessSection($user, 'reports')) {
+        if ($deny = $this->denyUnlessSection($request, $user, 'reports')) {
             return $deny;
         }
 
@@ -1262,13 +1265,75 @@ class AdminDashboardController extends Controller
         );
     }
 
+    public function staffRoles(Request $request): View|RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        PermissionCatalog::ensureDefaultsSeeded();
+
+        $roles = app(\App\Services\StaffRoles::class);
+        $isGlobal = $this->isGlobalScope($user);
+        $branches = DB::table('branches')
+            ->when(! $isGlobal && $user->branch_id !== null, fn ($q) => $q->where('id', $user->branch_id))
+            ->orderBy('id')
+            ->get(['id', 'name']);
+
+        $branchId = (int) ($request->input('branch_id') ?? $user->branch_id ?? ($branches->first()->id ?? 0));
+        $canAssign = $isGlobal || $roles->canAssign($user, $branchId ?: null, 'exam_office');
+        abort_unless($canAssign, 403, 'شاشة الأدوار متاحة للمدير العام أو مدير الفرع.');
+
+        $staff = DB::table('users')
+            ->when($branchId > 0, fn ($q) => $q->where('branch_id', $branchId))
+            ->whereNotIn('role', ['student', 'guardian'])
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'role', 'branch_id']);
+
+        $assignments = DB::table('staff_role_assignments as a')
+            ->join('users as u', 'u.id', '=', 'a.user_id')
+            ->leftJoin('branches as b', 'b.id', '=', 'a.branch_id')
+            ->whereNull('a.revoked_at')
+            ->when($branchId > 0, fn ($q) => $q->where('a.branch_id', $branchId))
+            ->orderByDesc('a.id')
+            ->get(['a.id', 'a.user_id', 'a.role_code', 'a.scope_type', 'a.branch_id', 'a.note', 'a.created_at', 'u.name as user_name', 'b.name as branch_name']);
+
+        $scopeLabels = [];
+        $scopeRows = DB::table('staff_role_assignment_scopes as s')
+            ->leftJoin('academic_stages as st', 'st.id', '=', 's.stage_id')
+            ->leftJoin('grade_levels as g', 'g.id', '=', 's.grade_id')
+            ->whereIn('s.assignment_id', $assignments->pluck('id')->all() ?: [0])
+            ->get(['s.assignment_id', 'st.name as stage_name', 'g.name as grade_name']);
+        foreach ($scopeRows as $row) {
+            $label = $row->stage_name ?? $row->grade_name;
+            if ($label !== null) {
+                $scopeLabels[(int) $row->assignment_id][] = (string) $label;
+            }
+        }
+
+        return view('admin.staff-roles', $this->viewData($request, $user, 'institution', [
+            'branches' => $branches,
+            'branchId' => $branchId,
+            'staff' => $staff,
+            'assignments' => $assignments,
+            'scopeLabels' => $scopeLabels,
+            'coverage' => $roles->coverage($branchId ?: null),
+            'roleOptions' => DB::table('erp_roles')->where('scope', '!=', 'portal')->orderBy('id')->get(['code', 'display_name_ar']),
+            'coreRoles' => \App\Services\StaffRoles::CORE_ROLES,
+            'scopeTypes' => \App\Services\StaffRoles::SCOPE_TYPES,
+            'stages' => DB::table('academic_stages')->orderBy('id')->get(['id', 'name']),
+            'grades' => DB::table('grade_levels')->orderBy('id')->limit(300)->get(['id', 'name']),
+            'canAssign' => $canAssign,
+        ]));
+    }
+
     public function institution(Request $request): View|RedirectResponse
     {
         $user = $this->resolveAdminUser($request);
         if (!$user) {
             return redirect('/admin/login');
         }
-        if ($deny = $this->denyUnlessSection($user, 'institution')) {
+        if ($deny = $this->denyUnlessSection($request, $user, 'institution')) {
             return $deny;
         }
 
@@ -1453,14 +1518,17 @@ class AdminDashboardController extends Controller
             ? (string) ($branches->firstWhere('id', $selectedBranchId)?->name ?? "فرع #{$selectedBranchId}")
             : 'جميع الأفرع';
 
-        $perms = PermissionCatalog::permissionsForRole($user->role);
+        $activeRole = app(\App\Services\StaffRoles::class)->activeRole($user, $request->session()->get('admin_active_role'));
+        $perms = PermissionCatalog::permissionsForRole($activeRole);
         $addons = PermissionCatalog::addonFeatures();
 
         return array_merge([
             'adminUser' => $user,
+            'activeRole' => $activeRole,
+            'switchableRoles' => app(\App\Services\StaffRoles::class)->switchableRoles($user),
             'permissions' => $perms,
-            'navVisibility' => $this->navVisibility($perms, $addons) + ['academic_enrollment' => count(array_filter($this->academicAccess($user))) > 0, 'academic_schedule' => app(AcademicSchedule::class)->canAdmin($user), 'academic_results' => app(ExamRounds::class)->canManage($user), 'supervisor_sections' => app(\App\Services\Academics\SupervisorScope::class)->canAssign($user), 'academic_learning' => app(LearningClassroom::class)->canLog($user), 'academic_cover' => app(TeacherCover::class)->canAdmin($user), 'attendance_duty' => $user->role === 'academic_supervisor' && in_array('attendance.manage', $perms, true)],
-            'roleMeta' => $this->roleMeta($user->role),
+            'navVisibility' => $this->navVisibility($perms, $addons) + ['staff_roles' => $isGlobal || app(\App\Services\StaffRoles::class)->canAssign($user, $selectedBranchId ?? ($user->branch_id !== null ? (int) $user->branch_id : null), 'exam_office'), 'academic_enrollment' => count(array_filter($this->academicAccess($user))) > 0, 'academic_schedule' => app(AcademicSchedule::class)->canAdmin($user), 'academic_results' => app(ExamRounds::class)->canManage($user), 'supervisor_sections' => app(\App\Services\Academics\SupervisorScope::class)->canAssign($user), 'academic_learning' => app(LearningClassroom::class)->canLog($user), 'academic_cover' => app(TeacherCover::class)->canAdmin($user), 'attendance_duty' => $user->role === 'academic_supervisor' && in_array('attendance.manage', $perms, true)],
+            'roleMeta' => $this->roleMeta($activeRole),
             'isGlobal' => $isGlobal,
             'switcherBranches' => $branches,
             'selectedBranchId' => $selectedBranchId,
@@ -1488,10 +1556,11 @@ class AdminDashboardController extends Controller
         ];
     }
 
-    private function denyUnlessSection(object $user, string $section): ?RedirectResponse
+    private function denyUnlessSection(Request $request, object $user, string $section): ?RedirectResponse
     {
         PermissionCatalog::ensureDefaultsSeeded();
-        $perms = PermissionCatalog::permissionsForRole($user->role);
+        $activeRole = app(\App\Services\StaffRoles::class)->activeRole($user, $request->session()->get('admin_active_role'));
+        $perms = PermissionCatalog::permissionsForRole($activeRole);
         $addons = PermissionCatalog::addonFeatures();
         $vis = $this->navVisibility($perms, $addons);
 
@@ -1500,6 +1569,32 @@ class AdminDashboardController extends Controller
         }
 
         return null;
+    }
+
+    /** تبديل الواجهة الشغّالة من غير تسجيل خروج. */
+    public function switchActiveRole(Request $request): RedirectResponse
+    {
+        $user = $this->resolveAdminUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        $data = $request->validate(['role' => ['required', 'string', 'max:48']]);
+        $roles = app(\App\Services\StaffRoles::class);
+        $held = array_keys($roles->switchableRoles($user));
+        if (! in_array($data['role'], $held, true)) {
+            return redirect()->back()->with('error_msg', 'الدور المطلوب غير مسند لهذا الحساب.');
+        }
+        $request->session()->put('admin_active_role', $data['role']);
+        AuditLogger::logAction($request, 'active_role_switched', 'user', (int) $user->id, [
+            'active_role' => $data['role'],
+        ], $user->branch_id !== null ? (int) $user->branch_id : null, [
+            'id' => (int) $user->id,
+            'name' => (string) $user->name,
+            'role' => $data['role'],
+            'branch_id' => $user->branch_id !== null ? (int) $user->branch_id : null,
+        ]);
+
+        return redirect()->back();
     }
 
     private function roleMeta(string $role): array
@@ -1655,7 +1750,8 @@ class AdminDashboardController extends Controller
             return redirect('/admin/login');
         }
 
-        $perms = PermissionCatalog::permissionsForRole($user->role);
+        $activeRole = app(\App\Services\StaffRoles::class)->activeRole($user, $request->session()->get('admin_active_role'));
+        $perms = PermissionCatalog::permissionsForRole($activeRole);
         if (!in_array('reports.view', $perms, true) && !in_array('setup.manage', $perms, true)) {
             return redirect('/admin')->with('error_msg', 'ليست لديك صلاحية عرض سجل المراجعة والتدقيق.');
         }

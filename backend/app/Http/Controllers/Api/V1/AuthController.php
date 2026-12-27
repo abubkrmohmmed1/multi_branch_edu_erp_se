@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Services\AuditLogger;
 use App\Services\PermissionCatalog;
+use App\Services\StaffRoles;
 use App\Services\Portal\PortalUsername;
 use App\Services\StaffCredentials;
 use Illuminate\Http\JsonResponse;
@@ -70,10 +71,14 @@ class AuthController extends Controller
             ]
         );
 
-        if (StaffCredentials::resetRequired($user) || $user->role === 'teacher') {
+        $staffRoles = app(StaffRoles::class);
+        $activeRole = $staffRoles->activeRole($user, null);
+        $heldRoles = array_keys($staffRoles->switchableRoles($user));
+
+        if (StaffCredentials::resetRequired($user) || $activeRole === 'teacher') {
             return response()->json([
                 'token' => $plainToken,
-                'user' => $this->limitedUser($user),
+                'user' => $this->limitedUser($user, $activeRole, $heldRoles),
             ])->header('Cache-Control', 'private, no-store');
         }
 
@@ -87,12 +92,14 @@ class AuthController extends Controller
                 'id' => $user->id,
                 'name' => $user->name,
                 'email' => $user->email,
-                'role' => $user->role,
+                'role' => $activeRole,
+                'active_role' => $activeRole,
+                'roles' => $heldRoles,
                 'branch_id' => $user->branch_id,
                 'branch_name' => $branch?->name,
                 'branch_currency' => $branch?->currency_code,
                 'must_change_password' => (bool) ($user->must_change_password ?? false),
-                'permissions' => PermissionCatalog::permissionsForRole($user->role),
+                'permissions' => PermissionCatalog::permissionsForRole($activeRole),
             ],
             'institution' => [
                 'name' => $settings?->institution_name ?? 'المؤسسة التعليمية',
@@ -106,20 +113,28 @@ class AuthController extends Controller
         ]);
     }
 
-    private function limitedUser(object $user): array
+    private function limitedUser(object $user, ?string $activeRole = null, array $heldRoles = []): array
     {
+        $activeRole = $activeRole ?? (string) $user->role;
+
         return [
-            'id' => $user->id, 'name' => $user->name, 'email' => $user->email, 'role' => $user->role,
+            'id' => $user->id, 'name' => $user->name, 'email' => $user->email,
+            'role' => $activeRole,
+            'active_role' => $activeRole,
+            'roles' => $heldRoles !== [] ? $heldRoles : [$activeRole],
             'must_change_password' => StaffCredentials::resetRequired($user),
-            'permissions' => StaffCredentials::resetRequired($user) ? [] : PermissionCatalog::permissionsForRole($user->role),
+            'permissions' => StaffCredentials::resetRequired($user) ? [] : PermissionCatalog::permissionsForRole($activeRole),
         ];
     }
 
     public function me(Request $request): JsonResponse
     {
         $user = $request->attributes->get('authenticated_user_record');
-        if (StaffCredentials::resetRequired($user) || $user->role === 'teacher') {
-            return response()->json(['user' => $this->limitedUser($user)])->header('Cache-Control', 'private, no-store');
+        $erpUser = $request->attributes->get('erp_user') ?? [];
+        $activeRole = (string) ($erpUser['active_role'] ?? $user->role);
+        if (StaffCredentials::resetRequired($user) || $activeRole === 'teacher') {
+            return response()->json(['user' => $this->limitedUser($user, $activeRole, $erpUser['roles'] ?? [])])
+                ->header('Cache-Control', 'private, no-store');
         }
 
         $settings = DB::table('institution_settings')->first();
@@ -134,6 +149,32 @@ class AuthController extends Controller
                 'addon_management_mode' => 'provider_only',
                 'license' => PermissionCatalog::licenseSummary(),
             ],
+        ]);
+    }
+
+    /** تبديل الواجهة الشغّالة لحساب واحد فيه أكتر من دور. */
+    public function activeRole(Request $request): JsonResponse
+    {
+        $user = $request->attributes->get('authenticated_user_record');
+        $roles = app(StaffRoles::class);
+        $data = $request->validate(['role' => ['required', 'string', 'max:48']]);
+        $held = array_keys($roles->switchableRoles($user));
+        if (! in_array($data['role'], $held, true)) {
+            return response()->json(['message' => 'الدور المطلوب غير مسند لهذا الحساب.'], 403);
+        }
+        AuditLogger::logAction($request, 'active_role_switched', 'user', (int) $user->id, [
+            'active_role' => $data['role'],
+        ], $user->branch_id !== null ? (int) $user->branch_id : null, [
+            'id' => (int) $user->id,
+            'name' => (string) $user->name,
+            'role' => $data['role'],
+            'branch_id' => $user->branch_id !== null ? (int) $user->branch_id : null,
+        ]);
+
+        return response()->json([
+            'active_role' => $data['role'],
+            'roles' => $held,
+            'permissions' => PermissionCatalog::permissionsForRole($data['role']),
         ]);
     }
 

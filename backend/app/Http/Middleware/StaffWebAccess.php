@@ -23,11 +23,16 @@ final class StaffWebAccess
 
             return redirect('/admin/login');
         }
+        $staffRoles = app(\App\Services\StaffRoles::class);
+        $activeRole = $staffRoles->activeRole($user, $request->session()->get('admin_active_role'));
+        if ($request->session()->get('admin_active_role') !== $activeRole) {
+            $request->session()->put('admin_active_role', $activeRole);
+        }
         $route = $request->route();
         if (StaffCredentials::resetRequired($user) && ! $route->named('admin.staff.password', 'admin.staff.password.store', 'admin.staff.logout')) {
             return redirect()->route('admin.staff.password')->header('Cache-Control', 'private, no-store');
         }
-        if ($user->role === 'teacher' && ! $route->named('admin.teacher.home', 'admin.teacher.roster', 'admin.teacher.tools.*', 'admin.teacher.schedule.*', 'admin.teacher.results.*', 'admin.teacher.learning.*', 'admin.teacher.cover.*', 'admin.attendance-duty.*', 'admin.staff.password', 'admin.staff.password.store', 'admin.staff.logout', 'admin.staff.login', 'admin.staff.login.store')) {
+        if ($activeRole === 'teacher' && ! $route->named('admin.teacher.home', 'admin.teacher.roster', 'admin.teacher.tools.*', 'admin.teacher.schedule.*', 'admin.teacher.results.*', 'admin.teacher.learning.*', 'admin.teacher.cover.*', 'admin.attendance-duty.*', 'admin.active-role', 'admin.staff.password', 'admin.staff.password.store', 'admin.staff.logout', 'admin.staff.login', 'admin.staff.login.store')) {
             abort(403);
         }
 
