@@ -431,6 +431,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  String _roleLabel(String code) => switch (code) {
+        'super_admin' => 'مدير النظام',
+        'branch_director' => 'مدير الفرع',
+        'vice_principal' => 'الوكيل',
+        'finance_manager' => 'المدير المالي',
+        'accountant' => 'المحاسب',
+        'hr_officer' => 'الموارد البشرية',
+        'admissions' => 'القبول والتسجيل',
+        'academic_supervisor' => 'المشرف الأكاديمي',
+        'teacher' => 'المعلم',
+        'exam_office' => 'مكتب الامتحانات',
+        'storekeeper' => 'أمين المستودع',
+        _ => code,
+      };
+
   String get _effectiveBranchName {
     if (_selectedBranchId == null) {
       final api = ApiClient.instance;
@@ -1215,7 +1230,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         );
       case 'account':
         final license = api.institution?['license'];
-        final roleTitle = switch (api.currentUser?['role']?.toString()) {
+        final roleTitle = switch (api.activeRole ??
+            api.currentUser?['role']?.toString()) {
           'super_admin' => 'لوحة الإدارة التنفيذية الشاملة',
           'branch_director' => 'مساحة عمل مدير الفرع',
           'vice_principal' => 'مساحة عمل الوكيل الإداري',
@@ -1233,13 +1249,43 @@ class _DashboardScreenState extends State<DashboardScreen> {
           context: context,
           builder: (context) => AlertDialog(
             title: Text(tr(context, 'حساب الموظف', 'Staff account')),
-            content: Text(
-              [
-                if (api.currentUser?['name'] case final String name) name,
-                roleTitle,
-                if (license is Map)
-                  'الباقة: ${license['plan_label_ar'] ?? 'مخصصة'}',
-              ].join('\n'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  [
+                    if (api.currentUser?['name'] case final String name) name,
+                    roleTitle,
+                    if (license is Map)
+                      'الباقة: ${license['plan_label_ar'] ?? 'مخصصة'}',
+                  ].join('\n'),
+                ),
+                if (api.roles.length > 1) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    tr(context, 'بدّل الواجهة الشغّالة', 'Switch active role'),
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final code in api.roles)
+                        ChoiceChip(
+                          label: Text(_roleLabel(code)),
+                          selected: api.activeRole == code,
+                          onSelected: (_) async {
+                            Navigator.pop(context);
+                            await api.switchRole(code);
+                            if (mounted) _loadInitial();
+                          },
+                        ),
+                    ],
+                  ),
+                ],
+              ],
             ),
             actions: [
               TextButton(

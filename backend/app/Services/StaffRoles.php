@@ -62,6 +62,38 @@ class StaffRoles
         });
     }
 
+    /** @return array<string, string> الأدوار اللي يقدر الحساب يبدّل بينها: كود => اسم. */
+    public function switchableRoles(object $user): array
+    {
+        $codes = array_values(array_unique(array_filter(array_merge(
+            [(string) ($user->role ?? '')],
+            $this->rolesForUser((int) $user->id)
+        ))));
+        $names = $codes === [] ? collect() : DB::table('erp_roles')->whereIn('code', $codes)->pluck('display_name_ar', 'code');
+        $roles = [];
+        foreach ($codes as $code) {
+            $roles[$code] = (string) ($names[$code] ?? $code);
+        }
+
+        return $roles;
+    }
+
+    /** الدور الشغّال حالياً: المطلوب لو الحساب بيملكه، وإلا الدور الأساسي، وإلا أول دور مسند. */
+    public function activeRole(object $user, ?string $requested): string
+    {
+        $held = array_keys($this->switchableRoles($user));
+        $requested = $requested !== null ? trim($requested) : '';
+        if ($requested !== '' && in_array($requested, $held, true)) {
+            return $requested;
+        }
+        $primary = (string) ($user->role ?? '');
+        if (in_array($primary, $held, true)) {
+            return $primary;
+        }
+
+        return $held[0] ?? $primary;
+    }
+
     /** @return string[] */
     public function permissionsForUser(object $user): array
     {
@@ -321,6 +353,85 @@ class StaffRoles
         }
 
         return $coverage;
+    }
+
+    /** @return string[] أسماء الأدوار الأساسية اللي ما ليهاش شخص مسمّى في الفرع. */
+    public function missingCoreRoles(?int $branchId): array
+    {
+        if ($branchId === null) {
+            return [];
+        }
+        foreach ($this->coverage($branchId) as $row) {
+            if ($row['branch_id'] === $branchId) {
+                return $row['missing'];
+            }
+        }
+
+        return [];
+    }
+
+    /** @return string[] أكواد الأدوار المسندة فعلياً في فرع. */
+    public function roleCodesInBranch(int $branchId): array
+    {
+        return DB::table('staff_role_assignments')
+            ->where('branch_id', $branchId)
+            ->whereNull('revoked_at')
+            ->distinct()
+            ->pluck('role_code')
+            ->all();
+    }
+
+    /** تغطية دور بشخص ما عندوش حساب: ينشئ حساب بدعوة ويسنده في نفس الخطوة. */
+    public function createHolder(
+        Request $request,
+        object $actor,
+        int $branchId,
+        string $name,
+        string $email,
+        string $roleCode,
+        string $scopeType = 'branch',
+        array $scopeIds = [],
+        ?string $note = null
+    ): int {
+        $name = trim($name);
+        $email = strtolower(trim($email));
+        if (mb_strlen($name) < 3) {
+            throw ValidationException::withMessages(['name' => 'اكتب اسم الشخص المسؤول عن الدور.']);
+        }
+        if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw ValidationException::withMessages(['email' => 'اكتب بريد صحيح للحساب الجديد.']);
+        }
+        if (DB::table('users')->where('email', $email)->exists()) {
+            throw ValidationException::withMessages(['email' => 'في حساب بنفس البريد؛ اسنده من قائمة الموظفين.']);
+        }
+        if (! $this->canAssign($actor, $branchId, $roleCode)) {
+            abort(403, 'الإسناد متاح للمدير العام أو مدير الفرع داخل فرعه.');
+        }
+
+        return DB::transaction(function () use ($request, $actor, $branchId, $name, $email, $roleCode, $scopeType, $scopeIds, $note) {
+            [, , $invitation] = StaffCredentials::invitation();
+            $userId = (int) DB::table('users')->insertGetId([
+                'name' => $name,
+                'email' => $email,
+                'role' => $roleCode,
+                'branch_id' => $branchId,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ] + $invitation);
+
+            AuditLogger::logAction($request, 'staff_account_created_for_role', 'user', $userId, [
+                'email' => $email,
+                'role_code' => $roleCode,
+                'branch_id' => $branchId,
+            ], $branchId, [
+                'id' => (int) $actor->id,
+                'name' => (string) ($actor->name ?? ''),
+                'role' => (string) ($actor->role ?? ''),
+                'branch_id' => $actor->branch_id !== null ? (int) $actor->branch_id : null,
+            ]);
+
+            return $this->assign($request, $actor, $userId, $branchId, $roleCode, $scopeType, $scopeIds, $note ?? 'تغطية الدور بحساب جديد.');
+        });
     }
 
     /**

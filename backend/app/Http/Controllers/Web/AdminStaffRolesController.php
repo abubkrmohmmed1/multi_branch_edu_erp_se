@@ -3,83 +3,15 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
-use App\Services\PermissionCatalog;
 use App\Services\StaffRoles;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\View\View;
 
 /** تغطية الأدوار الأساسية وإسنادها المسمّى لكل فرع. */
 class AdminStaffRolesController extends Controller
 {
-    public function index(Request $request, StaffRoles $roles): View|RedirectResponse
-    {
-        $user = $this->staffUser($request);
-        if (! $user) {
-            return redirect('/admin/login');
-        }
-        PermissionCatalog::ensureDefaultsSeeded();
-
-        $isGlobal = (string) $user->role === 'super_admin';
-        $branches = DB::table('branches')
-            ->when(! $isGlobal && $user->branch_id !== null, fn ($q) => $q->where('id', $user->branch_id))
-            ->orderBy('id')
-            ->get(['id', 'name']);
-
-        $branchId = (int) ($request->input('branch_id') ?? $user->branch_id ?? ($branches->first()->id ?? 0));
-        $canAssign = $roles->canAssign($user, $branchId ?: null, 'exam_office');
-        abort_unless($canAssign || $isGlobal, 403, 'شاشة الأدوار متاحة للمدير العام أو مدير الفرع.');
-
-        $staff = DB::table('users')
-            ->when($branchId > 0, fn ($q) => $q->where('branch_id', $branchId))
-            ->whereNotIn('role', ['student', 'guardian'])
-            ->orderBy('name')
-            ->get(['id', 'name', 'email', 'role', 'branch_id']);
-
-        $assignments = DB::table('staff_role_assignments as a')
-            ->join('users as u', 'u.id', '=', 'a.user_id')
-            ->leftJoin('branches as b', 'b.id', '=', 'a.branch_id')
-            ->whereNull('a.revoked_at')
-            ->when($branchId > 0, fn ($q) => $q->where('a.branch_id', $branchId))
-            ->orderByDesc('a.id')
-            ->get(['a.id', 'a.user_id', 'a.role_code', 'a.scope_type', 'a.branch_id', 'a.note', 'a.created_at', 'u.name as user_name', 'b.name as branch_name']);
-
-        $scopeLabels = [];
-        $scopeRows = DB::table('staff_role_assignment_scopes as s')
-            ->leftJoin('academic_stages as st', 'st.id', '=', 's.stage_id')
-            ->leftJoin('grade_levels as g', 'g.id', '=', 's.grade_id')
-            ->whereIn('s.assignment_id', $assignments->pluck('id')->all() ?: [0])
-            ->get(['s.assignment_id', 'st.name as stage_name', 'g.name as grade_name']);
-        foreach ($scopeRows as $row) {
-            $label = $row->stage_name ?? $row->grade_name;
-            if ($label !== null) {
-                $scopeLabels[(int) $row->assignment_id][] = (string) $label;
-            }
-        }
-
-        $roleOptions = DB::table('erp_roles')
-            ->where('scope', '!=', 'portal')
-            ->orderBy('id')
-            ->get(['code', 'display_name_ar']);
-
-        return view('admin.staff-roles', [
-            'adminUser' => $user,
-            'branches' => $branches,
-            'branchId' => $branchId,
-            'staff' => $staff,
-            'assignments' => $assignments,
-            'scopeLabels' => $scopeLabels,
-            'coverage' => $roles->coverage($branchId ?: null),
-            'roleOptions' => $roleOptions,
-            'coreRoles' => StaffRoles::CORE_ROLES,
-            'scopeTypes' => StaffRoles::SCOPE_TYPES,
-            'stages' => DB::table('academic_stages')->orderBy('id')->get(['id', 'name']),
-            'grades' => DB::table('grade_levels')->orderBy('id')->limit(300)->get(['id', 'name']),
-            'canAssign' => $canAssign,
-        ])->with('activeNav', 'institution');
-    }
-
+    /** إسناد دور لموظف موجود. */
     public function assign(Request $request, StaffRoles $roles): RedirectResponse
     {
         $user = $this->staffUser($request);
@@ -107,7 +39,63 @@ class AdminStaffRolesController extends Controller
             $data['note'] ?? null
         );
 
-        return redirect()->back()->with('success_msg', 'تم إسناد الدور وتسجيله في سجل التدقيق.');
+        return redirect()->back()->with('status_msg', 'تم إسناد الدور وتسجيله في سجل التدقيق.');
+    }
+
+    /** تغطية دور بشخص ما عندوش حساب: إنشاء الحساب وإسناد الدور في خطوة واحدة. */
+    public function assignNew(Request $request, StaffRoles $roles): RedirectResponse
+    {
+        $user = $this->staffUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        $data = $request->validate([
+            'branch_id' => ['required', 'integer'],
+            'name' => ['required', 'string', 'min:3', 'max:150'],
+            'email' => ['required', 'email', 'max:150'],
+            'role_code' => ['required', 'string', 'max:48'],
+            'note' => ['nullable', 'string', 'max:190'],
+        ]);
+
+        $roles->createHolder(
+            $request,
+            $user,
+            (int) $data['branch_id'],
+            (string) $data['name'],
+            (string) $data['email'],
+            (string) $data['role_code'],
+            'branch',
+            [],
+            $data['note'] ?? null
+        );
+
+        return redirect()->back()->with('status_msg', 'اتعمل حساب جديد واتسند ليه الدور، واتسجل في سجل التدقيق.');
+    }
+
+    /** المدير نفسه بيغطي الدور مؤقتاً بدل ما يفضل ناقص. */
+    public function assignSelf(Request $request, StaffRoles $roles): RedirectResponse
+    {
+        $user = $this->staffUser($request);
+        if (! $user) {
+            return redirect('/admin/login');
+        }
+        $data = $request->validate([
+            'branch_id' => ['required', 'integer'],
+            'role_code' => ['required', 'string', 'max:48'],
+        ]);
+
+        $roles->assign(
+            $request,
+            $user,
+            (int) $user->id,
+            (int) $data['branch_id'],
+            (string) $data['role_code'],
+            'branch',
+            [],
+            'تغطية مؤقتة: المدير بقوم بالدور لحد ما يتعيّن شخص متخصص.'
+        );
+
+        return redirect()->back()->with('status_msg', 'اتسند الدور ليك واتسجل في سجل التدقيق.');
     }
 
     public function revoke(Request $request, int $assignment, StaffRoles $roles): RedirectResponse
@@ -118,7 +106,7 @@ class AdminStaffRolesController extends Controller
         }
         $roles->revoke($request, $user, $assignment);
 
-        return redirect()->back()->with('success_msg', 'تم سحب الإسناد وتسجيله في سجل التدقيق.');
+        return redirect()->back()->with('status_msg', 'تم سحب الإسناد وتسجيله في سجل التدقيق.');
     }
 
     private function staffUser(Request $request): ?object

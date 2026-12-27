@@ -109,7 +109,7 @@ class AuditLogger
                         return [
                             'id' => (int) $u->id,
                             'name' => $u->name,
-                            'role' => $u->role,
+                            'role' => $request->session()->get('admin_active_role') ?: $u->role,
                             'branch_id' => $u->branch_id !== null ? (int) $u->branch_id : null,
                         ];
                     }

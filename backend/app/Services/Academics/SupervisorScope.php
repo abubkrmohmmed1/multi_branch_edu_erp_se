@@ -4,6 +4,7 @@ namespace App\Services\Academics;
 
 use App\Services\AuditLogger;
 use App\Services\PermissionCatalog;
+use App\Services\StaffRoles;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -54,7 +55,14 @@ final class SupervisorScope
 
     private function supervisors(int $branch): Builder
     {
-        return DB::table('users')->where(['role' => 'academic_supervisor', 'branch_id' => $branch]);
+        $assigned = DB::table('staff_role_assignments')
+            ->select('user_id')
+            ->where('role_code', 'academic_supervisor')
+            ->where('branch_id', $branch)
+            ->whereNull('revoked_at');
+
+        return DB::table('users')->where('branch_id', $branch)
+            ->where(fn ($q) => $q->where('role', 'academic_supervisor')->orWhereIn('id', $assigned));
     }
 
     /** Sections of a year that nobody currently able to supervise is assigned to. */
@@ -100,7 +108,8 @@ final class SupervisorScope
     private function officeReady(int $branch): bool
     {
         return in_array(self::PUBLISH, PermissionCatalog::permissionsForRole('exam_office'), true)
-            && DB::table('users')->where(['role' => 'exam_office', 'branch_id' => $branch])->exists();
+            && (DB::table('users')->where(['role' => 'exam_office', 'branch_id' => $branch])->exists()
+                || in_array('exam_office', app(StaffRoles::class)->roleCodesInBranch($branch), true));
     }
 
     private function activationProblems(int $branch): array
@@ -115,6 +124,10 @@ final class SupervisorScope
         }
         if (! $this->officeReady($branch)) {
             $problems[] = 'ما في حساب مكتب امتحانات في الفرع بصلاحية نشر النتائج.';
+        }
+        // التغطية شرط إلزامي: كل دور أساسي لازم يكون ليه شخص مسمّى قبل تشغيل سير النتائج.
+        if (($missingRoles = app(StaffRoles::class)->missingCoreRoles($branch)) !== []) {
+            $problems[] = 'الأدوار الأساسية ناقصة في الفرع: '.implode('، ', $missingRoles).'. اعيّن شخص مسمّى لكل دور من شاشة الأدوار الإلزامية والإسناد.';
         }
 
         return $problems;

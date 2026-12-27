@@ -306,7 +306,7 @@
         <button type="button" class="btn btn-outline mobile-menu" aria-controls="admin-nav" aria-expanded="true" id="admin-menu-toggle">القائمة</button>
         </div>
         <nav class="nav" id="admin-nav" aria-label="أقسام لوحة الإدارة">
-            @php($workAreas = \App\Support\AdminWorkAreas::visible($adminUser->role, $navVisibility))
+            @php($workAreas = \App\Support\AdminWorkAreas::visible($activeRole ?? $adminUser->role, $navVisibility))
             <a href="/admin" @if($activeNav === 'overview' && ! request()->filled('area')) class="active" aria-current="page" @endif>نظرة عامة</a>
             @foreach($workAreas as $workArea)
                 <section class="nav-group" aria-label="{{ $workArea['label'] }}">
@@ -329,7 +329,7 @@
                     'finance_manager'=>'المدير المالي', 'accountant'=>'المحاسب', 'teacher'=>'المعلم',
                     'hr_officer'=>'الموارد البشرية', 'admissions'=>'القبول والتسجيل',
                     'academic_supervisor'=>'المشرف الأكاديمي', 'exam_office'=>'مكتب الامتحانات', 'storekeeper'=>'أمين المستودع',
-                ][$adminUser->role] ?? $adminUser->role }}</span>
+                ][$activeRole ?? $adminUser->role] ?? ($activeRole ?? $adminUser->role) }}</span>
                 @if(request()->attributes->get('is_demo_workspace'))
                     <span class="pill pill-gold">وضع الديمو المستقل (حد: فرعين / 30 طالب)</span>
                 @endif
@@ -359,6 +359,17 @@
                                 <option value="{{ $b->id }}" {{ $selectedBranchId === (int) $b->id ? 'selected' : '' }}>
                                     {{ $b->name }} ({{ $b->currency_code }})
                                 </option>
+                            @endforeach
+                        </select>
+                    </form>
+                @endif
+
+                @if(isset($switchableRoles) && count($switchableRoles) > 1)
+                    <form method="POST" action="{{ route('admin.active-role') }}" style="display:flex;align-items:center;gap:6px;">
+                        @csrf
+                        <select name="role" onchange="this.form.submit()" aria-label="تبديل الواجهة">
+                            @foreach($switchableRoles as $code => $label)
+                                <option value="{{ $code }}" @selected(($activeRole ?? $adminUser->role) === $code)>{{ $label }}</option>
                             @endforeach
                         </select>
                     </form>

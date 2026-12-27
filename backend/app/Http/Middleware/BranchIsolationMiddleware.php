@@ -40,12 +40,14 @@ class BranchIsolationMiddleware
         if ((int) $tokenRecord->auth_version !== (int) $user->auth_version || StaffCredentials::expired($user)) {
             return response()->json(['message' => 'جلسة الدخول غير صالحة أو منتهية.'], 401);
         }
+        $staffRoles = app(\App\Services\StaffRoles::class);
+        $activeRole = $staffRoles->activeRole($user, $request->header('X-Active-Role'));
         $route = $request->route();
-        $accountRoute = $route->named('api.auth.me', 'api.auth.change-password', 'api.auth.logout');
+        $accountRoute = $route->named('api.auth.me', 'api.auth.change-password', 'api.auth.logout', 'api.auth.active-role');
         if (StaffCredentials::resetRequired($user) && ! $accountRoute) {
             return response()->json(['message' => 'لازم تعيّن كلمة مرور جديدة أولاً.'], 403);
         }
-        if ($user->role === 'teacher' && ! $accountRoute && ! $route->named('api.teacher.workspace', 'api.teacher.roster', 'api.teacher.tools.*', 'api.teacher.schedule.*', 'api.teacher.results.*', 'api.teacher.learning.*', 'api.teacher.cover.*', 'api.attendance-duty.*')) {
+        if ($activeRole === 'teacher' && ! $accountRoute && ! $route->named('api.teacher.workspace', 'api.teacher.roster', 'api.teacher.tools.*', 'api.teacher.schedule.*', 'api.teacher.results.*', 'api.teacher.learning.*', 'api.teacher.cover.*', 'api.attendance-duty.*')) {
             return response()->json(['message' => 'الخدمة دي ما متاحة من مساحة المعلم.'], 403);
         }
 
@@ -58,7 +60,7 @@ class BranchIsolationMiddleware
             }
         }
 
-        $limited = $user->role === 'teacher' || StaffCredentials::resetRequired($user);
+        $limited = $activeRole === 'teacher' || StaffCredentials::resetRequired($user);
         $branchName = ! $limited && $user->branch_id
             ? DB::table('branches')->where('id', $user->branch_id)->value('name')
             : null;
@@ -67,11 +69,13 @@ class BranchIsolationMiddleware
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
-            'role' => $user->role,
+            'role' => $activeRole,
+            'active_role' => $activeRole,
+            'roles' => array_keys($staffRoles->switchableRoles($user)),
             'branch_id' => $limited ? null : $user->branch_id,
             'branch_name' => $branchName,
             'must_change_password' => (bool) ($user->must_change_password ?? false),
-            'permissions' => StaffCredentials::resetRequired($user) ? [] : PermissionCatalog::permissionsForUser($user),
+            'permissions' => StaffCredentials::resetRequired($user) ? [] : PermissionCatalog::permissionsForRole($activeRole),
         ]);
 
         $request->attributes->set('authenticated_user_record', $user);

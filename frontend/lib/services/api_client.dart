@@ -20,6 +20,7 @@ class ApiClient {
   );
 
   String? token;
+  String? activeRole;
   Map<String, dynamic>? currentUser;
   Map<String, dynamic>? institution;
 
@@ -43,6 +44,13 @@ class ApiClient {
   }
 
   bool hasRole(String code) => roles.contains(code);
+
+  /// يبدّل الواجهة الشغّالة لحساب واحد فيه أكتر من دور.
+  Future<void> switchRole(String code) async {
+    if (activeRole == code) return;
+    activeRole = code;
+    await refreshMe();
+  }
 
   bool hasAnyRole(List<String> codes) => codes.any(roles.contains);
 
@@ -69,6 +77,8 @@ class ApiClient {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
         if (token != null) 'Authorization': 'Bearer $token',
+        if (activeRole != null && activeRole!.isNotEmpty)
+          'X-Active-Role': activeRole!,
       };
 
   Future<Map<String, dynamic>> login(String email, String password) async {
@@ -90,6 +100,7 @@ class ApiClient {
         throw Exception('تعذّر التحقق من استجابة الدخول.');
       }
       token = sessionToken;
+      activeRole = user['active_role']?.toString() ?? user['role']?.toString();
       currentUser = user;
       institution = data['institution'] as Map<String, dynamic>?;
       return data;
@@ -98,6 +109,7 @@ class ApiClient {
   }
 
   void logout() {
+    activeRole = null;
     final activeToken = token;
     token = null;
     currentUser = null;
@@ -172,6 +184,7 @@ class ApiClient {
       final decoded = jsonDecode(res.body) as Map<String, dynamic>;
       currentUser = decoded['user'] as Map<String, dynamic>?;
       institution = decoded['institution'] as Map<String, dynamic>?;
+      activeRole = currentUser?['active_role']?.toString() ?? activeRole;
     }
   }
 
