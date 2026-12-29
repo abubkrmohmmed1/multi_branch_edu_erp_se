@@ -4,7 +4,9 @@ namespace App\Providers;
 
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -41,6 +43,25 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perMinute(6)->by('ai-min|' . $key),
                 Limit::perHour(30)->by('ai-hr|' . $key),
             ];
+        });
+
+        // صفحات المعلم بترندر من غير viewData، فمبدّل الأدوار ما كانش بيوصلها.
+        // مشاركته هنا بتخلي كل صفحات المعلم تعرض المبدّل وتخلي الموظف يرجع لدوره التاني.
+        View::composer(['admin.teacher-*', 'admin.classroom-teacher'], function ($view) {
+            if ($view->offsetExists('switchableRoles')) {
+                return;
+            }
+            $userId = (int) session('admin_user_id', 0);
+            $user = $userId > 0 ? DB::table('users')->where('id', $userId)->first() : null;
+            if (! $user) {
+                return;
+            }
+            $roles = app(\App\Services\StaffRoles::class);
+            $view->with([
+                'adminUser' => $user,
+                'activeRole' => $roles->activeRole($user, session('admin_active_role')),
+                'switchableRoles' => $roles->switchableRoles($user),
+            ]);
         });
     }
 }

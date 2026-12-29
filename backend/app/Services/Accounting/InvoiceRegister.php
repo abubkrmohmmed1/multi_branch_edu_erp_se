@@ -13,12 +13,14 @@ final class InvoiceRegister
 {
     public const STATES = ['draft', 'unpaid', 'partial', 'paid', 'cancel'];
 
-    public static function query(?int $branch): Builder
+    public static function query(?int $branch, array $gradeNames = []): Builder
     {
         return DB::table('invoices')
             ->join('students', 'invoices.student_id', '=', 'students.id')
             ->join('branches', 'invoices.branch_id', '=', 'branches.id')
             ->when($branch !== null, fn ($q) => $q->where('invoices.branch_id', $branch))
+            // نطاق المحاسب: صفوف محددة بس، والفاضي معناه الفرع بالكامل.
+            ->when($gradeNames !== [], fn ($q) => $q->whereIn('students.grade_level', $gradeNames))
             ->select('invoices.*', 'students.full_name as student_name', 'students.academic_code', 'branches.name as branch_name');
     }
 

@@ -2,6 +2,11 @@
 @section('title', 'سجل الفواتير')
 @section('content')
 <div class="section-tag">لوحة الإدارة / المالية / سجل الفواتير</div>
+@if(!empty($financeScopeGrades))
+<div class="card" style="padding:10px 16px;margin-bottom:12px;">
+    <strong>نطاق عملك المالي:</strong> صفوف {{ implode('، ', $financeScopeGrades) }}. الفواتير والإشعارات برّا الصفوف دي ما بتظهرش.
+</div>
+@endif
 <nav class="page-jumps" aria-label="المالية">
     <a href="{{ url('/admin/finance') }}" class="btn btn-outline">المالية وبنكك</a>
 </nav>

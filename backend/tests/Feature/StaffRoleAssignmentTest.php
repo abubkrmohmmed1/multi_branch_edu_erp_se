@@ -353,6 +353,27 @@ final class StaffRoleAssignmentTest extends TestCase
         $this->assertSame('branch_director', session('admin_active_role'));
     }
 
+    public function test_teacher_pages_show_the_role_switcher_for_a_second_role(): void
+    {
+        $branch = $this->branch();
+        $admin = $this->staff('super_admin', null, 'switch-admin3@madar.edu');
+        $teacher = $this->staff('teacher', $branch, 'switch-teacher3@madar.edu');
+        app(StaffRoles::class)->assign(request(), DB::table('users')->where('id', $admin)->first(), $teacher, $branch, 'exam_office');
+
+        $this->web($teacher);
+
+        // واجهة المعلم بترندر من غير viewData، فالمبدّل لازم يتشارك معاها عشان ما يتعلقش.
+        $this->get('/admin')->assertOk()
+            ->assertSee('admin/active-role', false)
+            ->assertSee('مكتب الامتحانات');
+
+        $this->post('/admin/active-role', ['role' => 'exam_office'])->assertRedirect();
+        $this->assertSame('exam_office', session('admin_active_role'));
+        // بعد التبديل الواجهة بقت مكتب الامتحانات، والتبديل مسجّل في سجل التدقيق.
+        $this->get('/admin')->assertOk();
+        $this->assertDatabaseHas('audit_logs', ['action' => 'active_role_switched', 'actor_role' => 'exam_office']);
+    }
+
     public function test_accountant_stage_scope_resolves_to_grades_and_only_finance_roles_take_it(): void
     {
         $branch = $this->branch();

@@ -11,6 +11,11 @@
     </div>
 </div>
 
+@if(!empty($financeScopeGrades))
+<div class="card" style="padding:10px 16px;margin-bottom:12px;">
+    <strong>نطاق عملك المالي:</strong> صفوف {{ implode('، ', $financeScopeGrades) }}. الفواتير والإشعارات برّا الصفوف دي ما بتظهرش.
+</div>
+@endif
 <nav class="page-jumps" aria-label="أقسام المالية">
     <a href="#bank-notices" class="btn btn-outline">إشعارات بنكك</a>
     @if($canViewInvoices)<a href="#invoice-register" class="btn btn-outline">سجل الفواتير</a>@endif

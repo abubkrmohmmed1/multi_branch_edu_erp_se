@@ -13,8 +13,10 @@ trait AdminInvoiceTax
 {
     private function canConfigureInvoiceTax(object $user): bool
     {
-        return in_array($user->role, ['super_admin', 'finance_manager'], true)
-            && in_array('fees.manage', PermissionCatalog::permissionsForRole($user->role), true);
+        $role = $this->activeStaffRole($user);
+
+        return in_array($role, ['super_admin', 'finance_manager'], true)
+            && in_array('fees.manage', PermissionCatalog::permissionsForRole($role), true);
     }
 
     public function showInvoiceTax(Request $request): View|RedirectResponse
