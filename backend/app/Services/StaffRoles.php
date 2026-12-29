@@ -483,4 +483,40 @@ class StaffRoles
             ->map(fn ($id) => (int) $id)
             ->all();
     }
+
+    /**
+     * النطاق المالي الشغّال: الدور المالي الشغّال بس هو اللي بيتقيد بنطاقه،
+     * عشان الحساب اللي بيحمل دور تاني ما يتقيدش بنطاق إسناد مش شغّال.
+     */
+    public function financeScopeFor(object $user, ?string $activeRole = null): ?array
+    {
+        $role = trim((string) ($activeRole ?? ($user->role ?? '')));
+        if (! in_array($role, self::SCOPED_ROLES, true)) {
+            return null;
+        }
+
+        return $this->scopeFor($user, $role);
+    }
+
+    /**
+     * أسماء صفوف النطاق، لأن students.grade_level نص مش مفتاح.
+     * القائمة الفاضية معناها الفرع بالكامل.
+     *
+     * @param  array{type:string, stage_ids:int[], grade_ids:int[]}|null  $scope
+     * @return string[]
+     */
+    public function gradeNamesForScope(?array $scope): array
+    {
+        $ids = $this->gradeIdsForScope($scope);
+        if ($ids === []) {
+            return [];
+        }
+
+        return DB::table('grade_levels')
+            ->whereIn('id', $ids)
+            ->orderBy('name')
+            ->pluck('name')
+            ->map(fn ($name) => (string) $name)
+            ->all();
+    }
 }

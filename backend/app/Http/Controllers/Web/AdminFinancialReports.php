@@ -97,7 +97,7 @@ trait AdminFinancialReports
 
     private function canReadFinancialLedger(object $user): bool
     {
-        $permissions = PermissionCatalog::permissionsForRole($user->role);
+        $permissions = PermissionCatalog::permissionsForRole($this->activeStaffRole($user));
 
         return ($user->branch_id !== null || $this->isGlobalScope($user)) && in_array('reports.view', $permissions, true)
             && in_array('payments.reconcile', $permissions, true) && Ledger::ready();

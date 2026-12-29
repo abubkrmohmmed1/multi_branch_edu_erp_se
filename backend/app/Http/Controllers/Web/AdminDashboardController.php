@@ -217,6 +217,8 @@ class AdminDashboardController extends Controller
         }
 
         $branchId = $this->resolveEffectiveBranchId($request, $user);
+        // لو الحساب محاسب بنطاق صفوف، أرقام المالية في النظرة العامة تخص صفوفه بس.
+        $gradeNames = $this->financeGradeNames($request, $user);
 
         $branchesCount = $branchId !== null
             ? 1
@@ -224,11 +226,13 @@ class AdminDashboardController extends Controller
 
         $activeStudentsCount = DB::table('students')
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->when($gradeNames !== [], fn ($q) => $q->whereIn('grade_level', $gradeNames))
             ->where('status', 'active')
             ->count();
 
         $currencyTotals = DB::table('invoices')->where(fn ($q) => $q->whereNull('state')->orWhere('state', '!=', 'draft'))
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->when($gradeNames !== [], fn ($q) => $q->whereIn('student_id', DB::table('students')->select('id')->whereIn('grade_level', $gradeNames)))
             ->selectRaw('currency_code, COALESCE(SUM(net_amount), 0) as billed, COALESCE(SUM(paid_amount), 0) as collected')
             ->groupBy('currency_code')
             ->get()
@@ -245,6 +249,7 @@ class AdminDashboardController extends Controller
 
         $pendingNoticesCount = DB::table('payment_notices')
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->when($gradeNames !== [], fn ($q) => $q->whereIn('invoice_id', DB::table('invoices')->select('id')->whereIn('student_id', DB::table('students')->select('id')->whereIn('grade_level', $gradeNames))))
             ->where('status', 'pending')
             ->count();
 
@@ -440,8 +445,9 @@ class AdminDashboardController extends Controller
         $invoiceSearch = trim($filters['invoice_q'] ?? '');
         $noticeStatus = $filters['notice_status'] ?? '';
         $canViewInvoices = $this->canViewInvoices($user);
+        $gradeNames = $this->financeGradeNames($request, $user);
         $invoices = $canViewInvoices ? InvoiceRegister::cursorPage(
-            InvoiceRegister::filter(InvoiceRegister::query($branchId), $branchId, $invoiceSearch, $invoiceStatus),
+            InvoiceRegister::filter(InvoiceRegister::query($branchId, $gradeNames), $branchId, $invoiceSearch, $invoiceStatus),
             25, 'invoice_cursor', $filters['invoice_cursor'] ?? null,
         )->withPath(route('admin.invoices.index'))->withQueryString()->fragment('invoice-register') : null;
 
@@ -451,6 +457,7 @@ class AdminDashboardController extends Controller
             ->join('guardians', 'payment_notices.guardian_id', '=', 'guardians.id')
             ->join('branches', 'payment_notices.branch_id', '=', 'branches.id')
             ->where('payment_notices.branch_id', $this->canReconcile($user) ? ($branchId ?? 0) : 0)
+            ->when($gradeNames !== [], fn ($q) => $q->whereIn('invoices.student_id', DB::table('students')->select('id')->whereIn('grade_level', $gradeNames)))
             ->when($noticeStatus !== '', fn ($q) => $q->where('payment_notices.status', $noticeStatus))
             ->select(
                 'payment_notices.*',
@@ -479,6 +486,7 @@ class AdminDashboardController extends Controller
             'canEnterExpenses' => $this->expenseCanEnter($user),
             'canRecordOtherRevenue' => $this->canRecordOtherRevenue($user),
             'notices' => $payments->withNoticeEvidence($notices),
+            'financeScopeGrades' => $gradeNames,
             'bankDateReview' => $branchId !== null && $this->canReconcile($user) ? BankPaymentService::accountingDateReview($branchId)->orderByDesc('statement.id')->simplePaginate(20, ['*'], 'bank_date_page')->withQueryString()->fragment('bank-date-review') : null,
             'bankBranchMissing' => $branchId === null,
             'canReconcile' => $this->canReconcile($user),
@@ -680,17 +688,21 @@ class AdminDashboardController extends Controller
 
     private function canRecordOtherRevenue(object $user): bool
     {
+        $role = $this->activeStaffRole($user);
+
         return ($user->branch_id !== null || $this->isGlobalScope($user))
-            && in_array($user->role, ['super_admin', 'finance_manager', 'accountant'], true)
-            && in_array('payments.reconcile', PermissionCatalog::permissionsForRole($user->role), true)
+            && in_array($role, ['super_admin', 'finance_manager', 'accountant'], true)
+            && in_array('payments.reconcile', PermissionCatalog::permissionsForRole($role), true)
             && Schema::hasTable('other_revenue_receipts') && Schema::hasTable('other_revenue_corrections')
             && Schema::hasTable('other_revenue_categories');
     }
 
     private function canPostOtherRevenue(object $user): bool
     {
-        return in_array($user->role, ['super_admin', 'finance_manager'], true)
-            && in_array('fiscal.close', PermissionCatalog::permissionsForRole($user->role), true);
+        $role = $this->activeStaffRole($user);
+
+        return in_array($role, ['super_admin', 'finance_manager'], true)
+            && in_array('fiscal.close', PermissionCatalog::permissionsForRole($role), true);
     }
 
     private function otherRevenueForAdmin(Request $request, object $user, int $id): object
@@ -734,13 +746,14 @@ class AdminDashboardController extends Controller
             'notice_status' => ['nullable', 'in:pending,approved,rejected'],
         ]);
         $filters = array_replace(['invoice_q' => '', 'invoice_status' => '', 'notice_status' => ''], array_filter($filters, fn ($value) => $value !== null));
+        $gradeNames = $this->financeGradeNames($request, $user);
         $page = InvoiceRegister::cursorPage(
-            InvoiceRegister::filter(InvoiceRegister::query($branch), $branch, trim($filters['invoice_q']), $filters['invoice_status']),
+            InvoiceRegister::filter(InvoiceRegister::query($branch, $gradeNames), $branch, trim($filters['invoice_q']), $filters['invoice_status']),
             25, 'invoice_cursor', $filters['invoice_cursor'] ?? null,
         )->withQueryString()->fragment('invoice-register');
 
         return view('admin.invoice-register-page', $this->viewData($request, $user, 'finance', [
-            'filters' => $filters, 'invoices' => $page,
+            'filters' => $filters, 'invoices' => $page, 'financeScopeGrades' => $gradeNames,
         ]));
     }
 
@@ -819,15 +832,42 @@ class AdminDashboardController extends Controller
 
     private function canViewInvoices(object $user): bool
     {
+        $role = $this->activeStaffRole($user);
+
         return ($user->branch_id !== null || $this->isGlobalScope($user))
-            && ($user->role === 'super_admin' || in_array('invoices.view', PermissionCatalog::permissionsForRole($user->role), true));
+            && ($role === 'super_admin' || in_array('invoices.view', PermissionCatalog::permissionsForRole($role), true));
     }
 
     private function invoiceForAdmin(Request $request, object $user, int $id): object
     {
         $scope = $this->resolveEffectiveBranchId($request, $user);
-        $invoice = InvoiceRegister::query($scope)->where('invoices.id', $id)->firstOrFail();
+        // نطاق المحاسب بيتطبق على الفاتورة نفسها، ففاتورة برّا صفوفه بترجع 404.
+        $invoice = InvoiceRegister::query($scope, $this->financeGradeNames($request, $user))->where('invoices.id', $id)->firstOrFail();
         return InvoiceRegister::detail($invoice, $user->role, PermissionCatalog::permissionsForRole($user->role), $scope !== null);
+    }
+
+    /**
+     * أسماء صفوف نطاق المحاسب الشغّال (فرع / مرحلة / صف).
+     * القائمة الفاضية معناها الحساب مش متقيد بصفوف.
+     *
+     * @return string[]
+     */
+    private function financeGradeNames(Request $request, object $user): array
+    {
+        $roles = app(\App\Services\StaffRoles::class);
+        $activeRole = $roles->activeRole($user, $request->session()->get('admin_active_role'));
+
+        return $roles->gradeNamesForScope($roles->financeScopeFor($user, $activeRole));
+    }
+
+    /** فلتر على معرّفات طلاب النطاق، أو null لو الحساب مش متقيد بصفوف. */
+    private function scopedStudentIds(array $gradeNames): ?\Closure
+    {
+        if ($gradeNames === []) {
+            return null;
+        }
+
+        return fn () => DB::table('students')->select('id')->whereIn('grade_level', $gradeNames);
     }
 
     public function analyzePaymentNoticeReceipt(Request $request, int $id, PaymentReceiptReviewService $reader): Response|RedirectResponse
@@ -937,8 +977,10 @@ class AdminDashboardController extends Controller
 
     private function canReconcile(object $user): bool
     {
+        $role = $this->activeStaffRole($user);
+
         return ($user->branch_id !== null || $this->isGlobalScope($user))
-            && ($user->role === 'super_admin' || in_array('payments.reconcile', PermissionCatalog::permissionsForRole($user->role), true));
+            && ($role === 'super_admin' || in_array('payments.reconcile', PermissionCatalog::permissionsForRole($role), true));
     }
 
     private function assertBankBranch(Request $request, object $user, int $target): void
@@ -1473,6 +1515,19 @@ class AdminDashboardController extends Controller
     private function isGlobalScope(object $user): bool
     {
         return in_array($user->role, ['super_admin', 'finance_manager'], true) && $user->branch_id === null;
+    }
+
+    /**
+     * الدور الشغّال في الجلسة. بوابات المالية بتتبعه عشان الشاشات تتبع الإسناد
+     * الشغّال مش الدور الأساسي: موظف عنده إسناد محاسب وبدّل ليه بيدخل المالية،
+     * واللي ما عندوش إسناد ما بيوصلهاش لأن التبديل نفسه مرفوض.
+     */
+    private function activeStaffRole(object $user): string
+    {
+        $request = request();
+        $requested = $request->hasSession() ? $request->session()->get('admin_active_role') : null;
+
+        return app(\App\Services\StaffRoles::class)->activeRole($user, $requested);
     }
 
     private function resolveEffectiveBranchId(Request $request, object $user): ?int

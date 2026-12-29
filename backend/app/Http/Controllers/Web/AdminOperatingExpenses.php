@@ -247,16 +247,20 @@ trait AdminOperatingExpenses
 
     private function expenseCanEnter(object $user): bool
     {
+        $role = $this->activeStaffRole($user);
+
         return ($user->branch_id !== null || $this->isGlobalScope($user))
-            && in_array($user->role, ['accountant', 'finance_manager', 'super_admin'], true)
-            && in_array('payments.reconcile', PermissionCatalog::permissionsForRole($user->role), true)
+            && in_array($role, ['accountant', 'finance_manager', 'super_admin'], true)
+            && in_array('payments.reconcile', PermissionCatalog::permissionsForRole($role), true)
             && Schema::hasTable(Expenses::DOCS);
     }
 
     private function expenseCanReview(object $user): bool
     {
-        return in_array($user->role, ['finance_manager', 'super_admin'], true)
-            && in_array('fiscal.close', PermissionCatalog::permissionsForRole($user->role), true);
+        $role = $this->activeStaffRole($user);
+
+        return in_array($role, ['finance_manager', 'super_admin'], true)
+            && in_array('fiscal.close', PermissionCatalog::permissionsForRole($role), true);
     }
 
     private function expenseCanEdit(object $user, object $doc): bool
