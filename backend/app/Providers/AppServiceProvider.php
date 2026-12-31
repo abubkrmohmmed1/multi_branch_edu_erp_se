@@ -23,6 +23,60 @@ class AppServiceProvider extends ServiceProvider
             \Illuminate\Support\Facades\URL::forceScheme('https');
         }
 
+        // إطار لوحة الإدارة واحد لكل الشاشات: الصفحات اللي بترجع بياناتها من خدمات أكاديمية
+        // ما بتمرّر بيانات الإطار، فبنجهّزها هنا بدل ما كل شاشة تبني هيدرها.
+        View::composer('admin.layout', function ($view): void {
+            $data = $view->getData();
+            if (array_key_exists('navVisibility', $data) && array_key_exists('adminUser', $data)) {
+                return;
+            }
+
+            $userId = session('admin_user_id');
+            $user = $userId ? DB::table('users')->where('id', $userId)->first() : null;
+            if (! $user) {
+                return;
+            }
+
+            $roles = app(\App\Services\StaffRoles::class);
+            $activeRole = $roles->activeRole($user, session('admin_active_role'));
+            $permissions = \App\Services\PermissionCatalog::permissionsForRole($activeRole);
+            $addons = \App\Services\PermissionCatalog::addonFeatures();
+            $isGlobal = in_array($user->role, ['super_admin', 'finance_manager'], true) && $user->branch_id === null;
+            $branches = DB::table('branches')
+                ->when(! $isGlobal && $user->branch_id !== null, fn ($query) => $query->where('id', $user->branch_id))
+                ->orderBy('id')
+                ->get();
+            $sessionBranch = session('admin_branch_id');
+            $selectedBranchId = ! $isGlobal && $user->branch_id !== null
+                ? (int) $user->branch_id
+                : ($sessionBranch ? (int) $sessionBranch : null);
+            $selectedBranchName = $selectedBranchId !== null
+                ? (string) ($branches->firstWhere('id', $selectedBranchId)->name ?? 'فرع #' . $selectedBranchId)
+                : 'جميع الأفرع';
+
+            $view->with([
+                'adminUser' => $user,
+                'activeRole' => $activeRole,
+                'permissions' => $permissions,
+                'addons' => $addons,
+                'isGlobal' => $isGlobal,
+                'switcherBranches' => $branches,
+                'selectedBranchId' => $selectedBranchId,
+                'selectedBranchName' => $selectedBranchName,
+                'switchableRoles' => $roles->switchableRoles($user),
+                'navVisibility' => \App\Support\AdminNav::visibility($permissions, $addons),
+                'institution' => DB::table('institution_settings')->first(),
+                'activeNav' => match (true) {
+                    request()->routeIs('admin.supervisor-sections.*') => 'supervisor_sections',
+                    request()->routeIs('admin.academic-cover.*') => 'academic_cover',
+                    request()->routeIs('admin.academic-learning.*') => 'academic_learning',
+                    request()->routeIs('admin.academic-results.*') => 'academic_results',
+                    request()->routeIs('admin.attendance-duty.*') => 'attendance_duty',
+                    default => null,
+                },
+            ]);
+        });
+
         // Distinct rate limiter prefixes prevent cross-route ThrottleRequests signature collisions.
         RateLimiter::for('auth-login', function (Request $request) {
             return Limit::perMinute(10)->by('login|' . $request->ip());

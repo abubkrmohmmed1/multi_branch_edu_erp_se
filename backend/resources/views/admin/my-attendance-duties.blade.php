@@ -1,4 +1,5 @@
-@extends('admin.teacher-layout')
+@extends('admin.layout')
+@push('styles')@include('admin.partials.teacher-ui')@endpush
 @section('title', 'فصول التحضير المكلّف بيها')
 @section('header-tools')<a class="button" href="{{ route('admin.teacher.home') }}">الرئيسية</a>@endsection
 @section('content')

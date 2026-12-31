@@ -1,4 +1,5 @@
-@extends('admin.teacher-layout')
+@extends('admin.layout')
+@push('styles')@include('admin.partials.teacher-ui')@endpush
 @section('title', 'تسليمات الواجب')
 @php($item = ['section' => $pair->section_id, 'subject' => $pair->grade_subject_id, 'post' => $post->id])
 @section('header-tools')<a href="{{ route('admin.teacher.learning.detail', $item) }}" class="button">رجوع للواجب</a>@endsection

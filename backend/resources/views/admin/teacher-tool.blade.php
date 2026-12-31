@@ -1,4 +1,5 @@
-@extends('admin.teacher-layout')
+@extends('admin.layout')
+@push('styles')@include('admin.partials.teacher-ui')@endpush
 @php
     $label = \App\Services\Academics\TeacherTools::LABELS[$kind];
     $types = ['essay'=>'مقالي', 'mcq'=>'اختيار من متعدد', 'true_false'=>'صح أو خطأ'];

@@ -1,4 +1,5 @@
-@extends('admin.teacher-layout')
+@extends('admin.layout')
+@push('styles')@include('admin.partials.teacher-ui')@endpush
 @section('title', 'درس الحصة')
 @section('header-tools')<a href="{{ route('admin.teacher.schedule.index',compact('section','subject')) }}" class="button">الجدول</a>@endsection
 @section('content')

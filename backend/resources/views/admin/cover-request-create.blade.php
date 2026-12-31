@@ -1,4 +1,5 @@
-@extends('admin.teacher-layout')
+@extends('admin.layout')
+@push('styles')@include('admin.partials.teacher-ui')@endpush
 @section('title','طلب تغطية أو تبديل')
 @section('header-tools')<a class="button" href="{{ route('admin.teacher.cover.index',['date'=>$first->date]) }}">طلبات الحصص</a>@endsection
 @section('content')

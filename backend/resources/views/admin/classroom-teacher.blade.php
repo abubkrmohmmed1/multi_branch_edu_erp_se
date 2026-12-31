@@ -1,4 +1,5 @@
-@extends('admin.teacher-layout')
+@extends('admin.layout')
+@push('styles')@include('admin.partials.teacher-ui')@endpush
 @section('title', 'الدروس والواجبات')
 @section('header-tools')<a href="{{ route('admin.teacher.home') }}" class="button">مساحة المعلم</a>@endsection
 @section('content')

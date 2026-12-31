@@ -1,4 +1,5 @@
-@extends('admin.teacher-layout')
+@extends('admin.layout')
+@push('styles')@include('admin.partials.teacher-ui')@endpush
 @section('title', 'كشف درجات الامتحان')
 @section('brand', $teacher ? 'مساحة المعلم' : 'النتائج')
 @section('header-tools')

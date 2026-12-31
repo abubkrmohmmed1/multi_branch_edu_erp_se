@@ -1,4 +1,5 @@
-@extends('admin.teacher-layout')
+@extends('admin.layout')
+@push('styles')@include('admin.partials.teacher-ui')@endpush
 @section('header-tools')
     <a class="button" href="{{ route('admin.staff.password') }}">تغيير كلمة المرور</a>
 @endsection
