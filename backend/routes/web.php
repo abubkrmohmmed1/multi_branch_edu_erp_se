@@ -192,7 +192,12 @@ Route::prefix('admin')->middleware([StaffWebAccess::class, 'audit.mutation'])->g
     Route::post('/bank-reconciliations/{id}/link-payment', [AdminDashboardController::class, 'reconcileManualPayment']);
     Route::post('/payment-notices/{id}/reject', [AdminDashboardController::class, 'rejectPaymentNotice']);
 
-    Route::get('/hr', [AdminDashboardController::class, 'hr']);
+    Route::get('/hr', [AdminDashboardController::class, 'hr'])->name('admin.hr.index');
+    Route::post('/hr/employees', [AdminDashboardController::class, 'storeEmployee'])->name('admin.hr.employees.store');
+    Route::post('/hr/employees/{employee}', [AdminDashboardController::class, 'updateEmployee'])->whereNumber('employee')->name('admin.hr.employees.update');
+    Route::post('/hr/employees/{employee}/status', [AdminDashboardController::class, 'setEmployeeStatus'])->whereNumber('employee')->name('admin.hr.employees.status');
+    Route::post('/hr/attendance', [AdminDashboardController::class, 'storeEmployeeAttendance'])->name('admin.hr.attendance.store');
+    Route::post('/hr/payroll', [AdminDashboardController::class, 'generatePayroll'])->name('admin.hr.payroll.generate');
     Route::get('/courses', [AdminDashboardController::class, 'courses']);
     Route::post('/courses/import-pack', [AdminDashboardController::class, 'importVisualPack']);
 

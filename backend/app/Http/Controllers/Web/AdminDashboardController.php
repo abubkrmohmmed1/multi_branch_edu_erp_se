@@ -41,7 +41,7 @@ use Throwable;
  */
 class AdminDashboardController extends Controller
 {
-    use AdminFinancialReports, AdminInvoiceTax, AdminOperatingExpenses, AdminAdmissions, AdminAcademicEnrollment, AdminStudentProfile, AdminAcademicSchedule;
+    use AdminFinancialReports, AdminInvoiceTax, AdminOperatingExpenses, AdminAdmissions, AdminAcademicEnrollment, AdminStudentProfile, AdminAcademicSchedule, AdminHr;
 
     private const SESSION_USER_KEY = 'admin_user_id';
     private const SESSION_BRANCH_KEY = 'admin_branch_id';
@@ -1063,10 +1063,36 @@ class AdminDashboardController extends Controller
             'barcode_scans' => $todayAttendances->where('method', 'barcode')->count(),
         ];
 
+        $assignableRoles = DB::table('erp_roles')
+            ->where('scope', '!=', 'portal')
+            ->orderBy('id')
+            ->get(['code', 'display_name_ar']);
+
+        $payrollRuns = DB::table('payroll_runs')
+            ->join('branches', 'payroll_runs.branch_id', '=', 'branches.id')
+            ->when($branchId !== null, fn ($q) => $q->where('payroll_runs.branch_id', $branchId))
+            ->select('payroll_runs.*', 'branches.name as branch_name')
+            ->orderByDesc('payroll_runs.id')
+            ->limit(12)
+            ->get();
+
+        $latestPayrollItems = $payrollRuns->isEmpty()
+            ? collect()
+            : DB::table('payroll_items')
+                ->join('employees', 'payroll_items.employee_id', '=', 'employees.id')
+                ->select('payroll_items.*', 'employees.full_name', 'employees.employee_code')
+                ->where('payroll_items.payroll_run_id', $payrollRuns->first()->id)
+                ->orderBy('employees.full_name')
+                ->limit(100)
+                ->get();
+
         return view('admin.hr', $this->viewData($request, $user, 'hr', [
             'employees' => $employees,
             'todayAttendances' => $todayAttendances,
             'attendanceSummary' => $attendanceSummary,
+            'assignableRoles' => $assignableRoles,
+            'payrollRuns' => $payrollRuns,
+            'latestPayrollItems' => $latestPayrollItems,
         ]));
     }
 
