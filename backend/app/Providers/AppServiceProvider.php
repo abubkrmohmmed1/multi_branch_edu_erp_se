@@ -64,7 +64,7 @@ class AppServiceProvider extends ServiceProvider
                 'selectedBranchId' => $selectedBranchId,
                 'selectedBranchName' => $selectedBranchName,
                 'switchableRoles' => $roles->switchableRoles($user),
-                'navVisibility' => \App\Support\AdminNav::visibility($permissions, $addons),
+                'navVisibility' => \App\Support\AdminNav::forUser(request(), $user, $permissions, $addons, $selectedBranchId),
                 'institution' => DB::table('institution_settings')->first(),
                 'activeNav' => match (true) {
                     request()->routeIs('admin.supervisor-sections.*') => 'supervisor_sections',

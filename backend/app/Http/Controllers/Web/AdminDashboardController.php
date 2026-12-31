@@ -1608,7 +1608,7 @@ class AdminDashboardController extends Controller
             'activeRole' => $activeRole,
             'switchableRoles' => app(\App\Services\StaffRoles::class)->switchableRoles($user),
             'permissions' => $perms,
-            'navVisibility' => $this->navVisibility($perms, $addons) + ['staff_roles' => $isGlobal || app(\App\Services\StaffRoles::class)->canAssign($user, $selectedBranchId ?? ($user->branch_id !== null ? (int) $user->branch_id : null), 'exam_office'), 'academic_enrollment' => count(array_filter($this->academicAccess($user))) > 0, 'academic_schedule' => app(AcademicSchedule::class)->canAdmin($user), 'academic_results' => app(ExamRounds::class)->canManage($user), 'supervisor_sections' => app(\App\Services\Academics\SupervisorScope::class)->canAssign($user), 'academic_learning' => app(LearningClassroom::class)->canLog($user), 'academic_cover' => app(TeacherCover::class)->canAdmin($user), 'attendance_duty' => $user->role === 'academic_supervisor' && in_array('attendance.manage', $perms, true)],
+            'navVisibility' => \App\Support\AdminNav::forUser($request, $user, $perms, $addons, $selectedBranchId),
             'roleMeta' => $this->roleMeta($activeRole),
             'isGlobal' => $isGlobal,
             'switcherBranches' => $branches,
