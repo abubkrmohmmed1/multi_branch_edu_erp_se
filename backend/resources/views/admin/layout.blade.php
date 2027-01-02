@@ -280,6 +280,7 @@
             .finance-table .notice-action { padding-top:8px; }
         }
     </style>
+    @stack('styles')
 </head>
 <body>
 <div class="shell">
@@ -335,6 +336,7 @@
                 @endif
             </div>
             <div class="topbar-left">
+                @yield('header-tools')
                 @if(request()->attributes->get('is_demo_workspace'))
                     <form method="POST" action="/demo/exit" style="margin:0;">
                         @csrf

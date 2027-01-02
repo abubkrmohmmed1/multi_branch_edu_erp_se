@@ -1,4 +1,5 @@
-@extends('admin.teacher-layout')
+@extends('admin.layout')
+@push('styles')@include('admin.partials.teacher-ui')@endpush
 @section('brand', 'شؤون المدرسة')
 @section('header-tools')<a href="{{ route('admin.teacher.home') }}" class="button">لوحة الإدارة</a>@endsection
 @section('title', 'سجل نشر الدروس والواجبات')

@@ -33,6 +33,18 @@ final class AdminWorkAreas
             ]],
         ];
 
+        // المعلم ما بيدخلش أقسام الإدارة؛ قائمته هي مساحته وأدواته فقط.
+        if ($role === 'teacher') {
+            return ['teacher' => [
+                'label' => 'مساحة المعلم',
+                'description' => 'فصولك وجدولك وأدواتك',
+                'links' => [
+                    'teacher_home' => ['/admin', 'مساحة المعلم', 'الفصول المسندة ليك وأدواتها.'],
+                    'attendance_duty' => ['/admin/attendance-duty', 'فصول التحضير المكلّف بيها', 'افتح الفصول المسندة ليك للتحضير.'],
+                ],
+            ]];
+        }
+
         $first = match ($role) {
             'academic_supervisor', 'vice_principal', 'super_admin' => 'academics',
             'finance_manager', 'accountant', 'hr_officer' => 'operations',

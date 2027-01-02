@@ -1,4 +1,5 @@
-@extends('admin.teacher-layout')
+@extends('admin.layout')
+@push('styles')@include('admin.partials.teacher-ui')@endpush
 @section('brand', 'النتائج')
 @section('title', 'تقرير نتائج دورة الامتحانات')
 @section('header-tools')<a href="{{ route('admin.academic-results.index', ['branch' => $round->branch_id, 'year' => $round->branch_year_id, 'round' => $round->id, 'section' => $section->id]) }}" class="button">الرجوع للدورة</a>@endsection

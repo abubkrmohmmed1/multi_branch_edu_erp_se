@@ -1,4 +1,5 @@
-@extends('admin.teacher-layout')
+@extends('admin.layout')
+@push('styles')@include('admin.partials.teacher-ui')@endpush
 @section('title','تغطية وتبديل الحصص')
 @section('header-tools')<a class="button" href="{{ route('admin.teacher.home') }}">مساحة المعلم</a>@endsection
 @section('content')

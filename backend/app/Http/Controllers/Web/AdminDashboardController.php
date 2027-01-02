@@ -41,7 +41,7 @@ use Throwable;
  */
 class AdminDashboardController extends Controller
 {
-    use AdminFinancialReports, AdminInvoiceTax, AdminOperatingExpenses, AdminAdmissions, AdminAcademicEnrollment, AdminStudentProfile, AdminAcademicSchedule;
+    use AdminFinancialReports, AdminInvoiceTax, AdminOperatingExpenses, AdminAdmissions, AdminAcademicEnrollment, AdminStudentProfile, AdminAcademicSchedule, AdminHr;
 
     private const SESSION_USER_KEY = 'admin_user_id';
     private const SESSION_BRANCH_KEY = 'admin_branch_id';
@@ -1063,10 +1063,36 @@ class AdminDashboardController extends Controller
             'barcode_scans' => $todayAttendances->where('method', 'barcode')->count(),
         ];
 
+        $assignableRoles = DB::table('erp_roles')
+            ->where('scope', '!=', 'portal')
+            ->orderBy('id')
+            ->get(['code', 'display_name_ar']);
+
+        $payrollRuns = DB::table('payroll_runs')
+            ->join('branches', 'payroll_runs.branch_id', '=', 'branches.id')
+            ->when($branchId !== null, fn ($q) => $q->where('payroll_runs.branch_id', $branchId))
+            ->select('payroll_runs.*', 'branches.name as branch_name')
+            ->orderByDesc('payroll_runs.id')
+            ->limit(12)
+            ->get();
+
+        $latestPayrollItems = $payrollRuns->isEmpty()
+            ? collect()
+            : DB::table('payroll_items')
+                ->join('employees', 'payroll_items.employee_id', '=', 'employees.id')
+                ->select('payroll_items.*', 'employees.full_name', 'employees.employee_code')
+                ->where('payroll_items.payroll_run_id', $payrollRuns->first()->id)
+                ->orderBy('employees.full_name')
+                ->limit(100)
+                ->get();
+
         return view('admin.hr', $this->viewData($request, $user, 'hr', [
             'employees' => $employees,
             'todayAttendances' => $todayAttendances,
             'attendanceSummary' => $attendanceSummary,
+            'assignableRoles' => $assignableRoles,
+            'payrollRuns' => $payrollRuns,
+            'latestPayrollItems' => $latestPayrollItems,
         ]));
     }
 
@@ -1582,7 +1608,7 @@ class AdminDashboardController extends Controller
             'activeRole' => $activeRole,
             'switchableRoles' => app(\App\Services\StaffRoles::class)->switchableRoles($user),
             'permissions' => $perms,
-            'navVisibility' => $this->navVisibility($perms, $addons) + ['staff_roles' => $isGlobal || app(\App\Services\StaffRoles::class)->canAssign($user, $selectedBranchId ?? ($user->branch_id !== null ? (int) $user->branch_id : null), 'exam_office'), 'academic_enrollment' => count(array_filter($this->academicAccess($user))) > 0, 'academic_schedule' => app(AcademicSchedule::class)->canAdmin($user), 'academic_results' => app(ExamRounds::class)->canManage($user), 'supervisor_sections' => app(\App\Services\Academics\SupervisorScope::class)->canAssign($user), 'academic_learning' => app(LearningClassroom::class)->canLog($user), 'academic_cover' => app(TeacherCover::class)->canAdmin($user), 'attendance_duty' => $user->role === 'academic_supervisor' && in_array('attendance.manage', $perms, true)],
+            'navVisibility' => \App\Support\AdminNav::forUser($request, $user, $perms, $addons, $selectedBranchId),
             'roleMeta' => $this->roleMeta($activeRole),
             'isGlobal' => $isGlobal,
             'switcherBranches' => $branches,
@@ -1596,19 +1622,7 @@ class AdminDashboardController extends Controller
 
     private function navVisibility(array $permissions, array $addons): array
     {
-        $has = fn (string ...$keys) => count(array_intersect($keys, $permissions)) > 0;
-
-        return [
-            'overview' => true,
-            'branches' => $has('branches.view', 'branches.manage', 'students.view', 'students.admit', 'students.transfer'),
-            'admissions' => $has('students.admit'),
-            'finance' => $has('invoices.view', 'invoices.manage', 'payments.reconcile', 'fees.manage', 'fiscal.close'),
-            'hr' => !empty($addons['hr_payroll']) && $has('hr.manage', 'hr.attendance', 'payroll.manage'),
-            'courses' => (!empty($addons['courses']) && $has('courses.manage')) || (!empty($addons['ai_assistant']) && $has('ai.use')),
-            'reports' => $has('reports.view', 'reports.ai_advisor'),
-            'audit_logs' => $has('reports.view', 'setup.manage'),
-            'institution' => $has('setup.manage'),
-        ];
+        return \App\Support\AdminNav::visibility($permissions, $addons);
     }
 
     private function denyUnlessSection(Request $request, object $user, string $section): ?RedirectResponse

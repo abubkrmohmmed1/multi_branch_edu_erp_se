@@ -1,4 +1,5 @@
-@extends('admin.teacher-layout')
+@extends('admin.layout')
+@push('styles')@include('admin.partials.teacher-ui')@endpush
 @section('title', $post->title)
 @php($scope = ['section' => $pair->section_id, 'subject' => $pair->grade_subject_id])
 @php($item = $scope + ['post' => $post->id])

@@ -1,4 +1,5 @@
-@extends('admin.teacher-layout')
+@extends('admin.layout')
+@push('styles')@include('admin.partials.teacher-ui')@endpush
 @section('title', 'مسودة الامتحان')
 @section('header-tools')
     <a class="button" href="{{ route('admin.teacher.tools.index', ['section' => $section, 'subject' => $subject, 'kind' => 'exams']) }}">الامتحانات</a>

@@ -1,4 +1,5 @@
-@extends('admin.teacher-layout')
+@extends('admin.layout')
+@push('styles')@include('admin.partials.teacher-ui')@endpush
 @section('brand', $admin ? 'شؤون المدرسة' : 'مساحة المعلم')
 @section('title','تفاصيل طلب الحصة')
 @section('header-tools')<a class="button" href="{{ route($admin ? 'admin.academic-cover.index' : 'admin.teacher.cover.index', $admin ? ['branch'=>$cover['first']->branch_id] : ['date'=>$cover['first']->date]) }}">رجوع للطلبات</a>@endsection

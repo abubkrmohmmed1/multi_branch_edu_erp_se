@@ -1,4 +1,5 @@
-@extends('admin.teacher-layout')
+@extends('admin.layout')
+@push('styles')@include('admin.partials.teacher-ui')@endpush
 @section('title', 'تعيين كلمة المرور')
 @section('brand', 'حساب الموظف')
 @section('content')
