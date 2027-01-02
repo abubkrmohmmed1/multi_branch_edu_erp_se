@@ -13,7 +13,6 @@
             @empty <p>لسه ما في كشف درجات للمادة دي.</p> @endforelse
         </section>
         <section class="card" aria-labelledby="create-result"><h2 id="create-result">كشف جديد</h2>
-            @if($errors->any())<ul class="errors" role="alert">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
             @if($rounds->isEmpty())
                 <p>إدارة الفرع لازم تجهّز دورة امتحانات قبل إنشاء الكشف.</p>
             @else

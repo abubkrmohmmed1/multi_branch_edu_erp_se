@@ -5,6 +5,4 @@
             @if($pages->nextPageUrl())<a href="{{ $pages->nextPageUrl() }}">التالي</a>@endif
         </nav>
     @endif
-@elseif($errors->any())
-    <ul role="alert" class="errors">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
 @endif

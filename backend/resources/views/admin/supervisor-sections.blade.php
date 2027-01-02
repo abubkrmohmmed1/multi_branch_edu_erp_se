@@ -6,7 +6,6 @@
 @section('content')
     <section class="hero"><h1>فصول المشرفين</h1><p>حدد لكل مشرف الفصل أو مجموعة الفصول البيراجع ويعتمد نتائجها. التوزيع لكل سنة دراسية.</p></section>
     @if(session('teacher_notice'))<p class="notice" role="status">{{ session('teacher_notice') }}</p>@endif
-    @if($errors->any())<ul class="errors" role="alert">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
     <section class="card">
         @if($branches->count() > 1)<form action="{{ route('admin.supervisor-sections.index') }}" class="stack">
             <label>الفرع<select name="branch">@foreach($branches as $option)<option value="{{ $option->id }}" @selected((int)$option->id === $branch)>{{ $option->name }}</option>@endforeach</select></label>

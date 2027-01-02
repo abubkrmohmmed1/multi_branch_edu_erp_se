@@ -16,7 +16,6 @@
     </section>
     @if($assessment->review_note)<p class="notice">ملاحظة المراجعة: {{ $assessment->review_note }}</p>@endif
     @if(session('teacher_notice'))<p class="notice" role="status">{{ session('teacher_notice') }}</p>@endif
-    @if($errors->any())<ul class="errors" role="alert">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
     <section class="card" aria-labelledby="marks-heading">
         <h2 id="marks-heading">كشف درجات الامتحان</h2>
         @if($teacher && $writable && $assessment->state === 'draft')

@@ -37,13 +37,11 @@
         </div>
         <a class="btn btn-outline" href="{{ url('/admin/branches') }}">الأفرع والطلاب</a>
     </header>
-    @if(session('status_msg'))<p class="profile-feedback" role="status">{{ session('status_msg') }}</p>@endif
     @if($canEdit)
     <div class="profile-columns">
         <section class="card" aria-labelledby="profile-edit">
             <h2 id="profile-edit">تعديل البيانات</h2>
             <p class="profile-note">هنا بتصحّح الاسم والرقم الوطني فقط. الرقم الأكاديمي والفواتير ما بتتغيّر.</p>
-            @if($errors->any())<div class="profile-feedback" role="alert">{{ $errors->first() }}</div>@endif
             <form method="post" action="{{ route('admin.students.update', ['student' => $student->id]) }}">
                 @csrf
                 <input type="hidden" name="profile_version" value="{{ $student->profile_version }}">

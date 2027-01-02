@@ -6,7 +6,6 @@
 @section('content')
     <section class="hero"><h1>تسليمات الواجب</h1><p>{{ $post->title }} · {{ $pair->subject }} · {{ $pair->grade }} · {{ $pair->section }}</p><p>الملاحظات تظهر للطالب فقط وما بتتحول لدرجات.</p></section>
     @if(session('teacher_notice'))<p class="notice" role="status">{{ session('teacher_notice') }}</p>@endif
-    @if($errors->any())<ul class="errors" role="alert">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
     <div class="tool-grid">@forelse($submissions as $submission)
         @php($entry = $item + ['submission' => $submission->id])
         <article class="card"><h2>{{ $submission->full_name }}</h2><p><bdi>{{ $submission->academic_code }}</bdi> · {{ $submission->reviewed_at ? 'اتراجعت' : 'ما اتراجعت بعد' }}</p>

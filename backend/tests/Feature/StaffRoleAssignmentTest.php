@@ -398,4 +398,90 @@ final class StaffRoleAssignmentTest extends TestCase
         $this->expectException(\Illuminate\Validation\ValidationException::class);
         $roles->assign(request(), $actor, $teacher, $branch, 'teacher', 'stage', [$stage]);
     }
+
+    public function test_assign_form_with_empty_scope_selects_saves_the_role_instead_of_failing(): void
+    {
+        $branch = $this->branch();
+        $admin = $this->staff('super_admin', null, 'roles-admin10@madar.edu');
+        $office = $this->staff('exam_office', $branch, 'roles-office10@madar.edu');
+
+        $this->web($admin);
+
+        // الفورم بيبعت اختيار المرحلة واختيار الصف فاضيين زي ما المتصفح بيبعته،
+        // والفاضي ما لازم يترفض كـ integer ويقفل الإسناد.
+        $this->from('/admin/staff-roles')->post('/admin/staff-roles/assign', [
+            'user_id' => $office,
+            'branch_id' => $branch,
+            'role_code' => 'accountant',
+            'scope_type' => 'branch',
+            'scope_ids' => ['', ''],
+            'note' => '',
+        ])->assertRedirect('/admin/staff-roles')->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('staff_role_assignments', [
+            'user_id' => $office,
+            'branch_id' => $branch,
+            'role_code' => 'accountant',
+            'scope_type' => 'branch',
+        ]);
+    }
+
+    public function test_stage_scope_ignores_the_empty_grade_select_and_never_records_it_as_a_stage(): void
+    {
+        $branch = $this->branch();
+        $admin = $this->staff('super_admin', null, 'roles-admin11@madar.edu');
+        $accountant = $this->staff('accountant', $branch, 'roles-accountant11@madar.edu');
+        $stage = DB::table('academic_stages')->insertGetId(['name' => 'مرحلة فورم الإسناد']);
+        $grade = DB::table('grade_levels')->insertGetId([
+            'branch_id' => $branch,
+            'name' => 'صف فورم الإسناد',
+            'stage' => 'عام',
+            'is_active' => true,
+            'academic_stage_id' => $stage,
+        ]);
+
+        $this->web($admin);
+        $this->from('/admin/staff-roles')->post('/admin/staff-roles/assign', [
+            'user_id' => $accountant,
+            'branch_id' => $branch,
+            'role_code' => 'accountant',
+            'scope_type' => 'stage',
+            'scope_stage_id' => $stage,
+            'scope_grade_id' => '',
+        ])->assertRedirect('/admin/staff-roles')->assertSessionHasNoErrors();
+
+        $assignment = (int) DB::table('staff_role_assignments')
+            ->where(['user_id' => $accountant, 'role_code' => 'accountant'])
+            ->value('id');
+
+        $this->assertSame('stage', DB::table('staff_role_assignments')->where('id', $assignment)->value('scope_type'));
+        $this->assertSame(1, DB::table('staff_role_assignment_scopes')->where('assignment_id', $assignment)->count());
+        $this->assertDatabaseHas('staff_role_assignment_scopes', [
+            'assignment_id' => $assignment,
+            'stage_id' => $stage,
+            'grade_id' => null,
+        ]);
+        // الصف اللي في الاختيار التاني ما لازم يتسجل كمرحلة.
+        $this->assertDatabaseMissing('staff_role_assignment_scopes', ['assignment_id' => $assignment, 'stage_id' => $grade]);
+    }
+
+    public function test_validation_errors_show_once_on_the_roles_page(): void
+    {
+        $branch = $this->branch();
+        $admin = $this->staff('super_admin', null, 'roles-admin12@madar.edu');
+
+        $this->web($admin);
+        $post = $this->from('/admin/staff-roles')->post('/admin/staff-roles/assign', [
+            'user_id' => '',
+            'branch_id' => $branch,
+            'role_code' => 'exam_office',
+        ]);
+        $post->assertSessionHasErrors('user_id');
+        $message = $post->baseResponse->getSession()->get('errors')->first('user_id');
+
+        $html = $this->get('/admin/staff-roles')->assertOk()->getContent();
+
+        // اللياوت بيرندر الأخطاء، فالصفحة ما لازم تعيدها تاني.
+        $this->assertSame(1, substr_count($html, $message), 'رسالة الخطأ لازم تظهر مرة واحدة بس.');
+    }
 }
