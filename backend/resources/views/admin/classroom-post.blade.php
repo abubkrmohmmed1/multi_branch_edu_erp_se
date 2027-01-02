@@ -8,7 +8,6 @@
     <style>.classroom-check{display:flex;align-items:center;gap:8px}.classroom-check input{width:auto}.button:disabled{opacity:.55;cursor:not-allowed}</style>
     <section class="hero"><h1>{{ $post->title }}</h1><p>{{ $pair->grade }} · {{ $pair->section }} · {{ $pair->subject }} · {{ $pair->branch }} · <bdi>{{ $pair->school_year }}</bdi></p><p>{{ $post->kind === 'homework' ? 'واجب' : 'درس' }} · {{ $post->state === 'published' ? 'منشور للفصل' : 'مسودة، غير ظاهرة للطلاب' }}</p></section>
     @if(session('teacher_notice'))<p class="notice" role="status">{{ session('teacher_notice') }}</p>@endif
-    @if($errors->any())<ul class="errors" role="alert">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
     <div class="tool-grid">
         <section class="card"><h2>{{ $post->state === 'draft' ? 'مراجعة المسودة' : 'المحتوى المنشور' }}</h2>
             @if($post->file_name)<p><a href="{{ route('admin.teacher.learning.file', $item) }}">تنزيل المرفق <bdi>{{ $post->file_name }}</bdi></a></p>@endif

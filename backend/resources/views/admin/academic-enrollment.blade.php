@@ -66,7 +66,6 @@
 </nav>
 @endif
 @if($step && $tab !== 'roster')<div class="academic-guide-content">@endif
-@if($errors->any())<section class="card academic-panel" role="alert"><strong>راجع البيانات:</strong><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></section>@endif
 
 @if($tab === 'setup')
 @if(! $step || in_array($step, ['stages','grades']))

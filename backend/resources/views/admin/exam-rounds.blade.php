@@ -31,7 +31,6 @@
         </form>@endif
     </section>
     @if(session('teacher_notice'))<p class="notice" role="status">{{ session('teacher_notice') }}</p>@endif
-    @if($errors->any())<ul class="errors" role="alert">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
     @if($enforced && $problems !== [])<ul class="errors" role="alert">@foreach($problems as $problem)<li>{{ $problem }}</li>@endforeach</ul>@endif
     @if($enforced && !$canPlan)<p class="notice">{{ $scoped ? 'بتشوف كشوف الفصول المسندة ليك بس.' : 'متابعة فقط. اعتماد الكشوف من مشرف الفصل.' }} إنشاء الدورة ونشر النتائج من مكتب الامتحانات.</p>@endif
     @if($round)

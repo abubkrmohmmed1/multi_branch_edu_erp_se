@@ -18,6 +18,10 @@ class AdminStaffRolesController extends Controller
         if (! $user) {
             return redirect('/admin/login');
         }
+        // الاختيارين بيوصلوا فاضيين لما ما يتحددش نطاق، فبنشيل الفاضي قبل التحقق
+        // بدل ما يرفضه integer، وبناخد نطاق النوع المختار بس (مرحلة أو صف) مش الاتنين مع بعض.
+        $request->merge(['scope_ids' => $this->scopeIds($request)]);
+
         $data = $request->validate([
             'user_id' => ['required', 'integer'],
             'branch_id' => ['nullable', 'integer'],
@@ -107,6 +111,25 @@ class AdminStaffRolesController extends Controller
         $roles->revoke($request, $user, $assignment);
 
         return redirect()->back()->with('status_msg', 'تم سحب الإسناد وتسجيله في سجل التدقيق.');
+    }
+
+    /**
+     * نطاق الإسناد زي ما المستخدم اختاره: المرحلة لما النوع مرحلة، الصف لما النوع صف،
+     * والفاضي بيتشال قبل التحقق.
+     */
+    private function scopeIds(Request $request): array
+    {
+        $scopeType = (string) $request->input('scope_type', 'branch');
+        if ($scopeType !== 'stage' && $scopeType !== 'grade') {
+            return [];
+        }
+
+        $field = $scopeType === 'stage' ? 'scope_stage_id' : 'scope_grade_id';
+        $ids = array_key_exists($field, $request->all())
+            ? [$request->input($field)]
+            : (array) $request->input('scope_ids', []);
+
+        return array_values(array_filter($ids, static fn ($id) => $id !== null && $id !== ''));
     }
 
     private function staffUser(Request $request): ?object

@@ -13,7 +13,6 @@
             <p>@if($posts->previousPageUrl())<a href="{{ $posts->previousPageUrl() }}">السابق</a> @endif @if($posts->nextPageUrl())<a href="{{ $posts->nextPageUrl() }}">التالي</a>@endif</p>
         </section>
         <section class="card"><h2>مسودة جديدة</h2>
-            @if($errors->any())<ul class="errors" role="alert">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
             <form action="{{ route('admin.teacher.learning.create', $scope) }}" method="post" enctype="multipart/form-data" class="stack">@csrf
                 <label>النوع<select name="kind"><option value="lesson" @selected(old('kind') === 'lesson')>درس</option><option value="homework" @selected(old('kind') === 'homework')>واجب</option></select></label>
                 <label>العنوان<input name="title" value="{{ old('title') }}" maxlength="160" required></label>

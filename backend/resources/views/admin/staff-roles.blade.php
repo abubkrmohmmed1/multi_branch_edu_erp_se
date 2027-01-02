@@ -19,12 +19,6 @@
     @endif
 </div>
 
-@if($errors->any())
-    <div class="alert alert-danger">
-        @foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach
-    </div>
-@endif
-
 @foreach($coverage as $branch)
     <div class="card" style="margin-bottom:16px;">
         <h2 class="card-title">
@@ -107,9 +101,9 @@
                 <input type="hidden" name="branch_id" value="{{ $branchId }}">
                 <label>الموظف<select name="user_id" required><option value="">اختار</option>@foreach($staff as $person)<option value="{{ $person->id }}">{{ $person->name }} ({{ $person->email }})</option>@endforeach</select></label>
                 <label>الدور<select name="role_code" required><option value="">اختار</option>@foreach($roleOptions as $option)<option value="{{ $option->code }}">{{ $option->display_name_ar }}</option>@endforeach</select></label>
-                <label>نطاق العمل<select name="scope_type"><option value="branch">الفرع بالكامل</option><option value="stage">مرحلة</option><option value="grade">صفوف</option></select></label>
-                <label>المرحلة<select name="scope_ids[]"><option value="">بدون</option>@foreach($stages as $stage)<option value="{{ $stage->id }}">{{ $stage->name }}</option>@endforeach</select></label>
-                <label>الصف<select name="scope_ids[]"><option value="">بدون</option>@foreach($grades as $grade)<option value="{{ $grade->id }}">{{ $grade->name }}</option>@endforeach</select></label>
+                <label>نطاق العمل<select name="scope_type"><option value="branch" @selected(old('scope_type', 'branch') === 'branch')>الفرع بالكامل</option><option value="stage" @selected(old('scope_type') === 'stage')>مرحلة</option><option value="grade" @selected(old('scope_type') === 'grade')>صفوف</option></select></label>
+                <label>المرحلة<select name="scope_stage_id"><option value="">بدون</option>@foreach($stages as $stage)<option value="{{ $stage->id }}" @selected((string) old('scope_stage_id') === (string) $stage->id)>{{ $stage->name }}</option>@endforeach</select></label>
+                <label>الصف<select name="scope_grade_id"><option value="">بدون</option>@foreach($grades as $grade)<option value="{{ $grade->id }}" @selected((string) old('scope_grade_id') === (string) $grade->id)>{{ $grade->name }}</option>@endforeach</select></label>
                 <label>ملاحظة<input type="text" name="note" maxlength="190" placeholder="اختياري"></label>
                 <button type="submit" class="btn">إسناد</button>
             </form>
